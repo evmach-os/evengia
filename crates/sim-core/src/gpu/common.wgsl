@@ -328,6 +328,8 @@ const F_POSTA: u32 = 0xFFF00000u;
 const F_SAINDO: u32 = 20u;
 // só dentro da fase de velocidades: marcada e ainda dentro de um colisor parado
 const F_DENTRO: u32 = 0x80000u;
+// posta dentro de outro corpo sólido (ParticleFlags::ENTRE)
+const F_ENTRE: u32 = 0x40000u;
 
 const K_LIQUID: u32 = 1u;
 const K_GAS: u32 = 2u;

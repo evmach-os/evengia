@@ -60,6 +60,10 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     var dv_camada = vec3<f32>(0.0);
     var segura = 0.0;
     var no_solido = false;
+    // quem foi posto no lugar confere se está dentro de outro corpo
+    let marcas = pd[i].flags;
+    let confere = (marcas & F_POSTA) == F_POSTA || (marcas & F_ENTRE) != 0u;
+    var entre = false;
     let ni = ccount[i];
     if ((ki & K_GRID) != 0u) {
         let base = neighbors_start(i);
@@ -123,6 +127,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let dist = sqrt(dist2);
             var n = fallback_normal(i, j);
             if (dist > 1e-6 * rsum) { n = d / dist; }
+            if (confere && entre_corpos(i, j, ki, kj) && ja_sobrepostos(i, j)) { entre = true; }
             apoios = apoios + 1u;
             if ((kj & K_KINEMATIC) != 0u && dot(vel[j].xyz, vel[j].xyz) > 1e-8) { levada = true; }
             let wj = wa(j);
@@ -295,11 +300,12 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     if (saindo != 0u) {
         var falta = 0u;
         // (num corpo rígido ela acaba quando o corpo inteiro sai: k_vel_grupo)
-        if (dentro > SAIU * ri || de_grupo) {
+        if (dentro > SAIU * ri || entre || de_grupo) {
             falta = select(saindo - 1u, u32(min(floor(1.0 / h + 0.5), 4094.0)), saindo == (F_POSTA >> F_SAINDO));
         }
-        pd[i].flags = (pd[i].flags & ~F_POSTA) | (falta << F_SAINDO)
-            | select(0u, F_DENTRO, de_grupo && dentro > SAIU * ri);
+        pd[i].flags = (pd[i].flags & ~(F_POSTA | F_ENTRE)) | (falta << F_SAINDO)
+            | select(0u, F_DENTRO, de_grupo && (entre || dentro > SAIU * ri))
+            | select(0u, F_ENTRE, entre && falta > 0u);
     }
     // dano por impacto (sólidos não granulares)
     if ((ki & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u) {

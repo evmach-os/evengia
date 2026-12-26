@@ -49,6 +49,27 @@ fn k_contact_count(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
     if (n > 0u) { atomicAdd(&ctrl.contatos, n); }
 }
 
+// o par é de sólidos de corpos diferentes (solver/contact.rs)
+fn entre_corpos(i: u32, j: u32, ki: u32, kj: u32) -> bool {
+    return ((ki | kj) & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u && (pd[i].body != pd[j].body || pd[i].body == 0u);
+}
+
+// o par já começou o subpasso sobreposto
+fn ja_sobrepostos(i: u32, j: u32) -> bool {
+    let a = pd[i].radius;
+    let b = pd[j].radius;
+    return a + b - distance(prev[i].xyz, prev[j].xyz) > SAIU * min(a, b);
+}
+
+// um dos dois foi posto dentro do outro; batida não conta
+fn postos_dentro(i: u32, j: u32, ki: u32, kj: u32) -> bool {
+    if (!entre_corpos(i, j, ki, kj)) { return false; }
+    let a = pd[i].flags;
+    let b = pd[j].flags;
+    if (((a | b) & F_ENTRE) != 0u) { return true; }
+    return ((a & F_POSTA) == F_POSTA || (b & F_POSTA) == F_POSTA) && ja_sobrepostos(i, j);
+}
+
 @compute @workgroup_size(WG)
 fn k_contact_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
     if (!is_live()) { return; }
@@ -106,8 +127,16 @@ fn k_contact_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
             let dx = dxi - (pos[j].xyz - prev[j].xyz);
             let dn = dot(dx, n);
             let pen = rsum - dist;
-            d = d + n * (pen * s);
             let mj = mat_of(pd[j].material);
+            // quem foi posto dentro de outro se afasta devagar; o atrito segue o da sobreposição inteira
+            // (solver/contact.rs)
+            var empurra = pen;
+            if (postos_dentro(i, j, ki, kj)) {
+                let antes = dot(vel[i].xyz - vel[j].xyz, n);
+                let abre = max(max(antes, -0.5 * (mi.restitution + mj.restitution) * antes), DEPENETRATION_SPEED);
+                empurra = min(pen, max(abre * min(h_de(ki), h_de(kj)) - dn, 0.0));
+            }
+            d = d + n * (empurra * s);
             let mu_k = pair_friction(particle_mu(mi, pd[i].moisture), particle_mu(mj, pd[j].moisture), ((ki | kj) & K_LIQUID) != 0u);
             let mu_s = mu_k * STATIC_FRICTION_FACTOR;
             let dt = dx - n * dn;

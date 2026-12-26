@@ -327,7 +327,7 @@ fn k_vel_grupo(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_
         a = a + vec4<f32>(goal[p].xyz, 1.0) / w;
         b = b + vec4<f32>(delta[p].xyz, length(goal[p].xyz)) / w;
         c = c + vec4<f32>(vel[p].xyz, 0.0) / w;
-        marca = marca | (pd[p].flags & (F_POSTA | F_DENTRO));
+        marca = marca | (pd[p].flags & (F_POSTA | F_DENTRO | F_ENTRE));
     }
     if (marca != 0u) { atomicOr(&sv_marca, marca); }
     sh_a[t] = a;
@@ -342,7 +342,9 @@ fn k_vel_grupo(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_
         for (var k = t; k < gr.count; k = k + GROUP_WG) {
             let p = gparts[gr.start + k];
             if (wa(p) <= 0.0 || group_of[p] != g) { continue; }
-            pd[p].flags = pd[p].flags & ~tira;
+            // um corpo rígido está dentro de outro por inteiro, e não só pela camada que toca
+            let resta = pd[p].flags & ~tira;
+            pd[p].flags = resta | select(0u, marca & F_ENTRE, (resta & F_POSTA) != 0u);
         }
     }
     let m = sh_a[0].w;
