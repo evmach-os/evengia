@@ -7,7 +7,10 @@
 //! e a mesma grade global, então as emendas continuam sem fresta mesmo refazendo um bloco só. O
 //! resultado de uma tarefa entra inteiro, de uma vez.
 
-use crate::campo::{Amostra, ESPALHA, FOLGA_BEIRA, campo_do_liquido, campo_do_monte};
+use crate::campo::colunas::{Colunas, GotaDeColuna, Mapa};
+use crate::campo::{
+    Amostra, ESPALHA, FOLGA_BEIRA, Vistas, campo_do_liquido, campo_do_monte, onde_mudou,
+};
 use crate::scene::{Solidos, SurfaceVertex};
 use crate::surface::SurfaceParams;
 use bytemuck::{Pod, Zeroable};
@@ -56,6 +59,14 @@ pub(crate) trait Ponto: Copy + Send + Sync + 'static {
     fn mudou(&self, antes: &Self) -> bool;
     /// Bits que entram na chave do conjunto (o que `mudou` olha).
     fn resumo(&self) -> u32;
+    /// Como a coluna o vê, se a superfície dele sai por coluna.
+    fn de_coluna(&self) -> Option<GotaDeColuna> {
+        None
+    }
+    /// Malha já pronta de um ladrilho de colunas.
+    fn malha_plana(_v: Vec<VerticeAgua>, _t: Vec<u32>) -> Option<Arc<Self::Malha>> {
+        None
+    }
     /// Malha do bloco a partir da superfície e dos pontos que a formam.
     fn malha(
         v: Vec<SurfaceVertex>,
@@ -64,6 +75,7 @@ pub(crate) trait Ponto: Copy + Send + Sync + 'static {
         ids: &[u32],
         params: &SurfaceParams,
         graos: &[(u32, u32)],
+        colunas: Option<&Colunas>,
     ) -> Option<Arc<Self::Malha>>;
 }
 
@@ -103,6 +115,9 @@ pub(crate) struct VerticeAgua {
     /// 1 / espessura da gota ou do fio solto, 1/m (0 = volume, medido pelo fundo). O inverso muda aos poucos
     /// de um vértice solto para um do volume.
     pub finura: f32,
+    /// Coluna que ele acompanha (x e z no mundo), a altura dela quando a malha foi feita e quanto a acompanha: a
+    /// placa soma o que a coluna subiu desde então.
+    pub amarra: [f32; 4],
 }
 
 /// Malha de um bloco; a revisão é única no processo.
@@ -118,6 +133,9 @@ pub(crate) struct MalhaAgua {
     pub limites: Aabb,
 }
 
+/// Quanto a altura da placa pode se afastar da malha entre duas montagens, para o descarte por visão, m.
+const ONDA: f32 = 0.3;
+
 static PROXIMA: AtomicU64 = AtomicU64::new(1);
 
 impl MalhaAgua {
@@ -128,7 +146,13 @@ impl MalhaAgua {
         }
         let mut b = Aabb::EMPTY;
         for v in &vertices {
-            b.grow(Vec3::from_array(v.position));
+            let p = Vec3::from_array(v.position);
+            b.grow(p);
+            if v.amarra[3] > 0.0 {
+                // sobe e desce com a água até a malha seguinte
+                b.grow(p + Vec3::Y * ONDA);
+                b.grow(p - Vec3::Y * ONDA);
+            }
         }
         Some(Arc::new(Self {
             revisao: PROXIMA.fetch_add(1, Ordering::Relaxed),
@@ -152,6 +176,8 @@ pub(crate) struct MedidasAgua {
 struct Estado<P: Ponto> {
     params: Option<SurfaceParams>,
     solidos: Solidos,
+    /// Os da última montagem, se mudaram.
+    solidos_antes: Option<Solidos>,
     /// Pontos na posição desenhada.
     desenhados: Vec<P>,
     /// Vetor reaproveitado na troca dos desenhados.
@@ -162,6 +188,11 @@ struct Estado<P: Ponto> {
     /// Malhas que saíram de cena: a tarefa seguinte as libera, fora da thread do quadro.
     saidas: Vec<Arc<P::Malha>>,
     medidas: MedidasAgua,
+    vistas: Vistas,
+    colunas: Colunas,
+    em_colunas: bool,
+    olho: Vec3,
+    sessao: u64,
 }
 
 impl<P: Ponto> Default for Estado<P> {
@@ -169,11 +200,17 @@ impl<P: Ponto> Default for Estado<P> {
         Self {
             params: None,
             solidos: Solidos::default(),
+            solidos_antes: None,
             desenhados: Vec::new(),
             folga: Vec::new(),
             blocos: BTreeMap::new(),
             entrada: Vec::new(),
             saidas: Vec::new(),
+            vistas: Vistas::default(),
+            colunas: Colunas::default(),
+            em_colunas: false,
+            olho: Vec3::ZERO,
+            sessao: 0,
             medidas: MedidasAgua::default(),
         }
     }
@@ -193,6 +230,14 @@ pub(crate) struct Blocos<P: Ponto> {
     presentes: Vec<P>,
     chave: u64,
     medidas: MedidasAgua,
+    /// A superfície sai por coluna onde der, para a placa refazer as alturas.
+    em_colunas: bool,
+    /// De onde se olha: longe daí a placa não refaz.
+    olho: Vec3,
+    mapa: Option<Arc<Mapa>>,
+    /// Estado do mundo de que vêm os pontos, e o de que a superfície pronta foi feita.
+    sessao: u64,
+    sessao_pronta: u64,
 }
 
 impl<P: Ponto> Default for Blocos<P> {
@@ -205,6 +250,11 @@ impl<P: Ponto> Default for Blocos<P> {
             presentes: Vec::new(),
             chave: 0,
             medidas: MedidasAgua::default(),
+            em_colunas: false,
+            olho: Vec3::ZERO,
+            mapa: None,
+            sessao: 0,
+            sessao_pronta: 0,
         }
     }
 }
@@ -237,6 +287,29 @@ impl<P: Ponto> Blocos<P> {
         }
     }
 
+    /// Liga ou desliga as colunas; a superfície seguinte sai toda refeita.
+    pub(crate) fn em_colunas(&mut self, sim: bool) {
+        if self.em_colunas != sim {
+            self.em_colunas = sim;
+            self.chave = 0;
+        }
+    }
+
+    pub(crate) fn olhar_de(&mut self, olho: Vec3) {
+        self.olho = olho;
+    }
+
+    /// Diz de que estado do mundo são os pontos ([`crate::RenderScene::sessao`]).
+    pub(crate) fn na_sessao(&mut self, sessao: u64) {
+        self.sessao = sessao;
+    }
+
+    /// O que a placa usa para refazer as alturas da superfície pronta. Depois de um salto do mundo não há, até chegar
+    /// a superfície feita dos pontos de agora: as gotas novas sobre a máscara velha deixariam buracos.
+    pub(crate) fn mapa(&self) -> Option<&Arc<Mapa>> {
+        (self.mapa.as_ref()).filter(|_| self.sessao_pronta == self.sessao)
+    }
+
     /// A primeira superfície ainda não chegou.
     pub(crate) fn por_chegar(&self) -> bool {
         self.em_voo.is_some() && self.prontos.is_empty()
@@ -264,6 +337,9 @@ impl<P: Ponto> Blocos<P> {
         self.presentes.clear();
         self.presentes.extend_from_slice(&e.desenhados);
         self.medidas = e.medidas;
+        // junto com as malhas: a divisa entre as duas superfícies é a mesma nas duas
+        self.mapa = e.colunas.mapa().cloned();
+        self.sessao_pronta = e.sessao;
         self.estado = Some(e);
         self.em_voo = None;
     }
@@ -301,18 +377,29 @@ impl<P: Ponto> Blocos<P> {
             }
         }
         let chave = chave_de(pontos, params, solidos.revisao);
-        if self.chave == chave {
+        // no mesmo lugar depois de um salto: a tarefa roda só para dizer que a superfície vale
+        let saltou = self
+            .estado
+            .as_ref()
+            .is_some_and(|e| e.sessao != self.sessao);
+        if self.chave == chave && !saltou {
             return mudou;
         }
         self.chave = chave;
         let mut e = self.estado.take().unwrap_or_default();
         e.entrada.clear();
         e.entrada.extend_from_slice(pontos);
+        e.olho = self.olho;
+        e.sessao = self.sessao;
+        if e.em_colunas != self.em_colunas {
+            e.em_colunas = self.em_colunas;
+            e.params = None;
+        }
         let params = *params;
         if e.solidos.revisao != solidos.revisao {
-            // o chão ou uma parede mudou: tudo o que encosta é refeito
-            e.params = None;
-            e.solidos = solidos.clone();
+            // o chão ou uma parede mudou: o que encosta no que mudou é refeito
+            let velhos = std::mem::replace(&mut e.solidos, solidos.clone());
+            e.solidos_antes.get_or_insert(velhos);
         }
         let ao_montar = self.ao_montar.clone();
         if esperar {
@@ -350,11 +437,19 @@ fn refazer<P: Ponto>(
     let t0 = Instant::now();
     e.saidas.clear();
     let (h, cell) = (params.kernel_radius.max(1e-4), params.cell_size.max(1e-4));
-    if e.params != Some(*params) {
+    let mudou = e
+        .solidos_antes
+        .take()
+        .map_or(Some(Vec::new()), |a| onde_mudou(&a.lista, &e.solidos.lista));
+    if e.params != Some(*params) || mudou.is_none() {
         e.params = Some(*params);
         e.desenhados.clear();
         e.blocos.clear();
+        e.vistas.esquecer();
+        e.colunas.esquecer();
     }
+    e.vistas.de_sempre = !e.em_colunas;
+    e.vistas.virar();
     let mut sujos: BTreeSet<[i32; 3]> = BTreeSet::new();
     // as duas listas estão em ordem de identidade: anda nas duas juntas. Quem morre ou nasce suja
     // só os blocos dele, sem deslocar os outros
@@ -388,6 +483,50 @@ fn refazer<P: Ponto>(
     }
     e.desenhados = novos;
     e.folga = velhos;
+    if let Some(caixas) = mudou.filter(|c| !c.is_empty()) {
+        e.vistas.esquecer_em(&caixas, cell);
+        let lado = cell * P::BLOCO as f32;
+        let maior = e.desenhados.iter().map(P::raio).fold(0.0, f32::max);
+        let folga = Vec3::splat(h + cell * (P::FOLGA_GRADE as f32 + 1.0) + ESPALHA * maior);
+        e.colunas
+            .esquecer_em(&caixas, cell, ESPALHA * maior + 2.0 * cell);
+        let toca = |b: &[i32; 3]| {
+            let a = IVec3::from_array(*b).as_vec3() * lado - folga;
+            let z = a + Vec3::splat(lado) + 2.0 * folga;
+            caixas
+                .iter()
+                .any(|c| a.cmple(c.max).all() && z.cmpge(c.min).all())
+        };
+        sujos.extend(e.blocos.keys().filter(|b| toca(b)));
+        for d in &e.desenhados {
+            sujos.extend(alcance::<P>(d, h, cell).filter(toca));
+        }
+    }
+    let por_coluna = e.em_colunas;
+    let mut planas = Vec::new();
+    if por_coluna && !sujos.is_empty() {
+        let gotas: Vec<GotaDeColuna> = e.desenhados.iter().filter_map(P::de_coluna).collect();
+        let antes: BTreeMap<(i32, i32), u64> = e.colunas.com_campo().collect();
+        planas = e.colunas.montar(&gotas, params, &e.solidos.lista, e.olho);
+        let novo: BTreeSet<(i32, i32)> = (e.colunas.com_campo())
+            .filter(|(b, m)| antes.get(b) != Some(m))
+            .map(|(b, _)| b)
+            .collect();
+        if !novo.is_empty() {
+            for d in &e.desenhados {
+                sujos.extend(alcance::<P>(d, h, cell).filter(|b| novo.contains(&(b[0], b[2]))));
+            }
+        }
+        let colunas = &e.colunas;
+        sujos.retain(|b| colunas.tem_campo(b[0], b[2]));
+        e.blocos.retain(|b, _| {
+            if b[1] == PLANA {
+                colunas.tem_ladrilho(b[0], b[2])
+            } else {
+                colunas.tem_campo(b[0], b[2])
+            }
+        });
+    }
     let mut listas: BTreeMap<[i32; 3], Vec<u32>> = sujos.iter().map(|b| (*b, Vec::new())).collect();
     if !listas.is_empty() {
         for (k, d) in e.desenhados.iter().enumerate() {
@@ -398,11 +537,22 @@ fn refazer<P: Ponto>(
             }
         }
     }
-    let (desenhados, solidos) = (&e.desenhados, &e.solidos);
-    let feitos: Vec<([i32; 3], Option<Arc<P::Malha>>)> = agrupar::<P>(&listas, desenhados, h, cell)
+    let (desenhados, solidos, vistas) = (&e.desenhados, &e.solidos, &e.vistas);
+    let colunas = por_coluna.then_some(&e.colunas);
+    let planas: Vec<([i32; 3], Option<Arc<P::Malha>>)> = planas
         .into_par_iter()
-        .flat_map(|blocos| malhas_do_grupo(&blocos, &listas, desenhados, params, solidos))
+        .map(|((x, z), v, t)| ([x, PLANA, z], P::malha_plana(v, t)))
         .collect();
+    let feitos: Vec<([i32; 3], Option<Arc<P::Malha>>)> =
+        agrupar::<P>(&listas, desenhados, h, cell, por_coluna)
+            .into_par_iter()
+            .flat_map(|blocos| {
+                malhas_do_grupo(
+                    &blocos, &listas, desenhados, params, solidos, vistas, colunas,
+                )
+            })
+            .chain(planas)
+            .collect();
     if let Some(f) = ao_montar {
         feitos
             .iter()
@@ -426,6 +576,9 @@ fn refazer<P: Ponto>(
 /// Blocos sujos de um mesmo campo, em índices.
 type Grupo = Vec<[i32; 3]>;
 
+/// Altura de bloco reservada às malhas por coluna.
+const PLANA: i32 = i32::MIN;
+
 /// Maior campo montado de uma vez, em pontos.
 const CAMPO_UNIDO: f32 = 300_000.0;
 
@@ -436,6 +589,7 @@ fn agrupar<P: Ponto>(
     pontos: &[P],
     h: f32,
     cell: f32,
+    por_coluna: bool,
 ) -> Vec<Grupo> {
     let cheios = || listas.iter().filter(|(_, ids)| !ids.is_empty());
     let (mut a, mut b) = (IVec3::MAX, IVec3::MIN);
@@ -462,7 +616,7 @@ fn agrupar<P: Ponto>(
             .filter(|(_, ids)| ids.is_empty())
             .map(|(k, _)| vec![*k])
     };
-    if tudo.max(Vec3::ZERO).element_product() <= CAMPO_UNIDO {
+    if !por_coluna && tudo.max(Vec3::ZERO).element_product() <= CAMPO_UNIDO {
         return vazios()
             .chain([cheios().map(|(k, _)| *k).collect()])
             .collect();
@@ -484,6 +638,8 @@ fn malhas_do_grupo<P: Ponto>(
     pontos: &[P],
     params: &SurfaceParams,
     solidos: &Solidos,
+    vistas: &Vistas,
+    colunas: Option<&Colunas>,
 ) -> Vec<([i32; 3], Option<Arc<P::Malha>>)> {
     let mut ids: Vec<u32> = blocos
         .iter()
@@ -532,12 +688,36 @@ fn malhas_do_grupo<P: Ponto>(
             (a.min(b), z.max(b + 1))
         });
     let campo = {
-        let f = if P::EM_GRAOS {
-            campo_do_monte
+        let (mut de, mut ate) = (canto(de), canto(ate));
+        let mut amostras = amostras;
+        if let Some(c) = colunas {
+            // só a parte do bloco que o campo cobre
+            let b = blocos.iter().filter_map(|b| c.caixa(b[0], b[2])).fold(
+                [i32::MAX, i32::MAX, i32::MIN, i32::MIN],
+                |a, b| {
+                    [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[2].max(b[2]),
+                        a[3].max(b[3]),
+                    ]
+                },
+            );
+            let p = |x: i32| (x as f32 + 0.5) * params.cell_size;
+            (de.x, de.z) = (de.x.max(p(b[0])), de.z.max(p(b[1])));
+            (ate.x, ate.z) = (ate.x.min(p(b[2])), ate.z.min(p(b[3])));
+            let maior = amostras.iter().map(|a| a.r).fold(0.0, f32::max);
+            let l = (params.kernel_radius + (P::FOLGA_GRADE as f32 + 1.0) * params.cell_size)
+                .max(ESPALHA * maior);
+            amostras.retain(|a| {
+                a.p.x > de.x - l && a.p.x < ate.x + l && a.p.z > de.z - l && a.p.z < ate.z + l
+            });
+        }
+        if P::EM_GRAOS {
+            campo_do_monte(&amostras, params, de, ate, &solidos.lista)
         } else {
-            campo_do_liquido
-        };
-        f(&amostras, params, canto(de), canto(ate), &solidos.lista)
+            campo_do_liquido(&amostras, params, de, ate, &solidos.lista, vistas, colunas)
+        }
     };
     blocos
         .par_iter()
@@ -562,7 +742,7 @@ fn malhas_do_grupo<P: Ponto>(
                 .map(|(n, i)| (*i, if *n < ISOLADA { 14 } else { 5 }))
                 .collect();
             let nada = t.is_empty() && graos.is_empty();
-            let m = (!nada).then(|| P::malha(v, t, pontos, &listas[b], params, &graos));
+            let m = (!nada).then(|| P::malha(v, t, pontos, &listas[b], params, &graos, colunas));
             (*b, m.flatten())
         })
         .collect()
@@ -609,6 +789,21 @@ fn contar_vizinhas<P: Ponto>(ids: &[u32], pontos: &[P]) -> Vec<u32> {
 impl Ponto for Gota {
     type Malha = MalhaAgua;
     const BLOCO: i32 = 24;
+
+    fn de_coluna(&self) -> Option<GotaDeColuna> {
+        Some(GotaDeColuna {
+            p: self.pos,
+            r: self.raio,
+            rala: self.ralo(),
+            tinta: self.tinta,
+            densidade: self.densidade,
+            espuma: self.espuma,
+        })
+    }
+
+    fn malha_plana(v: Vec<VerticeAgua>, t: Vec<u32>) -> Option<Arc<MalhaAgua>> {
+        MalhaAgua::nova(v, t)
+    }
 
     fn ralo(&self) -> bool {
         self.densidade < 0.5
@@ -658,6 +853,7 @@ impl Ponto for Gota {
         ids: &[u32],
         params: &SurfaceParams,
         _graos: &[(u32, u32)],
+        colunas: Option<&Colunas>,
     ) -> Option<Arc<MalhaAgua>> {
         let primeira = gotas[ids[0] as usize];
         let iguais = primeira.espuma == 0.0
@@ -669,13 +865,16 @@ impl Ponto for Gota {
                     && g.espuma == primeira.espuma
                     && g.fio == Vec3::ZERO
             });
-        let vertices = if iguais {
+        let mut vertices: Vec<VerticeAgua> = if iguais {
             v.iter()
                 .map(|v| vertice(v, primeira.tinta, primeira.densidade, primeira.espuma, 0.0))
                 .collect()
         } else {
             tingir(&v, ids, gotas, params.kernel_radius)
         };
+        if let Some(c) = colunas {
+            c.amarrar(&mut vertices, params.cell_size.max(1e-4));
+        }
         MalhaAgua::nova(vertices, t)
     }
 }
@@ -694,6 +893,7 @@ fn vertice(
         densidade,
         espuma,
         finura,
+        amarra: [0.0; 4],
     }
 }
 
@@ -830,6 +1030,298 @@ mod tests {
             }
         }
         n.values().filter(|&&c| c != 0).count() as f32 / n.len().max(1) as f32
+    }
+
+    /// Chão plano em y = 0.
+    fn piso_plano() -> Solidos {
+        use sim_core::{Collider, Heightfield, MaterialId, StaticCollider};
+        Solidos {
+            lista: Arc::new(vec![StaticCollider {
+                shape: Collider::Heightfield(Heightfield {
+                    origin: Vec3::new(-20.0, 0.0, -20.0),
+                    cell: 1.0,
+                    nx: 41,
+                    nz: 41,
+                    heights: vec![0.0; 41 * 41],
+                }),
+                material: MaterialId::default(),
+            }]),
+            revisao: 1,
+        }
+    }
+
+    /// `x` × `y` × `z` gotas encostadas, a partir da origem, em cima do chão.
+    fn tanque(x: i32, y: i32, z: i32) -> Vec<Gota> {
+        (0..x * y * z)
+            .map(|i| {
+                let p = Vec3::new((i % x) as f32, (i / x % y) as f32, (i / x / y) as f32);
+                gota(i as u32, p * 2.0 * R + Vec3::splat(R))
+            })
+            .collect()
+    }
+
+    /// Lago com gotas caindo no meio: toda borda da superfície por colunas tem par na malha 3D, e os dois lados
+    /// seguem a mesma coluna por inteiro. Assim a emenda não abre com a placa andando.
+    #[test]
+    fn emenda_das_colunas_fecha_e_anda_junto() {
+        let mut g = tanque(60, 8, 60);
+        for k in 0..12 {
+            let p = Vec3::new(3.0 + 0.13 * k as f32, 1.2 + 0.07 * k as f32, 3.0);
+            g.push(gota(g.len() as u32, p));
+        }
+        let mut a = AguaBlocos::default();
+        a.em_colunas(true);
+        a.atualizar(&g, &params(), &piso_plano(), true);
+        assert!(a.mapa().is_some());
+        let blocos = &a.estado.as_ref().expect("parada").blocos;
+        let chave = |v: &VerticeAgua| v.position.map(|x| (x * 1e4).round() as i32);
+        type Aresta = ([i32; 3], [i32; 3]);
+        let mut soltas: HashMap<Aresta, i32> = HashMap::new();
+        let mut do_campo: BTreeSet<Aresta> = BTreeSet::new();
+        let mut amarras: HashMap<[i32; 3], [f32; 4]> = HashMap::new();
+        for (b, m) in blocos {
+            for t in m.indices.as_chunks::<3>().0 {
+                for k in 0..3 {
+                    let v = [t[k], t[(k + 1) % 3]].map(|i| &m.vertices[i as usize]);
+                    let (x, y) = (chave(v[0]), chave(v[1]));
+                    if b[1] == PLANA {
+                        *soltas.entry((x, y)).or_default() += 1;
+                        *soltas.entry((y, x)).or_default() -= 1;
+                        amarras.insert(x, v[0].amarra);
+                    } else {
+                        do_campo.insert((x, y));
+                    }
+                }
+            }
+        }
+        // as duas pontas de cada aresta estão na malha 3D. Ela pode ter mais um vértice no meio, onde a superfície
+        // cruza um nível da grade: aí ele tem de cair na reta entre as duas (a altura guardada na amarra)
+        let no_campo: BTreeSet<[i32; 3]> = do_campo.iter().map(|(x, _)| *x).collect();
+        // em volta do lago a película acaba no chão: ali não há outro lado
+        let dentro = |p: &[i32; 3]| [p[0], p[2]].iter().all(|x| (5_000..55_000).contains(x));
+        let borda: Vec<_> = (soltas.iter())
+            .filter(|((x, y), n)| **n > 0 && dentro(x) && dentro(y))
+            .map(|(e, _)| *e)
+            .collect();
+        let abertas = (borda.iter())
+            .filter(|(x, y)| !no_campo.contains(x) || !no_campo.contains(y))
+            .count();
+        let fora_da_reta = (blocos.iter())
+            .filter(|(b, _)| b[1] != PLANA)
+            .flat_map(|(_, m)| &m.vertices)
+            .filter(|v| v.amarra[3] == 1.0)
+            .map(|v| (v.position[1] - v.amarra[2]).abs())
+            .fold(0.0, f32::max);
+        println!(
+            "{} arestas na emenda, {abertas} sem ponta na malha 3D, meio a {:.4} mm da reta",
+            borda.len(),
+            fora_da_reta * 1000.0
+        );
+        assert!(borda.len() > 100);
+        assert_eq!(abertas, 0);
+        assert!(fora_da_reta < 1e-4, "{fora_da_reta} m");
+        let mut iguais = 0;
+        for (_, m) in blocos.iter().filter(|(b, _)| b[1] != PLANA) {
+            for v in &m.vertices {
+                if let Some(p) = amarras.get(&chave(v)) {
+                    assert_eq!(v.amarra[3], 1.0, "a borda não segue a coluna: {v:?}");
+                    let d = Vec3::from_slice(&v.amarra).distance(Vec3::from_slice(p));
+                    assert!(d < 1e-3, "{v:?} segue outra coluna: {p:?}");
+                    iguais += 1;
+                }
+            }
+        }
+        assert!(iguais > 100, "{iguais}");
+    }
+
+    /// Poça de até 40 m² fica inteira na malha de sempre; a que já é poça só deixa de ser bem acima disso.
+    #[test]
+    fn poca_nao_troca_de_malha_na_divisa() {
+        let chao = piso_plano();
+        let nova = |lado: i32| {
+            let mut a = AguaBlocos::default();
+            a.em_colunas(true);
+            a.atualizar(&tanque(lado, 1, lado), &params(), &chao, true);
+            a.mapa().is_some()
+        };
+        // o filme passa uns 0,3 m de cada lado: 52 dá uns 33 m², 62, uns 46, e 80, uns 73
+        assert!(!nova(52));
+        assert!(nova(62));
+        let mut a = AguaBlocos::default();
+        a.em_colunas(true);
+        for (lado, colunas) in [
+            (52, false),
+            (62, false),
+            (52, false),
+            (80, true),
+            (62, true),
+        ] {
+            a.atualizar(&tanque(lado, 1, lado), &params(), &chao, true);
+            assert_eq!(a.mapa().is_some(), colunas, "lado {lado}");
+        }
+    }
+
+    /// Pegadas e um sulco na ponta de uma margem comprida: só ali se refaz, e fica igual a uma malha do zero.
+    #[test]
+    fn pegada_refaz_so_a_margem_dela() {
+        use sim_core::{Collider, Heightfield, MaterialId, StaticCollider};
+        let terreno = |fundas: &[(usize, usize)]| {
+            let mut heights: Vec<f32> = (0..121 * 13)
+                .map(|i| 0.45 * ((i / 121) as f32 * 0.1 - 0.6).abs())
+                .collect();
+            for (x, z) in fundas {
+                heights[z * 121 + x] -= 0.03;
+            }
+            StaticCollider {
+                shape: Collider::Heightfield(Heightfield {
+                    origin: Vec3::new(0.0, 0.0, -0.6),
+                    cell: 0.1,
+                    nx: 121,
+                    nz: 13,
+                    heights,
+                }),
+                material: MaterialId::default(),
+            }
+        };
+        let gotas: Vec<Gota> = (0..115 * 8)
+            .map(|i| {
+                let (x, z) = ((i % 115) as f32 * 0.1 + 0.3, (i / 115) as f32 * 0.1 - 0.35);
+                Gota {
+                    id: i as u32,
+                    pos: Vec3::new(x, 0.45 * z.abs() + R, z),
+                    raio: R,
+                    tinta: [0.02, 0.11, 0.13, 1.6],
+                    densidade: 0.0,
+                    fio: Vec3::ZERO,
+                    espuma: 0.0,
+                }
+            })
+            .collect();
+        let passos: [&[(usize, usize)]; 4] = [
+            &[],
+            &[(10, 8)],
+            &[(10, 8), (13, 4)],
+            &[(10, 8), (13, 4), (16, 8), (17, 8), (18, 8), (19, 8)],
+        ];
+        let mut a = AguaBlocos::default();
+        let mut total = 0;
+        for (k, fundas) in passos.into_iter().enumerate() {
+            let s = Solidos {
+                lista: Arc::new(vec![terreno(fundas)]),
+                revisao: k as u64 + 1,
+            };
+            a.atualizar(&gotas, &params(), &s, true);
+            let refeitos = a.medidas().refeitos;
+            let guardadas = a.estado.as_mut().map_or(0, |e| e.vistas.guardadas());
+            println!("passo {k}: {refeitos} blocos refeitos, {guardadas} colunas guardadas");
+            if k == 0 {
+                total = refeitos;
+            } else {
+                assert!(
+                    refeitos > 0 && refeitos * 2 < total,
+                    "{refeitos} de {total}"
+                );
+            }
+            let mut novo = AguaBlocos::default();
+            novo.atualizar(&gotas, &params(), &s, true);
+            let v = |a: &AguaBlocos| -> Vec<[u32; 3]> {
+                (a.blocos().iter())
+                    .flat_map(|b| b.vertices.iter().map(|v| v.position.map(f32::to_bits)))
+                    .collect()
+            };
+            assert_eq!(v(&a), v(&novo), "passo {k}");
+        }
+    }
+
+    /// O chão muda debaixo da água: a superfície é a mesma de quem começa agora, sem resposta velha.
+    #[test]
+    fn chao_que_muda_nao_deixa_vista_velha() {
+        use sim_core::{Collider, Heightfield, MaterialId, StaticCollider};
+        let terreno = |cava: f32, monte: f32, sulco: f32| StaticCollider {
+            shape: Collider::Heightfield(Heightfield {
+                origin: Vec3::splat(-1.6).with_y(0.0),
+                cell: 0.2,
+                nx: 17,
+                nz: 17,
+                heights: (0..17 * 17)
+                    .map(|i| {
+                        let (x, z) = ((i % 17) as f32 * 0.2 - 1.6, (i / 17) as f32 * 0.2 - 1.6);
+                        let no = |cx: f32, cz: f32, l: f32| {
+                            (1.0 - Vec3::new(x - cx, 0.0, z - cz).length() / l).max(0.0)
+                        };
+                        0.45 * x.abs() - cava * no(0.4, 0.0, 0.5) + monte * no(-0.4, 0.4, 0.5)
+                            - sulco * no(0.4, -0.4, 0.25)
+                    })
+                    .collect(),
+            }),
+            material: MaterialId::default(),
+        };
+        let parede = |x: f32| StaticCollider {
+            shape: Collider::Box {
+                center: Vec3::new(x, 0.4, 0.0),
+                half: Vec3::new(0.02, 0.6, 0.5),
+                rotation: glam::Quat::IDENTITY,
+            },
+            material: MaterialId::default(),
+        };
+        let gotas: Vec<Gota> = (0..13 * 18)
+            .map(|i| {
+                let (x, z) = ((i % 13) as f32 * 0.1 - 0.6, (i / 13) as f32 * 0.1 - 0.85);
+                Gota {
+                    id: i as u32,
+                    pos: Vec3::new(x, 0.45 * x.abs() + R, z),
+                    raio: R,
+                    tinta: [0.02, 0.11, 0.13, 1.6],
+                    densidade: 0.0,
+                    fio: Vec3::ZERO,
+                    espuma: 0.0,
+                }
+            })
+            .collect();
+        let liso = terreno(0.0, 0.0, 0.0);
+        let passos = [
+            ("começo", vec![liso.clone()]),
+            ("cavar", vec![terreno(0.12, 0.0, 0.0)]),
+            ("aterrar", vec![terreno(0.0, 0.12, 0.0)]),
+            ("pegada", vec![terreno(0.0, 0.0, 0.04)]),
+            ("caixa posta", vec![liso.clone(), parede(0.3)]),
+            ("caixa que anda", vec![liso.clone(), parede(-0.25)]),
+            ("caixa quebrada", vec![liso.clone()]),
+            ("outra fase", vec![terreno(-0.1, -0.1, 0.0), parede(0.1)]),
+            ("volta ao save", vec![liso]),
+        ];
+        let vertices = |a: &AguaBlocos| -> Vec<[u32; 3]> {
+            a.blocos()
+                .iter()
+                .flat_map(|b| {
+                    b.vertices
+                        .iter()
+                        .map(|v| v.position.map(f32::to_bits))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let mut a = AguaBlocos::default();
+        let mut antes = Vec::new();
+        for (k, (nome, lista)) in passos.into_iter().enumerate() {
+            let s = Solidos {
+                lista: Arc::new(lista),
+                revisao: k as u64 + 1,
+            };
+            a.atualizar(&gotas, &params(), &s, true);
+            // outra vez, com tudo já guardado
+            let mut g = gotas.clone();
+            g.iter_mut().for_each(|g| g.pos.y += 0.3 * R);
+            a.atualizar(&g, &params(), &s, true);
+            a.atualizar(&gotas, &params(), &s, true);
+            let mut novo = AguaBlocos::default();
+            novo.atualizar(&gotas, &params(), &s, true);
+            let (x, y) = (vertices(&a), vertices(&novo));
+            assert!(!x.is_empty(), "{nome}: sem água");
+            assert_eq!(x, y, "{nome}: sobrou resposta velha");
+            assert_ne!(x, antes, "{nome}: o chão mudou e a água não");
+            antes = x;
+        }
     }
 
     #[test]
@@ -1050,13 +1542,25 @@ mod tests {
                 }
                 let separados: Vec<_> = listas
                     .keys()
-                    .flat_map(|b| malhas_do_grupo(&[*b], &listas, gotas, &p, &solidos))
+                    .flat_map(|b| {
+                        malhas_do_grupo(
+                            &[*b],
+                            &listas,
+                            gotas,
+                            &p,
+                            &solidos,
+                            &Vistas::default(),
+                            None,
+                        )
+                    })
                     .collect();
-                let grupos = agrupar::<Gota>(&listas, gotas, h, cell);
+                let grupos = agrupar::<Gota>(&listas, gotas, h, cell, false);
                 assert!(grupos.len() < listas.len());
                 let juntos: BTreeMap<_, _> = grupos
                     .iter()
-                    .flat_map(|g| malhas_do_grupo(g, &listas, gotas, &p, &solidos))
+                    .flat_map(|g| {
+                        malhas_do_grupo(g, &listas, gotas, &p, &solidos, &Vistas::default(), None)
+                    })
                     .collect();
                 let mut maior = 0f32;
                 for (b, m) in &separados {

@@ -824,8 +824,8 @@ registra a procedência) e use `Modelo((caminho: "assets/arquivo.glb"))`.
 - **Frente e escala**: exporte no padrão do glTF (no Blender, o modelo olha para -Y), em metros, com a origem
   dos personagens nos pés.
 - **Nomes que valem**: `porta_col` é o colisor de `porta` e não é desenhado; `arvore_lod1` é um nível de
-  detalhe; ossos `mao.R` e afins servem de encaixe. Clipes com os nomes `parado`, `andar`, `correr`, `pular`,
-  `cair`, `atacar`, `ferido`, `morrer`, `agachar` e `nadar` são achados sozinhos.
+  detalhe; ossos `mao.R` e afins servem de encaixe. Clipes com os nomes `parado`, `andar`, `trotar`, `correr`,
+  `preparar_pulo`, `pular`, `cair`, `aterrissar`, `atacar`, `ferido`, `morrer`, `agachar` e `nadar` são achados sozinhos.
 
 **Abrir no Blender** (hierarquia ou inspetor, em beta): o modelo abre ligado ao projeto pelo add-on da
 engine; salvar lá (Ctrl+S) troca o arquivo do projeto, e o jogo recarrega. Sem o add-on ou com Blender

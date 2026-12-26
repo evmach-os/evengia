@@ -247,6 +247,8 @@ pub struct CorpoQuadro {
     pub instancia: bodies::BodyInstance,
     /// Definição (malha da pele).
     pub def: bodies::BodyDef,
+    /// Modelo que veste o corpo no lugar da pele (chave `aparencia`), relativo ao projeto. Só desenho.
+    pub aparencia: Option<String>,
 }
 
 /// Parte de uma entidade que raramente muda.
@@ -574,7 +576,8 @@ pub struct QuadroMundo {
     /// Número da publicação (sempre cresce; uma edição com o jogo parado publica de novo o mesmo
     /// passo).
     pub numero: u64,
-    /// Muda quando o mundo é trocado ou salta de estado (cena nova, snapshot, voltar no tempo).
+    /// Muda quando o mundo é trocado ou salta de estado (cena nova, snapshot, voltar no tempo). Dois mundos do mesmo
+    /// processo nunca têm o mesmo número.
     pub sessao: u64,
     /// Passo.
     pub passo: u64,
@@ -1240,6 +1243,12 @@ impl std::fmt::Debug for Publicador {
     }
 }
 
+/// Número de sessão ainda não usado no processo.
+fn nova_sessao() -> u64 {
+    static PROXIMA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    PROXIMA.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Publicador {
     /// Publicador sem quadro.
     pub fn new() -> Self {
@@ -1247,7 +1256,7 @@ impl Publicador {
             vitrine: Arc::new(Vitrine::default()),
             rodizio: Vec::new(),
             numero: 0,
-            sessao: 1,
+            sessao: nova_sessao(),
             materiais: Versao::default(),
             terreno: Versao::default(),
             entidades: Versao::default(),
@@ -1278,7 +1287,7 @@ impl Publicador {
 
     /// O mundo foi trocado ou saltou de estado: o próximo quadro não interpola com o anterior.
     pub fn saltar(&mut self) {
-        self.sessao += 1;
+        self.sessao = nova_sessao();
         self.reduzidas.clear();
     }
 
@@ -1870,6 +1879,10 @@ fn montar_entidade<G: SceneGame>(
         _ => Arc::new(CorpoQuadro {
             instancia: r.instancia.clone(),
             def: r.def.clone(),
+            aparencia: (r.def_valor.as_map())
+                .and_then(|m| m.get("aparencia"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
         }),
     });
     let (mut modelo, mut sprite, mut emissor, mut luz) = (None, None, None, None);

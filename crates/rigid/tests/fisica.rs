@@ -40,6 +40,7 @@ fn params() -> ParamsPersonagem {
         controle_no_ar: 0.35,
         pulo: 1.1,
         pulos_extras: 0,
+        preparo_pulo: 0.0,
         tolerancia_pulo: 0.1,
         gravidade: 1.5,
         rampa_max: 48f32.to_radians(),
@@ -1544,5 +1545,81 @@ fn choque_traz_a_area_e_a_velocidade() {
             (vista / v - 1.0).abs() < 0.2,
             "passo {dt}, previsão {previsao}: {vista} m/s de {v}"
         );
+    }
+}
+
+/// No preparo segue andando na mesma velocidade; sai 0,1 s depois, com a mesma altura, uma vez só.
+#[test]
+fn preparo_do_pulo_nao_freia_nem_muda_a_altura() {
+    for dt in [1.0 / 60.0, 1.0 / 240.0] {
+        let p = ParamsPersonagem {
+            preparo_pulo: 0.1,
+            ..params()
+        };
+        let mut m = mundo(Dimensao::D3);
+        let mut j = personagem(&mut m, Vec3::ZERO);
+        let mut anda = |j: &mut Personagem, pular: bool| {
+            let e = EntradaPersonagem {
+                pular,
+                ..para(Vec3::X)
+            };
+            let ev = j.atualizar(&mut m, &p, &e, dt).expect("passo");
+            m.passo(dt);
+            (ev, pes(&m, j))
+        };
+        for _ in 0..(1.0 / dt) as u32 {
+            anda(&mut j, false);
+        }
+        let v = j.velocidade.x;
+        let (mut saiu, mut alto) = (Vec::new(), 0.0f32);
+        for k in 0..(0.6 / dt) as u32 {
+            // aperta de novo no meio do preparo: não conta
+            let (ev, onde) = anda(&mut j, k == 0 || (k as f32 * dt - 0.05).abs() < dt * 0.5);
+            if ev.pulou {
+                saiu.push(k as f32 * dt);
+            }
+            assert!((j.velocidade.x - v).abs() < 1e-3, "{}", j.velocidade);
+            alto = alto.max(onde.y);
+        }
+        assert_eq!(saiu.len(), 1, "{saiu:?}");
+        assert!((saiu[0] - 0.1).abs() < 1.1 * dt, "{saiu:?}");
+        assert!((alto - params().pulo).abs() < 0.02, "sobe {alto}");
+    }
+}
+
+/// Quem passa da beirada com os joelhos dobrados ainda salta; quem pede já fora dela salta na hora.
+#[test]
+fn preparo_do_pulo_na_beirada() {
+    let p = ParamsPersonagem {
+        preparo_pulo: 0.1,
+        ..params()
+    };
+    for (fora, espera) in [(false, 0.1), (true, 0.0)] {
+        let mut m = MundoRigido::novo(Dimensao::D3, G, 0.0);
+        m.criar(&CorpoDesc {
+            forma: Forma::Caixa(Vec3::new(5.0, 0.5, 5.0)),
+            posicao: Vec3::new(-5.0, 9.5, 0.0),
+            ..CorpoDesc::default()
+        })
+        .expect("plataforma");
+        let mut j = personagem(&mut m, Vec3::new(-4.0, 10.0, 0.0));
+        let (mut pediu, mut saiu) = (None, None);
+        for k in 0..240 {
+            let x = pes(&m, &j).x;
+            let agora = if fora { !j.no_chao && k > 10 } else { x > -0.1 };
+            let e = EntradaPersonagem {
+                pular: agora && pediu.is_none(),
+                ..para(Vec3::X)
+            };
+            if e.pular {
+                pediu = Some(k);
+            }
+            if j.atualizar(&mut m, &p, &e, DT).expect("passo").pulou {
+                saiu = saiu.or(Some(k));
+            }
+            m.passo(DT);
+        }
+        let d = (saiu.expect("saltou") - pediu.expect("pediu")) as f32 * DT;
+        assert!((d - espera).abs() < 1.1 * DT, "fora {fora}: {d} s");
     }
 }

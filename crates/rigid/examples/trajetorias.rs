@@ -39,6 +39,7 @@ fn params() -> ParamsPersonagem {
         controle_no_ar: 0.35,
         pulo: 1.1,
         pulos_extras: 0,
+        preparo_pulo: 0.0,
         tolerancia_pulo: 0.1,
         gravidade: 1.5,
         rampa_max: 48f32.to_radians(),

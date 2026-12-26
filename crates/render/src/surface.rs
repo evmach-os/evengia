@@ -287,6 +287,7 @@ fn por_blocos(
                 cell,
                 params.iso,
                 [(1, fim), (1, fim), (1, fim)],
+                None,
             )
         })
         .collect();
@@ -333,6 +334,7 @@ pub(crate) fn mc_field(
             (0, ny.saturating_sub(1)),
             (0, nz.saturating_sub(1)),
         ],
+        None,
     )
 }
 
@@ -345,6 +347,7 @@ pub(crate) fn mc_field_range(
     cell: f32,
     iso: f32,
     faixa: [(usize, usize); 3],
+    so: Option<&[bool]>,
 ) -> (Vec<SurfaceVertex>, Vec<u32>) {
     let [nx, ny, nz] = dims;
     if nx < 2 || ny < 2 || nz < 2 || density.len() < nx * ny * nz {
@@ -370,6 +373,9 @@ pub(crate) fn mc_field_range(
             let mut cache: HashMap<u64, u32> = HashMap::new();
             for iy in y0..y1 {
                 for ix in x0..x1 {
+                    if so.is_some_and(|s| !s[iz * nx + ix]) {
+                        continue;
+                    }
                     let mut case = 0usize;
                     let mut vals = [0f32; 8];
                     for (c, v) in vals.iter_mut().enumerate() {

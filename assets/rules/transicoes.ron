@@ -151,9 +151,16 @@ RuleSet(
         (
             name: "apaga_com_agua",
             description: "Fogo apaga com água encostada.",
-            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "tecido", "corda", "gordura", "brasa"],
             when: [Burning(true), Near(materials: ["agua"], radius: 0.005, min_count: 2)],
             then: [Extinguish],
+        ),
+        (
+            name: "capim_apaga_com_agua",
+            description: "Capim apaga com água encostada, e o calor dele passa para ela: sem esfriar, continuaria seco e acima da ignição e reacenderia no passo seguinte.",
+            materials: ["grama"],
+            when: [Burning(true), Near(materials: ["agua"], radius: 0.005, min_count: 2)],
+            then: [CoolWith(from: ["agua"], radius: 0.005, floor: 100.0), Extinguish],
         ),
         (
             name: "apaga_frio",
@@ -183,6 +190,13 @@ RuleSet(
                     flame_reach: 2.5,
                 ),
             ],
+        ),
+        (
+            name: "capim_solta",
+            description: "Queimado a 30% da massa (2/3 do raio), o capim já não alcança o do lado: solta do fardo e cai em chamas, do lado em que o fogo começou.",
+            materials: ["grama"],
+            when: [Burning(true), FuelShareBelow(0.83)],
+            then: [Release],
         ),
         (
             name: "queima",

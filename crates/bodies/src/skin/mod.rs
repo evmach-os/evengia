@@ -21,7 +21,7 @@ pub mod volume;
 
 use crate::def::{BodyDef, Species};
 use crate::instance::{BodyInstance, BoneFrame};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -179,9 +179,20 @@ impl Default for SkinOptions {
 /// O resultado só depende da definição e das opções; as últimas peles calculadas ficam num
 /// cache pequeno (populações com a mesma definição não refazem a malha).
 pub fn skin_for_def(def: &BodyDef, opts: &SkinOptions) -> SkinMesh {
+    pele(def, opts, true)
+}
+
+/// Pele que a carne preenche. No esqueleto parcial ela fica de frente para +Z, sem seguir a frente do arquivo: a
+/// carne muda o peso do corpo, e as políticas de andar foram treinadas com ela assim.
+pub(crate) fn pele_da_carne(def: &BodyDef) -> SkinMesh {
+    pele(def, &SkinOptions::default(), false)
+}
+
+/// `virar`: a pele do esqueleto parcial acompanha a frente dele.
+fn pele(def: &BodyDef, opts: &SkinOptions, virar: bool) -> SkinMesh {
     use std::sync::{Arc, Mutex};
     static CACHE: Mutex<Vec<(u64, Arc<SkinMesh>)>> = Mutex::new(Vec::new());
-    let chave = postcard::to_allocvec(&(def, opts)).ok().map(|b| {
+    let chave = postcard::to_allocvec(&(def, opts, virar)).ok().map(|b| {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for x in b {
             h ^= x as u64;
@@ -202,7 +213,7 @@ pub fn skin_for_def(def: &BodyDef, opts: &SkinOptions) -> SkinMesh {
         m
     } else if def.params.species == Species::Humanoid
         && let Some(base) = HumanBase::embedded()
-        && let Some(m) = partial_human_skin(base, def, opts)
+        && let Some(m) = partial_human_skin(base, def, opts, virar)
     {
         m
     } else {
@@ -221,7 +232,7 @@ pub fn skin_for_def(def: &BodyDef, opts: &SkinOptions) -> SkinMesh {
 
 /// Osso do esqueleto parcial (OpenSim de marcha: pelve, fêmur, tíbia, calcâneo, tronco) que
 /// faz as vezes de um osso do humanoide do gerador.
-fn partial_bone(def: &BodyDef, humano: &str) -> Option<usize> {
+pub fn osso_equivalente(def: &BodyDef, humano: &str) -> Option<usize> {
     fn lado(n: &str) -> Option<&str> {
         n.rsplit('_').next().filter(|s| *s == "l" || *s == "r")
     }
@@ -248,13 +259,30 @@ fn partial_bone(def: &BodyDef, humano: &str) -> Option<usize> {
         .or_else(|| def.bone("pelvis"))
 }
 
+/// Giro que leva a frente do humanoide do gerador (+Z) à frente em que este corpo nasce, tirada do lado de cada
+/// perna: a do OpenSim é +X. `None` sem as duas pernas.
+pub fn rumo(def: &BodyDef) -> Option<Quat> {
+    let coxa = |nome: &str| {
+        let b = osso_equivalente(def, nome)?;
+        let j = def.joints.iter().find(|j| j.child == b)?;
+        Some(j.anchor)
+    };
+    let frente = (coxa("thigh_l")? - coxa("thigh_r")?).cross(Vec3::Y);
+    (frente.length_squared() > 1e-8).then(|| Quat::from_rotation_y(frente.x.atan2(frente.z)))
+}
+
 /// Pele do MakeHuman para um esqueleto humano parcial (o OpenSim de marcha não tem braços nem
 /// cabeça, e o ajuste direto pede todos os ossos do gerador): ajusta a malha num humanoide
 /// completo do gerador com os mesmos parâmetros, alinha pela pelve e religa os pesos aos ossos
 /// que existem (coxa → fêmur, canela → tíbia, pé → calcâneo; o que falta segue o tronco).
 /// Só visual: física e controle continuam com o esqueleto do arquivo. Sem as pernas e a pelve
 /// no esqueleto, devolve `None` (fica a pele procedural).
-fn partial_human_skin(base: &HumanBase, def: &BodyDef, opts: &SkinOptions) -> Option<SkinMesh> {
+fn partial_human_skin(
+    base: &HumanBase,
+    def: &BodyDef,
+    opts: &SkinOptions,
+    virar: bool,
+) -> Option<SkinMesh> {
     for n in ["pelvis", "femur_l", "femur_r", "tibia_l", "tibia_r"] {
         def.bone(n)?;
     }
@@ -262,14 +290,25 @@ fn partial_human_skin(base: &HumanBase, def: &BodyDef, opts: &SkinOptions) -> Op
     let mut m = humano::fit_human(base, &completo, opts)?;
     let p_def = def.bones[def.bone("pelvis")?].head;
     let p_ger = completo.bones[completo.bone("pelvis")?].head;
-    let desl = p_def - p_ger;
-    for p in &mut m.positions {
-        *p += desl;
+    // o gerador nasce de frente para +Z, e o esqueleto do arquivo pode ter outra frente
+    if virar {
+        let giro = rumo(def)?;
+        for p in &mut m.positions {
+            *p = p_def + giro * (*p - p_ger);
+        }
+        for n in &mut m.normals {
+            *n = giro * *n;
+        }
+    } else {
+        let desl = p_def - p_ger;
+        for p in &mut m.positions {
+            *p += desl;
+        }
     }
     let mapa: Vec<u16> = completo
         .bones
         .iter()
-        .map(|b| partial_bone(def, &b.name).map(|i| i as u16))
+        .map(|b| osso_equivalente(def, &b.name).map(|i| i as u16))
         .collect::<Option<_>>()?;
     for w in &mut m.weights {
         let mut novo = SkinWeights {

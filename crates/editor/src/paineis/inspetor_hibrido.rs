@@ -434,6 +434,7 @@ fn personagem(c: &mut Campos, ui: &mut Ui, p: &mut PersonagemDef) {
             (0.0, 1.0),
             " s",
         );
+        c.real(ui, "preparo do pulo", &mut p.preparo_pulo, (0.0, 1.0), " s");
         c.real(ui, "gravidade", &mut p.gravidade, (0.0, 10.0), " ×");
         c.real(ui, "rampa máxima", &mut p.rampa_max, (0.0, 89.0), "°");
         c.real(ui, "degrau", &mut p.degrau, (0.0, 5.0), " m");

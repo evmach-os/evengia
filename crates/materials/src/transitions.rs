@@ -162,6 +162,7 @@ enum CCond {
     MoistBelow(f32),
     FuelAbove(f32),
     FuelBelow(f32),
+    FuelShareBelow(f32),
     DamageAbove(f32),
     DamageBelow(f32),
     Phase(Phase),
@@ -197,6 +198,7 @@ impl CCond {
             CCond::MoistBelow(v) => p.moisture[i] < *v,
             CCond::FuelAbove(v) => p.fuel[i] > *v,
             CCond::FuelBelow(v) => p.fuel[i] < *v,
+            CCond::FuelShareBelow(v) => p.fuel[i] * p.inv_mass[i] < *v,
             CCond::DamageAbove(v) => p.damage[i] > *v,
             CCond::DamageBelow(v) => p.damage[i] < *v,
             CCond::Phase(ph) => p.phase[i] == *ph,
@@ -226,6 +228,12 @@ enum CAction {
         cap: bool,
     },
     Extinguish,
+    CoolWith {
+        from: Vec<MaterialId>,
+        radius: f32,
+        floor: f32,
+    },
+    Release,
     Burn {
         rate: f32,
         max_t: f32,
@@ -312,7 +320,9 @@ impl CRule {
             )
         });
         let fontes = conds.iter().any(CCond::is_near)
-            || actions.iter().any(|a| matches!(a, CAction::Absorb { .. }));
+            || actions
+                .iter()
+                .any(|a| matches!(a, CAction::Absorb { .. } | CAction::CoolWith { .. }));
         let morna = hold_s <= 0.0
             && latent_ref.is_none()
             && actions.iter().all(|a| {
@@ -431,6 +441,7 @@ fn compile(rules: &RuleSet, reg: &MaterialRegistry) -> Compiled {
                 Condition::MoistureBelow(v) => CCond::MoistBelow(*v),
                 Condition::FuelAbove(v) => CCond::FuelAbove(*v),
                 Condition::FuelBelow(v) => CCond::FuelBelow(*v),
+                Condition::FuelShareBelow(v) => CCond::FuelShareBelow(*v),
                 Condition::DamageAbove(v) => CCond::DamageAbove(*v),
                 Condition::DamageBelow(v) => CCond::DamageBelow(*v),
                 Condition::Phase(p) => CCond::Phase(*p),
@@ -519,6 +530,7 @@ fn compile(rules: &RuleSet, reg: &MaterialRegistry) -> Compiled {
                     }
                 }
                 Action::Extinguish => CAction::Extinguish,
+                Action::Release => CAction::Release,
                 Action::Burn {
                     rate,
                     max_temperature,
@@ -597,6 +609,19 @@ fn compile(rules: &RuleSet, reg: &MaterialRegistry) -> Compiled {
                     cooling: *cooling,
                     emit: opt_id(emit, &r.name),
                 },
+                Action::CoolWith {
+                    from,
+                    radius,
+                    floor,
+                } => {
+                    let from = ids(from, &r.name);
+                    out.sources.extend(from.iter().copied());
+                    CAction::CoolWith {
+                        from,
+                        radius: *radius,
+                        floor: *floor,
+                    }
+                }
                 Action::Absorb { from, radius, rate } => {
                     let from = ids(from, &r.name);
                     out.sources.extend(from.iter().copied());
@@ -753,9 +778,11 @@ struct Ctx<'a> {
     flux_cap: &'a [f32],
     /// Chamas do passo (calor a distância, aplicado depois de visitar todas as partículas).
     flames: &'a mut Vec<crate::chama::FonteChama>,
-    /// Partículas que deixaram de ser parte de um sólido e as que passaram a ser.
+    /// Partículas que saem do sólido (mudaram de fase ou queimaram até soltar) e as que passam a ser dele.
     soltas: &'a mut Vec<u32>,
     solidificadas: &'a mut Vec<u32>,
+    /// Quem solta fumaça da queima neste passo, com o material dela.
+    fumegam: &'a mut Vec<(u32, u16)>,
     encolhidas: &'a mut BTreeMap<u32, Encolhida>,
     rng: &'a mut DetRng,
     /// Quem pode beber agora, com a regra.
@@ -1155,6 +1182,35 @@ impl Ctx<'_> {
                     }
                 }
                 CAction::Extinguish => self.set_burning(i, false),
+                CAction::CoolWith {
+                    from,
+                    radius,
+                    floor,
+                } => {
+                    self.gather(i, *radius, true);
+                    let near = std::mem::take(&mut self.near);
+                    let cap = |s: &Self, k: usize| {
+                        thermal_mass(s.p, s.table, k) * s.params(k).specific_heat.max(1.0)
+                    };
+                    let ci = cap(self, i);
+                    for k in near.iter().map(|v| v.0 as usize) {
+                        let (ti, tk) = (self.p.temperature[i], self.p.temperature[k]);
+                        if from.binary_search(&self.p.material[k]).is_err() || tk >= ti {
+                            continue;
+                        }
+                        // até as duas se igualarem ou a partícula chegar ao piso
+                        let ck = cap(self, k);
+                        let e = ((ti - tk) * ci * ck / (ci + ck)).min((ti - floor).max(0.0) * ci);
+                        self.p.temperature[i] -= e / ci;
+                        self.p.temperature[k] += e / ck;
+                    }
+                    self.near = near;
+                }
+                CAction::Release => {
+                    if self.p.body[i].is_some() {
+                        self.soltas.push(i as u32);
+                    }
+                }
                 CAction::Burn {
                     rate,
                     max_t,
@@ -1266,6 +1322,10 @@ impl Ctx<'_> {
                         Some(sm) => {
                             let s = burn * smoke_fraction;
                             self.queue_emit(i, *sm, s, t0, *smoke_pm, *smoke_r, 0.8);
+                            // só a que completa partícula neste passo sai, e só ela procura saída
+                            if self.pending[&(i as u32, sm.0)].mass >= *smoke_pm {
+                                self.fumegam.push((i as u32, sm.0));
+                            }
                             s
                         }
                         None => 0.0,
@@ -1535,6 +1595,9 @@ pub struct TransitionEngine {
     compiled: Option<Compiled>,
     #[serde(skip)]
     grid: SpatialGrid,
+    /// Grade do que cerca quem solta fumaça (cache).
+    #[serde(skip)]
+    grade_saida: SpatialGrid,
     /// Grade grossa das partículas que recebem calor das chamas (cache).
     #[serde(skip)]
     flame_grid: SpatialGrid,
@@ -1947,6 +2010,7 @@ impl TransitionEngine {
         let mut flames = std::mem::take(&mut self.flames);
         flames.clear();
         let (mut soltas, mut solidificadas) = (Vec::new(), Vec::new());
+        let mut fumegam: Vec<(u32, u16)> = Vec::new();
         let vez = self.vez;
         let dt_morna = dt * vez.map_or(1.0, |v| v.grupos as f32);
         {
@@ -1965,6 +2029,7 @@ impl TransitionEngine {
                 flames: &mut flames,
                 soltas: &mut soltas,
                 solidificadas: &mut solidificadas,
+                fumegam: &mut fumegam,
                 encolhidas: &mut self.encolhidas,
                 rng: self.rng.get_or_insert_with(|| DetRng::new(1)),
                 bebem: &t.bebem,
@@ -2047,6 +2112,10 @@ impl TransitionEngine {
         self.flames = flames;
         // emissões: partículas inteiras saem; fontes mortas soltam o resto de uma vez
         let dim = sim.config.dim;
+        fumegam.sort_unstable();
+        // grade à parte: a das vizinhas não muda por causa da fumaça, nem em cena que só ferve
+        crate::fumaca::vizinhanca(&mut self.grade_saida, cell, &sim.particles, &fumegam);
+        let saida = crate::fumaca::Saida::nova(sim, &self.grade_saida, &fumegam);
         let mut spawns: Vec<ParticleDesc> = Vec::new();
         let rng = self.rng.get_or_insert_with(|| DetRng::new(1));
         let mut done: Vec<(u32, u16)> = Vec::new();
@@ -2085,8 +2154,14 @@ impl TransitionEngine {
                     0.0
                 };
                 let vj = rng.range_f32(-0.1, 0.1);
+                let nasce = base + Vec3::new(jx, rsrc + e.radius, jz);
+                let pos = if fumegam.binary_search(&(src, mat)).is_ok() {
+                    saida.da_fonte(s, nasce, e.radius)
+                } else {
+                    nasce
+                };
                 spawns.push(ParticleDesc {
-                    pos: base + Vec3::new(jx, rsrc + e.radius, jz),
+                    pos,
                     vel: vsrc * 0.5 + Vec3::new(vj, e.speed, 0.0),
                     mass: each,
                     radius: e.radius,

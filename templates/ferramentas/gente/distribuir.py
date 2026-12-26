@@ -15,6 +15,7 @@ USO = {
     "exemplos/vale-v1": ["visitante"],
     "exemplos/mundo-aberto": ["visitante", "aldeao", "alde", "idoso", "tecela"],
     "exemplos/fase-2d": ["lia", "tome", "nina"],
+    "exemplos/humano": ["joao"],
 }
 DIA = "2026-12-25T00:00:00Z"
 LICENCA = "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)"

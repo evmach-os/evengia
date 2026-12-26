@@ -31,6 +31,7 @@ pub mod control;
 pub mod def;
 pub mod face;
 pub mod file;
+pub mod flexao;
 pub mod gait;
 pub mod generate;
 pub mod geom;
@@ -55,6 +56,7 @@ pub use def::{
 };
 pub use face::{Expression, FaceState, Viseme, VisemeKey, visemes_from_text};
 pub use file::{BodyError, body_from_ron, body_to_ron, load_body, save_body, validate_body};
+pub use flexao::{Fase, Flexao, PREPARO_S};
 pub use gait::{GaitController, GaitPattern};
 pub use generate::{apply_genes, generate, generate_from_genome, sanitize_params};
 pub use instance::{

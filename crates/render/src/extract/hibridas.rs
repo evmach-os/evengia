@@ -1,6 +1,7 @@
 //! Entidades híbridas do quadro: modelos, sprites, emissores, luzes e ícones. Os arquivos são
 //! lidos fora da thread do quadro; até chegarem, a entidade não aparece (nos prints, espera).
 
+use super::vestir::{Vestido, ajustar};
 use super::{ExtractOptions, mao};
 use crate::hibridos::{
     EmissorCena, FormaIcone, FormaLuz, IconeCena, LuzCena, MaterialTrocado, ModeloCena, SolCena,
@@ -86,6 +87,10 @@ pub(super) struct Acervo {
     /// Arquivos de modelo e material de que se daria falta neste quadro.
     notados: BTreeSet<String>,
     pub(super) coplanares: super::coplanares::Coplanares,
+    /// Aparência ajustada a cada corpo (`None` = não serve, já avisado) e de que modelo e corpo ela é.
+    ajustes: BTreeMap<String, (Arc<Modelo>, sim_core::BodyId, Option<Vestido>)>,
+    /// Corpos desenhados pela aparência neste quadro: a pele comum deles não entra.
+    pub(super) vestidos: BTreeSet<String>,
     /// Nós do modelo preso à câmera no último quadro, no referencial dela.
     pub(super) nos_da_mao: Vec<(String, Mat4)>,
 }
@@ -170,6 +175,11 @@ impl Acervo {
                 })
             })
             .pegar(esperar)
+    }
+
+    /// O modelo foi pedido e ainda não chegou.
+    fn lendo(&self, caminho: &str) -> bool {
+        matches!(self.modelos.get(caminho), Some(Pedido::Lendo(_)))
     }
 
     fn pedido_de(&mut self, caminho: &str, perto: bool) -> Vez {
@@ -353,6 +363,70 @@ pub(super) fn chave_do_id(id: &str) -> u64 {
     })
 }
 
+/// Põe em cena a aparência dos corpos que têm uma. Se o arquivo não serve, fica a pele comum.
+fn vestir_corpos(
+    par: &QuadroPar,
+    alpha: f32,
+    opts: &ExtractOptions<'_>,
+    acervo: &mut Acervo,
+    destaque_de: &dyn Fn(u32) -> Highlight,
+    cena: &mut RenderScene,
+) {
+    let q = &*par.atual;
+    acervo.vestidos.clear();
+    let mut vivos = BTreeSet::new();
+    for (k, e) in q.entidades.lista.iter().enumerate() {
+        let Some((corpo, caminho)) =
+            (e.articulado.as_ref()).and_then(|a| Some((a, a.aparencia.as_ref()?)))
+        else {
+            continue;
+        };
+        vivos.insert(e.id.as_str());
+        let inst = &corpo.instancia;
+        // corpo que perdeu partículas volta a ser desenhado por elas
+        if !inst.particles.iter().all(|&i| q.particulas.viva(i)) {
+            continue;
+        }
+        let Some(modelo) = acervo.modelo(caminho, opts.esperar) else {
+            // como nos modelos, nada aparece até o arquivo chegar: a pele comum piscaria antes da roupa
+            if acervo.lendo(caminho) {
+                acervo.vestidos.insert(e.id.clone());
+            }
+            continue;
+        };
+        let pronto = (acervo.ajustes.get(&e.id))
+            .is_some_and(|(m, id, _)| Arc::ptr_eq(m, &modelo) && *id == inst.id);
+        if !pronto {
+            let v = ajustar(&modelo, inst, &corpo.def)
+                .map_err(|m| {
+                    tracing::warn!(
+                        "'{}': a aparência '{caminho}' não serve neste corpo ({m}); fica a pele comum",
+                        e.id
+                    );
+                })
+                .ok();
+            acervo
+                .ajustes
+                .insert(e.id.clone(), (modelo.clone(), inst.id, v));
+        }
+        let Some((_, _, Some(vestido))) = acervo.ajustes.get(&e.id) else {
+            continue;
+        };
+        let ini = cena.matrizes.len() as u32;
+        vestido.pele(inst, |i| par.particula(i, alpha), &mut cena.matrizes);
+        cena.modelos.push(ModeloCena {
+            pele: ini..cena.matrizes.len() as u32,
+            chave: chave_do_id(&e.id),
+            superficie: Superficie::Lisa,
+            so_sombra: opts.primeira_pessoa == Some(&e.id),
+            destaque: destaque_de(k as u32),
+            ..ModeloCena::novo(modelo, Mat4::IDENTITY)
+        });
+        acervo.vestidos.insert(e.id.clone());
+    }
+    acervo.ajustes.retain(|id, _| vivos.contains(id.as_str()));
+}
+
 /// Preenche os modelos, sprites, emissores, luzes e ícones da cena.
 #[allow(clippy::too_many_lines)]
 pub(super) fn extrair(
@@ -522,6 +596,7 @@ pub(super) fn extrair(
         }
     }
 
+    vestir_corpos(par, alpha, opts, acervo, &destaque_de, cena);
     mao::extrair(cena, opts, acervo);
     cena.luzes.extend(opts.luzes_extras.iter().cloned());
 

@@ -11,6 +11,12 @@ use std::path::Path;
 /// Segundos simulados.
 const DURACAO_S: f64 = 40.0;
 
+/// Velocidade média mínima do canal no fim, m/s: abaixo disso é água parada, não rio.
+const CORRENTE_MINIMA: f32 = 0.5;
+
+/// E a mínima em cada trecho de 8 m: um poço represado não se esconde na média.
+const CORRENTE_MINIMA_TRECHO: f32 = 0.2;
+
 /// Posição x do ponto de ignição na cena.
 const IGNICAO_X: f32 = -8.0;
 
@@ -34,10 +40,10 @@ pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
         texto_por_material(&inicio, 12)
     );
     // Regiões de interesse.
-    let capim_oeste = caixa([-10.5, 2.4, 5.0], [-4.0, 4.0, 8.0]);
-    let capim_leste = caixa([1.0, 2.4, 5.0], [5.5, 4.0, 8.0]);
-    let canteiro = caixa([1.5, 2.4, -9.0], [10.5, 4.0, -4.0]);
-    let canal = caixa([-20.0, -2.0, -2.5], [20.0, 4.0, 2.5]);
+    let capim_oeste = caixa([-10.5, 2.4, 5.9], [-4.0, 4.0, 8.9]);
+    let capim_leste = caixa([1.0, 2.4, 5.9], [5.5, 4.0, 8.9]);
+    let canteiro = caixa([1.5, 2.4, -10.2], [10.5, 4.0, -5.2]);
+    let canal = caixa([-20.0, -2.0, -4.0], [20.0, 4.0, 4.0]);
     let ar = caixa([-20.0, 2.0, -15.0], [20.0, 16.0, 15.0]);
 
     let mut max_queimando = 0usize;
@@ -193,13 +199,30 @@ pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
     let agua = resumir(w, Some("agua"), Some(canal));
     let vx_medio = vx_rio.iter().sum::<f32>() / vx_rio.len().max(1) as f32;
     let agua_ini = n(&inicio, "agua");
+    // e continua correndo no fim: água que vaza pela cabeceira também esvazia o canal
+    let ultimas = &vx_rio[vx_rio.len() - vx_rio.len().min(3)..];
+    let vx_fim = ultimas.iter().sum::<f32>() / ultimas.len().max(1) as f32;
+    let trechos: Vec<f32> = (0..5)
+        .map(|k| {
+            let x = -20.0 + 8.0 * k as f32;
+            let trecho = caixa([x, -2.0, -4.0], [x + 8.0, 4.0, 4.0]);
+            resumir(w, Some("agua"), Some(trecho)).velocidade.x
+        })
+        .collect();
     c.push(checa(
-        vx_medio > 0.0,
+        vx_medio > 0.0
+            && vx_fim > CORRENTE_MINIMA
+            && trechos.iter().all(|v| *v > CORRENTE_MINIMA_TRECHO),
         format!(
-            "o rio corre canal abaixo e sai pela borda leste (a nascente e a chuva repõem): água no canal {agua_ini} → {} partículas; velocidade média em +X ao longo do tempo {:.3} m/s (amostras: {})",
+            "o rio corre canal abaixo e sai pela borda leste (a nascente e a chuva repõem): água no canal {agua_ini} → {} partículas; velocidade média em +X ao longo do tempo {:.3} m/s, no fim {vx_fim:.3} (amostras: {}); no fim, por trecho de 8 m: {}",
             agua.n,
             vx_medio,
             vx_rio
+                .iter()
+                .map(|v| format!("{v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            trechos
                 .iter()
                 .map(|v| format!("{v:.2}"))
                 .collect::<Vec<_>>()

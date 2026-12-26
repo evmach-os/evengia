@@ -440,7 +440,9 @@ impl ReplayPlayer {
                 format!(" ('{}')", c.cena_caminho)
             };
             return Err(WorldError::Replay(format!(
-                "a cena aberta não é a do replay{onde}: o conteúdo (hash blake3) é diferente"
+                "a cena aberta não é a do replay{onde}: o conteúdo (hash blake3) é diferente. Ou a cena mudou, ou a engine que \
+                 gravou (versão {}) lia dela outros valores",
+                c.versao_engine
             )));
         }
         if world.sim.step_index != c.passo_inicial {

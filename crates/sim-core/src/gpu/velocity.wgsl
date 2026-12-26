@@ -60,6 +60,10 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     var dv_camada = vec3<f32>(0.0);
     var segura = 0.0;
     var no_solido = false;
+    // quem foi posto no lugar confere se está dentro de outro corpo
+    let marcas = pd[i].flags;
+    let confere = (marcas & F_POSTA) == F_POSTA || (marcas & F_ENTRE) != 0u;
+    var entre = false;
     let ni = ccount[i];
     if ((ki & K_GRID) != 0u) {
         let base = neighbors_start(i);
@@ -123,6 +127,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let dist = sqrt(dist2);
             var n = fallback_normal(i, j);
             if (dist > 1e-6 * rsum) { n = d / dist; }
+            if (confere && entre_corpos(i, j, ki, kj) && ja_sobrepostos(i, j)) { entre = true; }
             apoios = apoios + 1u;
             if ((kj & K_KINEMATIC) != 0u && dot(vel[j].xyz, vel[j].xyz) > 1e-8) { levada = true; }
             let wj = wa(j);
@@ -139,12 +144,14 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
                 }
                 continue;
             }
+            // água que dorme: só responde no passo seguinte (solver/contact.rs)
+            if ((kj & (K_LIQUID | K_SLEEP)) == (K_LIQUID | K_SLEEP) && -vrel_pre > P.ambient.w) { continue; }
             let mj = mat_of(pd[j].material);
             let e = 0.5 * (mi.restitution + mj.restitution);
             let tgt = -e * vrel_pre;
-            if (vrel_new < tgt) {
-                dv_c = dv_c + n * ((tgt - vrel_new) * pair_share(wi, wj, ni, ccount[j]));
-            }
+            // desfazer a sobreposição da batida também não lança a gota (solver/contact.rs)
+            let teto_b = max(tgt, select(1e9, DEPENETRATION_SPEED, liquid_i != ((kj & K_LIQUID) != 0u)));
+            dv_c = dv_c + n * ((clamp(vrel_new, tgt, teto_b) - vrel_new) * pair_share(wi, wj, ni, ccount[j]));
             if (oid[i] < oid[j] || wj <= 0.0) {
                 let im = -vrel_pre * (1.0 + e) / wsum;
                 if (im > imp) {
@@ -175,6 +182,8 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let de_grupo = group_of[i] != NONE_U;
     let saindo = pd[i].flags >> F_SAINDO;
     var dentro = 0.0;
+    // maior velocidade dos pés que tocam este líquido (negativa: nenhum toca)
+    var toque = -1.0;
     if ((ki & K_GRID) != 0u) {
         let alc = ri * (1.0 + CONTACT_SLOP);
         for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
@@ -206,6 +215,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             }
             if (s.x >= alc) { continue; }
             apoios = apoios + 1u;
+            if (liquid_i && c.pe != 0u) { toque = max(toque, length(vs)); }
             if (dot(vs, vs) > 1e-8) { levada = true; }
             // só conta quem foi posto dentro de um colisor parado, ou quem o colisor que anda empurra (contact.rs)
             let sai = (ki & (K_LIQUID | K_GRANULAR)) == 0u && select(saindo != 0u, dot(vs, vs) > 1e-8, movel);
@@ -278,6 +288,12 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         if (ul > 1e-9) { v = v - u * (min(teto, ul) / ul); }
         segura = max(segura, teto);
     }
+    if (toque >= 0.0) {
+        // o pé dá ao líquido no máximo a própria velocidade (contact.rs)
+        let lim = max(length(vi_old), toque) + length(P.gravity.xyz) * h;
+        let u = length(v);
+        if (u > lim) { v = v * (lim / u); }
+    }
     let sp = length(v);
     if (sp > P.gravity.w) {
         v = v * (P.gravity.w / sp);
@@ -295,11 +311,12 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     if (saindo != 0u) {
         var falta = 0u;
         // (num corpo rígido ela acaba quando o corpo inteiro sai: k_vel_grupo)
-        if (dentro > SAIU * ri || de_grupo) {
+        if (dentro > SAIU * ri || entre || de_grupo) {
             falta = select(saindo - 1u, u32(min(floor(1.0 / h + 0.5), 4094.0)), saindo == (F_POSTA >> F_SAINDO));
         }
-        pd[i].flags = (pd[i].flags & ~F_POSTA) | (falta << F_SAINDO)
-            | select(0u, F_DENTRO, de_grupo && dentro > SAIU * ri);
+        pd[i].flags = (pd[i].flags & ~(F_POSTA | F_ENTRE)) | (falta << F_SAINDO)
+            | select(0u, F_DENTRO, de_grupo && (entre || dentro > SAIU * ri))
+            | select(0u, F_ENTRE, entre && falta > 0u);
     }
     // dano por impacto (sólidos não granulares)
     if ((ki & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u) {

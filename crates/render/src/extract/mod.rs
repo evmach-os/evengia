@@ -28,6 +28,7 @@ pub mod malhas;
 mod mao;
 mod paisagem;
 pub(crate) mod raio;
+mod vestir;
 
 pub use camera_view::{
     HeadPoseSource, QuadroCameraView, WorldCameraView, active_camera_pose,
@@ -787,6 +788,7 @@ pub fn extract_quadro_into(
         });
     }
     cena.indices_sim.clear();
+    cena.sessao = q.sessao;
     cena.posicoes = posicoes_do_par(par, alpha);
     if cena.posicoes.is_some() && alpha != 1.0 {
         let (antes, agora) = (&par.anterior.particulas.pos, &p.pos);

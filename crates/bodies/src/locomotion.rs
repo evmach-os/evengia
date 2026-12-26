@@ -40,6 +40,7 @@ use crate::anim::{
 };
 use crate::control::{PoseTargets, clamp_activations, equilibrium_activations};
 use crate::def::{JointKind, Species};
+use crate::flexao::{Fase, Flexao, PREPARO_S};
 use crate::gait::{GaitController, GaitLeg, GaitPattern, ik2, to_plane};
 use crate::geom::{horizontal, smoothstep, wrap_angle};
 use crate::instance::{BodyInstance, BoneFrame};
@@ -49,6 +50,9 @@ use serde::{Deserialize, Serialize};
 use sim_core::{BodyId, Collider, ParticleFlags, Phase, Sim};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
+
+/// Quanto o quadril desce com os joelhos no mais fundo do pulo, em comprimentos de perna.
+const JUMP_CROUCH: f32 = 0.16;
 
 /// Parâmetros da marcha animada (escalados pelo corpo em [`LocomotionParams::for_body`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -320,6 +324,9 @@ pub struct AnimatedLocomotion {
     pub biped: bool,
     /// Descida da raiz para os pés alcançarem o chão (desníveis), m.
     pub hip_drop: f32,
+    /// Joelhos no pulo e na queda. Quem salva o corpo guarda à parte: os estados antigos não a têm.
+    #[serde(skip)]
+    pub knees: Flexao,
     /// Papel de cada osso: −2 tronco, −1 membro, k ≥ 0 perna k.
     pub bone_role: Vec<i32>,
     /// Referencial-alvo da raiz pedido no último passo.
@@ -741,6 +748,7 @@ impl AnimatedLocomotion {
             leg_length,
             biped,
             hip_drop: 0.0,
+            knees: Flexao::default(),
             bone_role,
             last_root: None,
             falls: 0,
@@ -923,6 +931,7 @@ impl AnimatedLocomotion {
             still: 0.0,
         };
         self.falls += 1;
+        self.knees = Flexao::default();
         self.events.push("caiu".into());
         self.last_root = None;
         for f in &mut self.feet {
@@ -1042,12 +1051,20 @@ impl AnimatedLocomotion {
             };
             self.vel += crate::geom::clamp_length(dv, a * dt);
         }
-        if self.jump && self.grounded {
-            self.vy = prm.jump_speed;
-            self.grounded = false;
-            self.events.push("pulou".into());
+        self.knees.avancar(dt);
+        let mut preparing = self.knees.fase == Fase::Preparo;
+        if self.jump && self.grounded && !preparing {
+            self.knees.entrar(Fase::Preparo);
+            preparing = true;
         }
         self.jump = false;
+        // quem saiu da beirada com os joelhos dobrados ainda salta
+        if preparing && self.knees.t >= PREPARO_S - 1e-4 {
+            self.vy = prm.jump_speed;
+            self.grounded = false;
+            self.knees.entrar(Fase::Saida);
+            self.events.push("pulou".into());
+        }
         // 3. deslocamento: obstáculos, degraus e chão
         self.blocked = false;
         let old = self.pos;
@@ -1121,6 +1138,9 @@ impl AnimatedLocomotion {
             && self.vy <= 0.0
         {
             new.y = g;
+            if self.knees.fase != Fase::Preparo {
+                self.knees.pousar(-self.vy);
+            }
             self.vy = 0.0;
             self.grounded = true;
             self.last_root = None;
@@ -1322,6 +1342,7 @@ impl AnimatedLocomotion {
         let rate = if need > self.hip_drop { 12.0 } else { 4.0 };
         self.hip_drop += (need.max(0.0) - self.hip_drop) * (rate * dt).min(1.0);
         centroid -= up * self.hip_drop;
+        centroid -= up * (self.knees.fundo(PREPARO_S) * JUMP_CROUCH * self.leg_length);
         self.diag[3] = self.hip_drop;
         // 7. cinemática direta da pose e IK das pernas
         let root_rot = (body_rot * q_root).normalize();

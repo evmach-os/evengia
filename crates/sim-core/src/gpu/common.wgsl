@@ -110,7 +110,7 @@ struct Col {
     hf_nx: u32,
     hf_nz: u32,
     ny: u32,            // campo de distância: nós em Y (X e Z em hf_nx e hf_nz)
-    pad1: u32,
+    pe: u32,            // móveis: é um pé (ColisorMovel::pe)
     pad2: u32,
     a: vec4<f32>,
     b: vec4<f32>,
@@ -328,6 +328,8 @@ const F_POSTA: u32 = 0xFFF00000u;
 const F_SAINDO: u32 = 20u;
 // só dentro da fase de velocidades: marcada e ainda dentro de um colisor parado
 const F_DENTRO: u32 = 0x80000u;
+// posta dentro de outro corpo sólido (ParticleFlags::ENTRE)
+const F_ENTRE: u32 = 0x40000u;
 
 const K_LIQUID: u32 = 1u;
 const K_GAS: u32 = 2u;

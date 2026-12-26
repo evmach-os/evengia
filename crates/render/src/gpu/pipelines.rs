@@ -113,6 +113,8 @@ pub(crate) struct Layouts {
     pub imagem: wgpu::BindGroupLayout,
     pub emissor: wgpu::BindGroupLayout,
     pub arvore: wgpu::BindGroupLayout,
+    /// Alturas da água, para os vértices dela.
+    pub alturas: wgpu::BindGroupLayout,
     pub main_pl: wgpu::PipelineLayout,
     pub material_pl: wgpu::PipelineLayout,
     pub imagem_pl: wgpu::PipelineLayout,
@@ -254,6 +256,13 @@ impl Layouts {
                 storage_entry(9),
             ],
         });
+        let alturas = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("render: alturas da água"),
+            entries: &[uniform_entry(0), storage_entry(1)].map(|e| wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::VERTEX,
+                ..e
+            }),
+        });
         let filtro = wgpu::SamplerBindingType::Filtering;
         let mut entradas = vec![uniform_entry(0)];
         for k in 0..5 {
@@ -369,6 +378,7 @@ impl Layouts {
             Some(additive),
         );
         Self {
+            alturas,
             frame,
             bloom,
             composite,
@@ -692,6 +702,15 @@ impl Pipelines {
             bind_group_layouts: &[Some(&layouts.frame), Some(&scene_depth)],
             immediate_size: 0,
         });
+        let agua_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("render: água"),
+            bind_group_layouts: &[
+                Some(&layouts.frame),
+                Some(&scene_depth),
+                Some(&layouts.alturas),
+            ],
+            immediate_size: 0,
+        });
         let temporal_grupo = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("render: temporal"),
             entries: &[
@@ -938,7 +957,7 @@ impl Pipelines {
             ),
             water: transp(
                 "render: água",
-                &transparent_pl,
+                &agua_pl,
                 &m.transparent,
                 "vs_water",
                 "fs_water",

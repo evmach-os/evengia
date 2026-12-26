@@ -5,6 +5,9 @@
 //! arvores --saida <pasta> [--idade 8] [--so perto|quinze|sessenta|adulta]
 //! arvores --medir [--quadros 600] [--sem-arvores] [--floresta]
 //!     [--vento 20 | --tombar | --jogo] [--espacamento 0.2] [--assentar 480]
+//! arvores --fogo <pasta>     o pé da copa aceso, aos 0, 5, 15, 30 e 60 s
+//! arvores --fardo <pasta> [--projeto <raiz>] [--feno grama]   fardo comprido aceso só na ponta esquerda
+//! arvores --fogueira <pasta>   seis toras acesas no pé, a cada 3 s
 //! arvores --esqueletos
 //! arvores --maduras [--idade 30]   partículas, custo e o que saiu do lugar, por espaçamento
 //! ```
@@ -200,6 +203,226 @@ fn fotos(pasta: &Path) -> Result<(), Erro> {
                 m.leaves
             );
         }
+    }
+    Ok(())
+}
+
+/// O quinto de baixo da copa esquenta a 900 °C e o fogo segue sozinho.
+fn fogo(pasta: &Path) -> Result<(), Erro> {
+    std::fs::create_dir_all(pasta)?;
+    let mut r = renderer()?;
+    for e in ESPECIES {
+        let mut w = mundo(&[(e, 8.0, 21, Vec3::ZERO)])?;
+        w.step_n(30);
+        let folha = w.materiais.id("folha");
+        let p = &w.sim.particles;
+        let mut f: Vec<usize> = (p.alive().map(|i| i as usize))
+            .filter(|&i| p.material[i] == folha)
+            .collect();
+        f.sort_by(|a, b| p.pos[*a].y.total_cmp(&p.pos[*b].y).then(a.cmp(b)));
+        f.truncate(f.len() / 5);
+        for &i in &f {
+            w.sim.wake(i as u32);
+            w.sim.particles.temperature[i] = 900.0;
+        }
+        let alto = e.height_at_age(8.0);
+        let mut cache = ExtractCache::new();
+        let mut antes = 0;
+        for s in [0u32, 5, 15, 30, 60] {
+            // o primeiro passo já acende
+            w.step_n((s * 60 - antes).max(1));
+            antes = s * 60;
+            let pose = camera(
+                Vec3::new(alto * 0.25, alto * 0.35, alto * 1.15),
+                Vec3::Y * alto * 0.42,
+            );
+            let opts = ExtractOptions {
+                esperar: true,
+                ..ExtractOptions::default()
+            }
+            .with_camera(&pose);
+            let mut q = extract_scene(&w, &opts, &mut cache);
+            q.environment.time_of_day = 11.0;
+            q.environment.cloud_cover = 0.2;
+            let nome = format!("{e:?}-{s:02}.png").to_lowercase();
+            std::fs::write(pasta.join(nome), r.render_to_png(&q, &pose, 720, 900)?)?;
+            let p = &w.sim.particles;
+            let cinza = w.materiais.id("cinza");
+            let c: Vec<usize> = (p.alive().map(|i| i as usize))
+                .filter(|&i| p.material[i] == cinza)
+                .collect();
+            println!(
+                "fogo;{e:?};{s};ardendo {};cinza {};no chão {}",
+                p.alive()
+                    .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
+                    .count(),
+                c.len(),
+                c.iter().filter(|&&i| p.pos[i].y < 0.2).count()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Fardo de 12 colunas com a ponta esquerda a 450 °C, a cada 2 s por 40 s. As regras e os materiais do
+/// projeto dado somam-se aos da engine.
+fn fardo(pasta: &Path) -> Result<(), Erro> {
+    std::fs::create_dir_all(pasta)?;
+    let mut r = renderer()?;
+    let feno = arg("--feno").unwrap_or_else(|| "grama".into());
+    let mut c = Scene::new("Fardo", Dim::D3);
+    c.seed = 3;
+    c.sim.bounds = Some(Aabb::new(Vec3::splat(-10.0), Vec3::splat(10.0)));
+    let gerador = |id: &str, tipo: &str, params: Value, p: Vec3| {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+        .at(p)
+    };
+    c.entidades.push(gerador(
+        "chao",
+        "plano",
+        Value::map_from([("material", "terra")]),
+        Vec3::ZERO,
+    ));
+    let mut v = std::collections::BTreeMap::new();
+    v.insert("material".to_string(), Value::from_serialize(&feno)?);
+    v.insert(
+        "tamanho".to_string(),
+        Value::from_serialize(&Vec3::new(2.41, 0.81, 0.61))?,
+    );
+    v.insert("raio".to_string(), Value::from_serialize(&0.1f32)?);
+    v.insert("rigido".to_string(), Value::from_serialize(&true)?);
+    c.entidades.push(gerador(
+        "fardo",
+        "bloco",
+        Value::from_serialize(&v)?,
+        Vec3::Y * 0.41,
+    ));
+    let o = WorldOptions {
+        raiz: arg("--projeto").map(PathBuf::from),
+        ..WorldOptions::default()
+    };
+    let mut w: World = World::from_scene(c, o)?;
+    w.step_n(30);
+    let id = w.materiais.id(&feno);
+    let p = &w.sim.particles;
+    let todas: Vec<usize> = (p.alive().map(|i| i as usize))
+        .filter(|&i| p.material[i] == id)
+        .collect();
+    let x0 = todas.iter().map(|&i| p.pos[i].x).fold(f32::MAX, f32::min);
+    let ponta: Vec<usize> = (todas.iter().copied())
+        .filter(|&i| p.pos[i].x < x0 + 0.1)
+        .collect();
+    for i in ponta {
+        w.sim.wake(i as u32);
+        w.sim.particles.temperature[i] = 450.0;
+    }
+    let mut cache = ExtractCache::new();
+    let pose = camera(Vec3::new(0.0, 1.2, 3.4), Vec3::Y * 0.4);
+    for s in (0..=40).step_by(2) {
+        w.step_n(if s == 0 { 1 } else { 120 });
+        let opts = ExtractOptions {
+            esperar: true,
+            ..ExtractOptions::default()
+        }
+        .with_camera(&pose);
+        let mut q = extract_scene(&w, &opts, &mut cache);
+        q.environment.time_of_day = 11.0;
+        q.environment.cloud_cover = 0.2;
+        let nome = format!("{feno}-{s:02}.png");
+        std::fs::write(pasta.join(nome), r.render_to_png(&q, &pose, 640, 400)?)?;
+        let p = &w.sim.particles;
+        println!(
+            "fardo;{feno};{s};ardendo {};ainda feno {}",
+            p.alive()
+                .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
+                .count(),
+            p.alive().filter(|&i| p.material[i as usize] == id).count()
+        );
+    }
+    Ok(())
+}
+
+/// Seis toras cruzadas, com as de baixo a 700 °C.
+fn fogueira(pasta: &Path) -> Result<(), Erro> {
+    std::fs::create_dir_all(pasta)?;
+    let mut r = renderer()?;
+    let mut c = Scene::new("Fogueira", Dim::D3);
+    c.seed = 3;
+    c.sim.bounds = Some(Aabb::new(Vec3::splat(-10.0), Vec3::splat(10.0)));
+    let gerador = |id: &str, tipo: &str, params: Value| {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+    };
+    c.entidades.push(gerador(
+        "chao",
+        "plano",
+        Value::map_from([("material", "terra")]),
+    ));
+    for k in 0..6 {
+        let lado = if k % 2 == 0 { -0.25 } else { 0.25 };
+        let ao_longo = (k / 2) % 2 == 0;
+        let y = 0.1 + (k / 2) as f32 * 0.2;
+        let v = Value::map_from([
+            ("material", Value::from("madeira")),
+            (
+                "tamanho",
+                Value::from_serialize(&Vec3::new(1.01, 0.21, 0.21))?,
+            ),
+            ("raio", Value::Float(0.05)),
+            ("rigido", Value::Bool(true)),
+            ("umidade", Value::Float(0.05)),
+        ]);
+        let mut e = gerador(&format!("tora{k}"), "bloco", v).at(if ao_longo {
+            Vec3::new(0.0, y, lado)
+        } else {
+            Vec3::new(lado, y, 0.0)
+        });
+        if !ao_longo {
+            e.transform.rotation = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        }
+        c.entidades.push(e);
+    }
+    let mut w: World = World::from_scene(c, WorldOptions::default())?;
+    w.step_n(30);
+    let quentes: Vec<u32> = (w.sim.particles.alive())
+        .filter(|&i| w.sim.particles.pos[i as usize].y < 0.2)
+        .collect();
+    for i in quentes {
+        w.sim.wake(i);
+        w.sim.particles.temperature[i as usize] = 700.0;
+    }
+    let mut cache = ExtractCache::new();
+    let pose = camera(Vec3::new(1.6, 1.3, 2.8), Vec3::Y * 0.7);
+    for s in (0..=30).step_by(3) {
+        w.step_n(if s == 0 { 1 } else { 180 });
+        let opts = ExtractOptions {
+            esperar: true,
+            ..ExtractOptions::default()
+        }
+        .with_camera(&pose);
+        let mut q = extract_scene(&w, &opts, &mut cache);
+        q.environment.time_of_day = 11.0;
+        q.environment.cloud_cover = 0.2;
+        let foto = r.render_to_png(&q, &pose, 640, 560)?;
+        std::fs::write(pasta.join(format!("fogueira-{s:02}.png")), foto)?;
+        let p = &w.sim.particles;
+        println!(
+            "fogueira;{s};ardendo {}",
+            p.alive()
+                .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
+                .count()
+        );
     }
     Ok(())
 }
@@ -509,6 +732,15 @@ fn main() -> Result<(), Erro> {
     // a física sempre na CPU: a escolha automática muda com a máquina ocupada, e o antes e o depois
     // assentariam em poses diferentes
     let _ = sim_core::gpu::enable_shared(false);
+    if let Some(p) = arg("--fogo") {
+        return fogo(Path::new(&p));
+    }
+    if let Some(p) = arg("--fogueira") {
+        return fogueira(Path::new(&p));
+    }
+    if let Some(p) = arg("--fardo") {
+        return fardo(Path::new(&p));
+    }
     if tem("--maduras") {
         return maduras();
     }

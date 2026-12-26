@@ -39,6 +39,7 @@ pub mod def;
 pub mod diag;
 pub mod error;
 pub mod format;
+mod fumaca;
 pub mod library;
 pub mod ligante;
 pub mod registry;

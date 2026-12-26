@@ -56,6 +56,10 @@ impl ParticleFlags {
     /// Primeiro bit de [`Self::POSTA`].
     pub const SAINDO: u32 = 20;
 
+    /// Foi posta dentro de outro corpo sólido e ainda não saiu: os dois se afastam devagar, em vez de a sobreposição
+    /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela.
+    pub const ENTRE: Self = Self(1 << 18);
+
     /// Tem todos os bits de `other`.
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0

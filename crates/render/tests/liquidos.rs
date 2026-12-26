@@ -5,8 +5,8 @@
 use glam::Vec3;
 use render::scene::Solidos;
 use render::{
-    CameraPose, ParticleKind, Projection, RenderParticle, RenderScene, Renderer, RgbaImage,
-    TerrainColoring, TerrainLayer, TerrainMesh,
+    CameraPose, ParticleKind, Projection, QualityPreset, RenderParticle, RenderScene, Renderer,
+    RgbaImage, TerrainColoring, TerrainLayer, TerrainMesh,
 };
 use sim_core::{Collider, Heightfield, MaterialId, StaticCollider};
 use std::sync::Arc;
@@ -201,4 +201,222 @@ fn vento_que_vira_nao_faz_a_agua_saltar() {
     let n = mudou(&r.render_to_rgba(&c, &cam, L, A).expect("print"));
     println!("ondas 5 s adiante: {n} pixels mudaram");
     assert!(n > 1000, "{n} pixels");
+}
+
+/// Lago com gotas caindo nele: com as alturas na placa a imagem é a da malha da CPU, sem fresta na emenda, e a
+/// superfície anda antes de a malha seguinte ficar pronta.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn alturas_na_placa_dao_a_mesma_agua_e_nao_esperam_a_malha() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let lago = |onda: f32| {
+        let mut v = Vec::new();
+        for z in -30..30 {
+            for y in 0..8 {
+                for x in -30..30 {
+                    let sobe = onda * (x as f32 * 0.2).sin() * y as f32 / 7.0;
+                    let p = Vec3::new(x as f32, y as f32, z as f32) * 0.1 + Vec3::splat(0.05);
+                    v.push(agua(p + Vec3::Y * sobe, 0.05, Vec3::ZERO));
+                }
+            }
+        }
+        for k in 0..20 {
+            let p = Vec3::new(0.1 * (k % 5) as f32, 1.0 + 0.08 * k as f32, 0.4);
+            v.push(agua(p, 0.05, Vec3::NEG_Y * 2.0));
+        }
+        cena(v)
+    };
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 2.4, 3.4),
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    for onda in [0.0, 0.08] {
+        let c = lago(onda);
+        r.set_agua_na_placa(false);
+        let cpu = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        assert_eq!(r.last_stats().surface_heights, 0);
+        r.set_agua_na_placa(true);
+        let placa = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        assert_eq!(r.last_stats().surface_heights, 1);
+        let longe = (cpu.pixels().zip(placa.pixels()))
+            .filter(|(p, q)| (0..3).any(|i| p.0[i].abs_diff(q.0[i]) > 8))
+            .count() as f32
+            / (L * A) as f32;
+        println!("onda {onda}: {:.2}% dos pixels diferentes", longe * 100.0);
+        assert!(longe < 0.03, "onda {onda}: {:.2}%", longe * 100.0);
+    }
+    // a malha seguinte leva um tempo; a altura, não
+    let vista = alvo(&r).create_view(&wgpu::TextureViewDescriptor::default());
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    r.render(&lago(0.03), &cam, &vista, L, A).expect("quadro");
+    let s = r.last_stats();
+    assert!(s.surface_cached, "a malha não podia estar pronta");
+    assert_eq!(s.surface_heights, 2);
+}
+
+fn alvo(r: &Renderer) -> wgpu::Texture {
+    r.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: L,
+            height: A,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: r.output_format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+/// O quadro como na tela, sem esperar a malha da água.
+fn na_tela(r: &mut Renderer, c: &RenderScene, cam: &CameraPose) -> RgbaImage {
+    let t = alvo(r);
+    let vista = t.create_view(&wgpu::TextureViewDescriptor::default());
+    r.render(c, cam, &vista, L, A).expect("quadro");
+    let (d, q) = (r.device().clone(), r.queue().clone());
+    let mut copia = render::CapturaQuadro::default();
+    assert!(copia.pedir(&d, &q, &t).expect("cópia"));
+    copia
+        .pegar(&d, true)
+        .expect("em andamento")
+        .expect("imagem")
+}
+
+/// Lago quadrado de `lado` × `lado` gotas de 10 cm e `fundo` camadas; `muda` move cada gota.
+fn lago(sessao: u64, lado: i32, fundo: i32, muda: impl Fn(Vec3) -> Vec3) -> RenderScene {
+    let mut v = Vec::new();
+    for z in 0..lado {
+        for y in 0..fundo {
+            for x in 0..lado {
+                let meio = Vec3::new(lado as f32, 0.0, lado as f32) * 0.5;
+                let p = (Vec3::new(x as f32, y as f32, z as f32) - meio) * 0.1 + Vec3::splat(0.05);
+                v.push(agua(muda(p), 0.05, Vec3::ZERO));
+            }
+        }
+    }
+    RenderScene { sessao, ..cena(v) }
+}
+
+/// Um render com as alturas na placa e outro sem, na mesma qualidade e com a mesma malha pronta.
+fn com_e_sem(c: &RenderScene, cam: &CameraPose) -> [Renderer; 2] {
+    [true, false].map(|sim| {
+        let mut r = Renderer::new_headless().expect("placa de vídeo");
+        r.set_quality(QualityPreset::Alta);
+        r.set_agua_na_placa(sim);
+        r.render_to_rgba(c, cam, L, A).expect("print");
+        // a conta tem um intervalo mínimo
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        r
+    })
+}
+
+fn diferentes(a: &RgbaImage, b: &RgbaImage) -> usize {
+    (a.pixels().zip(b.pixels()))
+        .filter(|(p, q)| (0..3).any(|i| p.0[i].abs_diff(q.0[i]) > 8))
+        .count()
+}
+
+/// Pixels em que `sem` mostra água e `com` mostra o que há sem água nenhuma.
+fn faltam(com: &RgbaImage, sem: &RgbaImage, vazia: &RgbaImage) -> usize {
+    let igual =
+        |a: &image::Rgba<u8>, b: &image::Rgba<u8>| (0..3).all(|i| a.0[i].abs_diff(b.0[i]) <= 4);
+    (com.pixels().zip(sem.pixels()).zip(vazia.pixels()))
+        .filter(|((c, s), v)| igual(c, v) && !igual(s, v))
+        .count()
+}
+
+/// O mundo volta a um estado em que a água está em outro lugar: até a malha dela chegar, vale a malha de antes
+/// inteira, como sem as alturas na placa. Nenhum pedaço de água some no meio.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn salto_do_mundo_nao_abre_buraco_na_agua() {
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 3.4, 4.6),
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    // raso e largo: numa lâmina assim a coluna sem gotas seca na hora
+    const LAMINA: (i32, i32) = (84, 1);
+    let agora = |sessao| lago(sessao, LAMINA.0, LAMINA.1, |p| p);
+    let foi = |p: Vec3| if p.x > 0.0 { p + Vec3::X * 9.0 } else { p };
+    let depois = |sessao| lago(sessao, LAMINA.0, LAMINA.1, foi);
+    let mut r = com_e_sem(&agora(1), &cam);
+    let contas = r[0].last_stats().surface_heights;
+    assert_eq!(contas, 1, "a água tem de sair por coluna");
+    let [com, sem] = [0, 1].map(|i| na_tela(&mut r[i], &depois(2), &cam));
+    let vazia = Renderer::new_headless()
+        .expect("placa de vídeo")
+        .render_to_rgba(&cena(Vec::new()), &cam, L, A)
+        .expect("print");
+    let n = faltam(&com, &sem, &vazia);
+    println!("logo depois do salto: falta água em {n} pixels");
+    assert!(n < 50, "{n} pixels");
+    assert_eq!(r[0].last_stats().surface_heights, contas);
+    // a malha das gotas novas chega, e as alturas voltam com ela
+    let fim = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while r[0].last_stats().surface_heights == contas {
+        assert!(std::time::Instant::now() < fim, "as alturas não voltaram");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        na_tela(&mut r[0], &depois(2), &cam);
+    }
+    // o teste mede alguma coisa: sem o aviso do salto, o buraco aparece
+    let mut r = com_e_sem(&agora(1), &cam);
+    let [com, sem] = [0, 1].map(|i| na_tela(&mut r[i], &depois(1), &cam));
+    let buraco = faltam(&com, &sem, &vazia);
+    println!("sem o aviso do salto: falta em {buraco}");
+    assert!(buraco > 2000, "{buraco} pixels");
+}
+
+/// Água jogada para cima em bloco, ainda ligada à do lago: a superfície não estica atrás dela, nem abre um buraco até o
+/// fundo quando ela sai inteira.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn agua_jogada_nao_estica_nem_fura_a_superficie() {
+    // na altura do horizonte, 1,6 m: o lago tem 0,8
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 1.6, 5.5),
+        Vec3::new(0.0, 1.6, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    let mut r = com_e_sem(&lago(1, 60, 8, |p| p), &cam);
+    let respingo = lago(1, 60, 8, |p| {
+        let perto = (1.0 - p.with_y(0.0).length() / 1.2).max(0.0).sqrt();
+        p + Vec3::Y * 2.5 * perto * p.y
+    });
+    let [com, sem] = [0, 1].map(|i| na_tela(&mut r[i], &respingo, &cam));
+    assert_eq!(
+        r[0].last_stats().surface_heights,
+        2,
+        "a conta tem de ter rodado"
+    );
+    let acima = |i: &RgbaImage| image::imageops::crop_imm(i, 0, 0, L, A / 2 - 4).to_image();
+    let n = diferentes(&acima(&com), &acima(&sem));
+    println!("{n} pixels acima do horizonte");
+    assert_eq!(n, 0);
+
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 3.4, 4.6),
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    let mut r = com_e_sem(&lago(1, 60, 8, |p| p), &cam);
+    let fora = lago(1, 60, 8, |p| {
+        let perto = p.with_y(0.0).length() < 1.5;
+        if perto { p + Vec3::Y * 30.0 } else { p }
+    });
+    let [com, sem] = [0, 1].map(|i| na_tela(&mut r[i], &fora, &cam));
+    let vazia = r[1]
+        .render_to_rgba(&cena(Vec::new()), &cam, L, A)
+        .expect("print");
+    let n = faltam(&com, &sem, &vazia);
+    println!("falta água em {n} pixels");
+    assert!(n < 50, "{n} pixels");
 }

@@ -365,6 +365,25 @@ Chaves extras em qualquer forma de mapa: `especie` (nome na população agregada
 | `ligamentos` | `true` | `false` tira a cápsula articular (ligamentos) das articulações |
 | `espacamento_carne` | o da definição | espaçamento das partículas da carne, m |
 | `recalibrar_musculos` | `true` | corpos do OpenSim (`osim`): fibra ótima e folga do tendão escaladas pelo caminho de repouso no motor, para a pose de repouso ficar segura com ativação 0,3 (`import::osim::recalibrate_muscle`). `false` mantém os valores do arquivo (políticas treinadas sem a recalibração, como a do exemplo `humano`) |
+| `aparencia` | nenhum | modelo `.glb`/`.gltf` que veste o corpo no lugar da pele (só humanoide). Veja abaixo |
+
+**`aparencia`** — `def: {"species": "Humanoid", "height": 1.7, "mass": 68.0, "aparencia": "modelos/tecela.gltf"}`.
+Num corpo que vem de um arquivo só: `def: {"arquivo": "assets/humano.mhm", "aparencia": "..."}`.
+Só desenho: a simulação é a mesma com ou sem a chave, e cada osso do corpo leva a junta de mesmo nome.
+
+- O modelo é uma malha com esqueleto, em pé, de frente para +Z, com as 17 juntas do humanoide: `pelvis`,
+  `spine_01`, `spine_02`, `neck_01`, `head` e, com `_l` e `_r`, `upperarm`, `lowerarm`, `hand`, `thigh`, `calf`
+  e `foot`. A pose dos braços é livre; com um clipe `parado`, o corpo em repouso fica com os braços desse clipe, e
+  braço que o corpo não simula (esqueleto do OpenSim) pende do ombro quando o tronco inclina. Toda malha fica presa ao esqueleto; as outras juntas são recusadas.
+- O modelo é ajustado à altura do corpo e guarda as próprias proporções; só braços e pernas esticam até o
+  comprimento do osso. Membro fora de 60% a 160% da proporção dele: o modelo é recusado.
+- Modelo que falta, está quebrado ou não serve: aviso no log com o motivo, e fica a pele comum.
+- Longe da câmera ele usa os níveis de detalhe do modelo (`nome_lod1`, ou os gerados na importação), com
+  folga na troca.
+- Marcas de ferimento ficam presas ao osso atingido.
+- Imagens iguais em modelos diferentes ocupam a memória de vídeo uma vez só. Para variar a cor de uma roupa,
+  use a mesma imagem com outra cor base no material.
+- Limites: corpo que perde partículas volta à pele comum; não há tampa no corte nem membro separado vestido.
 
 A pele (malha visual ligada aos ossos, `bodies::skin`) vem junto: o humanoide usa a malha base
 do MakeHuman (CC0, `assets/modelos/humano_base.evhm`; origem e licença em
@@ -484,9 +503,12 @@ A frente do modelo é **-Z** e a origem do personagem fica nos pés. Exporte o g
 
 **`PersonagemDef`**: `altura` (1,8 m), `raio` (0,3), `massa` (75 kg), `velocidade` (4 m/s), `corrida`
 (7), `agachado` (2), `aceleracao` (40 m/s²), `controle_no_ar` (0,35), `pulo` (altura, 1,1 m),
-`pulos_extras` (0), `tolerancia_pulo` (0,1 s), `gravidade` (1,5), `rampa_max` (48°), `degrau`
-(0,35 m), `gira_ao_andar` (`true`; use `false` em primeira pessoa) e `nada_acima` (0,6: nada quando a
-água passa dessa fração da altura).
+`pulos_extras` (0), `tolerancia_pulo` (0,1 s), `preparo_pulo` (0,1 s dobrando os joelhos antes de sair do
+chão; 0 sai na hora), `gravidade` (1,5), `rampa_max` (48°), `degrau` (0,35 m), `gira_ao_andar` (`true`; use `false` em primeira pessoa), `nada_acima` (0,6: nada quando a
+água passa dessa fração da altura) e `pes` (opcional: `sola` (comprimento, largura), `abertura`, `patas`
+e `passada`, em metros; o que falta sai da altura). Do joelho para baixo, quem toca água, lama e grãos são
+os pés: o apoiado fica parado, o outro passa pelo ar. `patas` maior que 0 dá quatro pés, com essa distância
+do meio do corpo às da frente e às de trás. `passos.passada` da cena vale mais que `pes.passada`.
 
 **`VeiculoDef`**: `rodas` (lista de `(no: Some("roda_fe"), posicao, raio, direcao, tracao)`),
 `forca_motor` (6000 N), `forca_freio` (9000 N), `angulo_max` (32°), `velocidade_max` (45 m/s),
@@ -495,7 +517,9 @@ A frente do modelo é **-Z** e a origem do personagem fica nos pés. Exporte o g
 **`AnimacaoDef`**: `inicial` (clipe ao nascer), `clipes` (papel → clipe do modelo), `fontes` (arquivos
 com clipes extras do mesmo esqueleto), `marcas` (clipe → `[(segundo, "nome")]`, vira o evento
 `animacao.marca`), `transicao` (0,2 s), `velocidade` (1). Papéis tocados sozinhos no personagem:
-`parado`, `andar`, `correr`, `pular`, `cair`, `agachar`, `nadar`, `atacar`, `ferido`, `morrer`.
+`parado`, `andar`, `trotar` (opcional: passa a valer por volta de 2,5 m/s numa pessoa de 1,75 m; sem ele, `andar`),
+`correr`, `preparar_pulo` (esticado para caber em `preparo_pulo`), `pular`, `cair`, `aterrissar` (só parado ou devagar),
+`agachar`, `nadar`, `atacar`, `ferido`, `morrer`.
 
 **`juntas`**: `(com, tipo, ancora, colidem)`. `com` vazio = o mundo. Tipos: `Fixa`,
 `Dobradica(eixo, limites, motor)` (graus; motor = graus/s e N·m), `Trilho(eixo, limites, motor)` (metros;
@@ -926,9 +950,11 @@ RuleSet(
 
 Condições: `TemperatureAbove/Below`, `AboveMelting/BelowMelting`, `AboveBoiling/BelowBoiling`,
 `AboveIgnition/BelowIgnition` (deslocamento em °C), `MoistureAbove/Below`, `FuelAbove/Below`,
-`DamageAbove/Below`, `Phase(...)`, `Burning(bool)`, `Combustible`, `Near(materials, radius,
+`FuelShareBelow` (combustível sobre a massa do grão, 0..1), `DamageAbove/Below`, `Phase(...)`, `Burning(bool)`, `Combustible`, `Near(materials, radius,
 min_count)`, `NotNear(...)`. Ações: `Become(material, latent_heat, fuel_fraction, keep_burning,
 resize)`, `SetPhase`, `Ignite(fuel_fraction, cap_fuel, flame_flux_max)`, `Extinguish`,
+`CoolWith(from, radius, floor)` (passa calor às vizinhas dadas até igualar a temperatura ou chegar ao piso),
+`Release` (solta do corpo sem mudar de material: o capim queimado cai antes de virar cinza),
 `Burn(rate, max_temperature, share_radius, share_fraction, smoke, smoke_fraction,
 smoke_particle_mass, smoke_radius, wet_penalty, radiant_fraction, plume_fraction, flame_reach)`,
 `DryByHeat`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,

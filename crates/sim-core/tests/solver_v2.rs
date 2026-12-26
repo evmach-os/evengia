@@ -85,6 +85,7 @@ fn colisor_rapido_empurra_em_vez_de_atravessar() {
             centro: Vec3::X * x,
             velocidade: Vec3::X * v,
             angular: Vec3::ZERO,
+            pe: false,
             campo: None,
         }];
         s.sim.step();
@@ -118,6 +119,7 @@ fn reacao_do_colisor_conserva_quantidade_de_movimento() {
             centro: Vec3::X * 0.5,
             velocidade: Vec3::ZERO,
             angular: Vec3::ZERO,
+            pe: false,
             campo: None,
         }];
         s.sim.step();
@@ -528,6 +530,7 @@ fn empuxo_e_o_peso_da_agua_deslocada() {
         centro,
         velocidade: Vec3::ZERO,
         angular: Vec3::ZERO,
+        pe: false,
         campo: None,
     }];
     s.sim.step();
@@ -678,6 +681,7 @@ fn com_caneca(mat: sim_core::MaterialId, pos: Vec3, rot: Quat, vel: Vec3) -> Col
         centro: pos,
         velocidade: vel,
         angular: Vec3::ZERO,
+        pe: false,
         campo: Some(CampoPosto {
             campo: caneca(),
             posicao: pos,
@@ -871,6 +875,7 @@ fn caixa_no_fundo_sobe_se_for_leve() {
                 centro: Vec3::Y * y,
                 velocidade: Vec3::ZERO,
                 angular: Vec3::ZERO,
+                pe: false,
                 campo: None,
             }
         });
@@ -932,6 +937,7 @@ fn tremor_de_colisor_movel_nao_acorda() {
                 velocidade,
                 angular: Vec3::ZERO,
                 centro,
+                pe: false,
                 campo: None,
             }];
             sim.step();
@@ -1048,6 +1054,7 @@ fn arrasto_na_caixa(pasta: bool, limite: f32, v: f32) -> f32 {
         centro,
         velocidade: Vec3::X * v,
         angular: Vec3::ZERO,
+        pe: false,
         campo: None,
     };
     for _ in 0..60 {

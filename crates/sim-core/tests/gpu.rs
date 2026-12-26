@@ -393,6 +393,7 @@ fn colisor_movel_devolve_o_mesmo_nos_dois_motores() {
         centro: Vec3::new(0.5, 1.0, 0.5),
         velocidade: Vec3::Y * -8.0,
         angular: Vec3::Y,
+        pe: false,
         campo: None,
     };
     let mut cpu = mundo(9, 0);
@@ -405,6 +406,48 @@ fn colisor_movel_devolve_o_mesmo_nos_dois_motores() {
     assert!(a.contatos > 0 && a.impulso.y > 0.0, "{a:?}");
     let e = (a.impulso - b.impulso).length() / a.impulso.length();
     assert!(e < 0.02, "CPU {a:?}\nGPU {b:?}");
+}
+
+/// Gota soterrada por um pé sai com a velocidade dele, e não com a da sobreposição desfeita.
+#[test]
+fn pe_nao_atira_o_liquido() {
+    if !ligar() {
+        return;
+    }
+    let mut c = scenes::empty(Dim::D3, 3);
+    let t = particle_of(&c.sim, c.mats.water, BodyId::NONE);
+    // uma gota de cada lado, sem se tocarem, 2 cm para dentro da esfera
+    for x in [-1.0f32, 1.0] {
+        c.sim.spawn_particle(ParticleDesc {
+            pos: Vec3::new(x * (0.28 + t.radius), 2.0, 0.0),
+            ..t
+        });
+    }
+    let v = 1.0;
+    let mut cpu = c.sim;
+    cpu.moveis = vec![ColisorMovel {
+        chave: 1,
+        shape: Collider::Sphere {
+            center: Vec3::Y * 2.0,
+            radius: 0.3,
+        },
+        material: cpu.particles.material[0],
+        centro: Vec3::Y * 2.0,
+        velocidade: Vec3::X * v,
+        angular: Vec3::ZERO,
+        pe: true,
+        campo: None,
+    }];
+    let mut gpu = na_gpu(cpu.clone());
+    cpu.definir_motor(Motor::Cpu);
+    cpu.step();
+    gpu.step();
+    let teto = v + cpu.config.gravity.length() * cpu.config.dt + 1e-3;
+    for i in 0..2 {
+        let (a, b) = (cpu.particles.vel[i], gpu.particles.vel[i]);
+        assert!(a.length() <= teto && b.length() <= teto, "{a} e {b}");
+        assert!((a - b).length() < 0.02, "CPU {a}, GPU {b}");
+    }
 }
 
 /// Um campo de distância dá o mesmo contato e a mesma reação nos dois motores.
@@ -438,6 +481,7 @@ fn campo_de_distancia_igual_nos_dois_motores() {
         centro: posicao,
         velocidade: Vec3::Y * -8.0,
         angular: Vec3::X,
+        pe: false,
         campo: Some(CampoPosto {
             campo,
             posicao,

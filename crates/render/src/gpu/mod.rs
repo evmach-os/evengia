@@ -1,6 +1,7 @@
 //! O renderer wgpu: recursos reaproveitados entre quadros, descarte, sombras, cena opaca,
 //! transparente ordenada, contorno, camada de depuração, bloom e composição.
 
+mod alturas;
 pub(crate) mod arvores;
 mod efeitos;
 mod luzes;
@@ -29,6 +30,7 @@ use crate::quality::{ControleAuto, QualityPreset, QualitySettings};
 use crate::scene::{Dim, Pose, RenderScene, SurfaceMesh, SurfaceStyle, VisualMesh, VisualMode};
 use crate::sky::SkyState;
 use crate::surface::SurfaceParams;
+use alturas::Alturas;
 use efeitos::{Item, Rastros, Tipo};
 use glam::Vec3;
 use luzes::{FACES_MAX, LuzesQuadro, LuzesUniform};
@@ -107,6 +109,8 @@ pub struct FrameStats {
     pub draw_calls: usize,
     /// A superfície líquida não mudou neste quadro.
     pub surface_cached: bool,
+    /// Quantas vezes a placa já refez as alturas da água.
+    pub surface_heights: u64,
     /// Blocos de água refeitos na última tarefa.
     pub surface_blocks: usize,
     /// Tempo da última tarefa da água (fora da thread do quadro, salvo nos prints), ms.
@@ -267,6 +271,9 @@ pub struct Renderer {
     arvores: arvores::ArvoresGpu,
     agua_gpu: CacheAgua,
     agua: AguaBlocos,
+    /// Alturas da água na placa; `None` = a água sai só da malha da CPU.
+    alturas: Option<Alturas>,
+    sem_alturas: wgpu::BindGroup,
     faltam: Assentar,
     superficies: BTreeMap<usize, (Arc<SurfaceMesh>, SuperficieGpu, u64)>,
     terrain: Option<TerrenoGpu>,
@@ -453,7 +460,10 @@ impl Renderer {
                 )
             },
         );
-        Self {
+        let sem_alturas = alturas::grupo_vazio(&device, &layouts);
+        let mut r = Self {
+            alturas: None,
+            sem_alturas,
             fixos,
             pipelines: vec![a, b],
             opaque_buf: BufferDiferencial::new(&device, "render: partículas", vb),
@@ -520,7 +530,9 @@ impl Renderer {
             quadro: 0,
             stats: FrameStats::default(),
             tempo_gpu,
-        }
+        };
+        r.set_agua_na_placa(true);
+        r
     }
 
     /// O solver usa o dispositivo deste renderer: os buffers dele podem ser lidos aqui.
@@ -610,6 +622,18 @@ impl Renderer {
     /// (temperatura, umidade, tensão) também mostram as partículas.
     pub fn set_visual_mode(&mut self, mode: VisualMode) {
         self.visual_mode = mode;
+    }
+
+    /// Liga ou desliga as alturas da água na placa (nascem ligadas). Com elas, a água de rio e lago anda entre uma
+    /// malha da CPU e a seguinte. A beira ainda não: a água que avança na margem espera a malha.
+    pub fn set_agua_na_placa(&mut self, sim: bool) {
+        if !sim {
+            self.alturas = None;
+        } else if self.alturas.is_none() {
+            self.alturas = Alturas::nova(&self.device, &self.layouts)
+                .inspect_err(|e| tracing::warn!("água sem as alturas na placa: {e}"))
+                .ok();
+        }
     }
 
     /// O que o último quadro ainda não pôde desenhar, mais os quadros que a imagem leva para assentar.

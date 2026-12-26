@@ -63,7 +63,7 @@ pub const SIM_FORMAT_VERSION: u32 = 3;
 
 /// Revisão do resultado da simulação. Sobe em toda mudança que faz a mesma cena, com as mesmas entradas,
 /// dar outro estado, em qualquer crate: o replay a guarda e avisa quando é tocado em outra.
-pub const REVISAO_FISICA: u32 = 3;
+pub const REVISAO_FISICA: u32 = 6;
 
 /// Temperatura ambiente padrão, em °C.
 pub const DEFAULT_AMBIENT_C: f32 = 20.0;

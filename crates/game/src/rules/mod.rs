@@ -1276,6 +1276,10 @@ impl SceneGame for GameRules {
         refs::instantiate_params(self, prefixo_id, transform, params)
     }
 
+    fn passada(&self) -> f32 {
+        self.passos.passada
+    }
+
     fn merge(&mut self, outro: Self) {
         if self.jogador.is_none() {
             self.jogador = outro.jogador;

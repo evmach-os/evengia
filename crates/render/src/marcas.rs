@@ -8,7 +8,7 @@ use crate::combate::guardadas::{Guardada, IMPACTOS, MANCHAS};
 use crate::extract::Sangue;
 use glam::{Mat4, Vec3};
 use std::collections::VecDeque;
-use world::quadro::{InstanciaModelo, QuadroMundo, QuadroPar};
+use world::quadro::{CorpoQuadro, InstanciaModelo, QuadroMundo, QuadroPar};
 
 /// Tipo de uma marca.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -461,6 +461,12 @@ fn modelo_de<'a>(q: &'a QuadroMundo, id: &str) -> Option<&'a InstanciaModelo> {
     q.modelos.iter().find(|m| m.entidade == i)
 }
 
+/// Corpo vestido por um modelo: nele a marca prende no osso, e não na entidade.
+fn corpo_vestido<'a>(q: &'a QuadroMundo, id: &str) -> Option<&'a CorpoQuadro> {
+    let e = q.entidades.lista.get(q.entidades.indice(id)? as usize)?;
+    e.articulado.as_deref().filter(|c| c.aparencia.is_some())
+}
+
 /// Referencial de quem segura a marca.
 fn suporte(par: &QuadroPar, id: &str, no: Option<u32>, alpha: f32) -> Option<Mat4> {
     if id.is_empty() {
@@ -468,6 +474,12 @@ fn suporte(par: &QuadroPar, id: &str, no: Option<u32>, alpha: f32) -> Option<Mat
     }
     let q = &*par.atual;
     let i = q.entidades.indice(id)?;
+    if let (Some(osso), Some(c)) = (no, corpo_vestido(q, id)) {
+        let inst = &c.instancia;
+        inst.bones.get(osso as usize)?;
+        let f = inst.bone_frame_with(osso as usize, |p| par.particula(p, alpha));
+        return Some(Mat4::from_rotation_translation(f.rotation, f.centroid));
+    }
     let base = par.pose(i, alpha)?.matrix();
     let Some(no) = no else {
         return Some(base);
@@ -513,6 +525,16 @@ fn prender(par: &QuadroPar, v: &Viva) -> Option<(Option<u32>, Mat4)> {
         return Some((None, mundo));
     }
     let q = &*par.atual;
+    if let Some(c) = corpo_vestido(q, &v.m.presa) {
+        // o osso da partícula mais perto do ferimento
+        let osso = (c.instancia.bones.iter().enumerate())
+            .flat_map(|(k, b)| b.particles.iter().map(move |&p| (k as u32, p)))
+            .map(|(k, p)| (k, par.particula(p, 1.0).distance_squared(v.m.ponto)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))?
+            .0;
+        let s = suporte(par, &v.m.presa, Some(osso), 1.0)?;
+        return Some((Some(osso), s.inverse() * mundo));
+    }
     let corpo = suporte(par, &v.m.presa, None, 1.0)?;
     let no = modelo_de(q, &v.m.presa).and_then(|m| {
         let nos = m.nos.de(&q.matrizes);

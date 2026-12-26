@@ -13,7 +13,7 @@ use super::params::*;
 use super::view::SlicePtr;
 use super::{
     ImpactRec, K_GAS, K_GRANULAR, K_GRID, K_KINEMATIC, K_LIQUID, K_RAPIDA, K_SLEEP, PAIR_CONTACT,
-    PAIR_GAS, PAIR_NONE, Sub, fallback_normal, pair_kind,
+    PAIR_GAS, PAIR_NONE, PInfo, Sub, fallback_normal, pair_kind,
 };
 use super::{cada_perto, por_ativa};
 use crate::collider::{Collider, Forma, Superficie};
@@ -42,6 +42,7 @@ pub(crate) struct ColPasso {
     giro: Quat,
     velocidade: Vec3,
     angular: Vec3,
+    pe: bool,
 }
 
 impl ColPasso {
@@ -79,6 +80,7 @@ pub(crate) fn preparar_colisores(sim: &mut Sim, sub: Sub) {
                 giro: m.giro(h),
                 velocidade: m.velocidade,
                 angular: m.angular,
+                pe: m.pe,
             });
         }
     }
@@ -409,7 +411,7 @@ fn contact_count(sim: &Sim, i: usize) -> u32 {
 /// Correção de contato de uma partícula (soma em ordem fixa de vizinhos). As vizinhas dormindo que
 /// ela empurra são marcadas em `acorda`.
 #[inline]
-fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> Vec3 {
+fn contact_delta(sim: &Sim, sub: Sub, count: &[u32], acorda: &[AtomicBool], i: usize) -> Vec3 {
     let p = &sim.particles;
     let cache = &sim.cache;
     let info = &cache.info;
@@ -441,8 +443,13 @@ fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> V
         let range = rsum * INTERACTION_FACTOR;
         let dv = xi - p.pos[j];
         let dist2 = dv.length_squared();
+        let devagar = dist2 < rsum * rsum && postos_dentro(sim, i, j);
         // o caso comum vai em lote
-        if kj & (K_SLEEP | K_GAS) == 0 && ki & K_GAS == 0 && wi > 0.0 && dist2 > 1e-12 * rsum * rsum
+        if !devagar
+            && kj & (K_SLEEP | K_GAS) == 0
+            && ki & K_GAS == 0
+            && wi > 0.0
+            && dist2 > 1e-12 * rsum * rsum
         {
             if pair_kind(ki, kj, pi.body, pj.body) != PAIR_CONTACT {
                 return;
@@ -484,6 +491,11 @@ fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> V
             if bate || afunda || apoio {
                 acorda[j].store(true, Ordering::Relaxed);
             }
+            // a água que dorme só se move no passo seguinte: até lá, quem bate nela passa. Contada como parada, uma
+            // gota pararia uma bola 20 vezes mais pesada
+            if bate && kj & K_LIQUID != 0 {
+                return;
+            }
         }
         if pk == PAIR_NONE || wi <= 0.0 {
             return;
@@ -498,7 +510,17 @@ fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> V
             let dx = dxi - (p.pos[j] - p.prev[j]);
             let dn = dx.dot(n);
             let pen = rsum - dist;
-            d += n * (pen * s);
+            // a correção vira velocidade: quem foi posto dentro de outro se afasta devagar, e o atrito segue o da
+            // sobreposição inteira
+            let empurra = if devagar {
+                let antes = (p.vel[i] - p.vel[j]).dot(n);
+                let e = 0.5 * (pi.rest + pj.rest);
+                let abre = antes.max(-e * antes).max(DEPENETRATION_SPEED);
+                pen.min((abre * sub.de(ki).min(sub.de(kj)) - dn).max(0.0))
+            } else {
+                pen
+            };
+            d += n * (empurra * s);
             let mu_k = pair_friction(pi.mu, pj.mu, (ki | kj) & K_LIQUID != 0);
             let mu_s = mu_k * STATIC_FRICTION_FACTOR;
             let dt = dx - n * dn;
@@ -534,6 +556,34 @@ fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> V
     d
 }
 
+/// O par é de sólidos de corpos diferentes.
+#[inline]
+fn entre_corpos(a: &PInfo, b: &PInfo) -> bool {
+    (a.kind | b.kind) & (K_LIQUID | K_GAS | K_GRANULAR) == 0
+        && (a.body != b.body || !a.body.is_some())
+}
+
+/// O par já começou o subpasso sobreposto.
+#[inline]
+fn ja_sobrepostos(sim: &Sim, i: usize, j: usize) -> bool {
+    let (a, b) = (sim.cache.info[i].radius, sim.cache.info[j].radius);
+    let p = &sim.particles;
+    a + b - p.prev[i].distance(p.prev[j]) > SAIU * a.min(b)
+}
+
+/// Um dos dois foi posto dentro do outro ([`ParticleFlags::ENTRE`]). Batida não conta: quem chega andando nunca ganha a
+/// marca. No primeiro subpasso ela ainda não foi conferida, e vale a sobreposição.
+#[inline]
+fn postos_dentro(sim: &Sim, i: usize, j: usize) -> bool {
+    if !entre_corpos(&sim.cache.info[i], &sim.cache.info[j]) {
+        return false;
+    }
+    let (a, b) = (sim.particles.flags[i], sim.particles.flags[j]);
+    a.with(b).contains(ParticleFlags::ENTRE)
+        || (a.contains(ParticleFlags::POSTA) || b.contains(ParticleFlags::POSTA))
+            && ja_sobrepostos(sim, i, j)
+}
+
 /// Atrito de um par: a média dos dois materiais; com um líquido no par, o menor dos dois (a
 /// água escorre sobre a rocha: com a média, 0,02 da água e 0,6 do chão davam 0,31 e a água
 /// grudava no chão e nas paredes como areia).
@@ -567,7 +617,7 @@ pub(crate) fn solve_contacts(sim: &mut Sim, sub: Sub) {
         let (cnt, acorda) = (&count, pedidos(&mut wake));
         let d = SlicePtr::new(&mut delta);
         por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| unsafe {
-            *d.get(i) = contact_delta(s, cnt, acorda, i);
+            *d.get(i) = contact_delta(s, sub, cnt, acorda, i);
         });
     }
     let contatos: u64 = count.iter().map(|&c| c as u64).sum();
@@ -654,10 +704,18 @@ fn devolver_grupos(sim: &Sim, out: &mut [VelOut], mexe: &[AtomicBool]) {
             let dele = |&k: &usize| cache.w[k] > 0.0 && cache.group_of[k] == g;
             grupo.particles.iter().map(|&k| k as usize).filter(dele)
         };
-        let marcada = |k: usize| out[k].flags.0 >> ParticleFlags::SAINDO != 0;
-        if membros().any(marcada) && !membros().any(|k| out[k].dentro) {
+        let marcada = |o: &VelOut| o.flags.0 >> ParticleFlags::SAINDO != 0;
+        if membros().any(|k| marcada(&out[k])) && !membros().any(|k| out[k].dentro) {
             for k in membros() {
                 out[k].flags.remove(ParticleFlags::POSTA);
+            }
+        }
+        // um corpo rígido está dentro de outro por inteiro, e não só pela camada que toca
+        if membros().any(|k| out[k].flags.contains(ParticleFlags::ENTRE)) {
+            for k in membros() {
+                if marcada(&out[k]) {
+                    out[k].flags.insert(ParticleFlags::ENTRE);
+                }
             }
         }
         if membros().all(|k| out[k].saiu == Vec3::ZERO) {
@@ -755,7 +813,7 @@ pub(crate) struct VelOut {
     do_outro: f32,
     /// Marcadores depois do subpasso ([`ParticleFlags::POSTA`]).
     flags: ParticleFlags,
-    /// Marcada e ainda dentro de um colisor parado.
+    /// Marcada e ainda dentro de um colisor parado ou de outro corpo.
     dentro: bool,
     rec: ImpactRec,
     damage: f32,
@@ -826,6 +884,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     let mut dv_adesao = Vec3::ZERO;
     let mut dv_camada = Vec3::ZERO;
     let (mut segura, mut no_solido) = (0.0f32, false);
+    // quem foi posto no lugar confere se está dentro de outro corpo
+    let confere =
+        p.flags[i].contains(ParticleFlags::POSTA) || p.flags[i].contains(ParticleFlags::ENTRE);
+    let mut entre = false;
     if ki & K_GRID != 0 {
         let listas = cache.listas();
         if liquid_i {
@@ -875,6 +937,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             let d = xi - p.pos[j];
             let n = d.normalize_or(fallback_normal(i, j));
             let wj = pj.w;
+            // água que dorme: só responde no passo seguinte, já acordada ([`contact_delta`])
+            if pj.kind & (K_LIQUID | K_SLEEP) == K_LIQUID | K_SLEEP && -vrel_pre > cfg.wake_speed {
+                return Vec3::ZERO;
+            }
             let vrel_new = (vi - vel_new(j)).dot(n);
             let e = 0.5 * (mi.restitution + pj.rest);
             let target = -e * vrel_pre;
@@ -896,11 +962,14 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                     p.material[j].0 as u32 + 1
                 };
             }
-            if vrel_new < target {
-                n * ((target - vrel_new) * pair_share(wi, wj, cnt[i], cnt[j]))
+            // desfazer a sobreposição da batida também não lança a gota (entre sólidos ainda lança: ver
+            // `docs/CONTRACTS.md`)
+            let teto = if liquid_i != liquid_j {
+                target.max(DEPENETRATION_SPEED)
             } else {
-                Vec3::ZERO
-            }
+                f32::INFINITY
+            };
+            n * ((vrel_new.clamp(target, teto) - vrel_new) * pair_share(wi, wj, cnt[i], cnt[j]))
         };
         let mut lote = Contatos::default();
         let mut fechar = |lote: &mut Contatos| {
@@ -946,6 +1015,7 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             if dist2 >= lim * lim {
                 return;
             }
+            entre |= confere && entre_corpos(&cache.info[i], pj) && ja_sobrepostos(sim, i, j);
             apoios += 1;
             levada |= pj.kind & K_KINEMATIC != 0 && p.vel[j].length_squared() > 1e-8;
             if d.length_squared() <= 1e-12 * rsum * rsum {
@@ -980,6 +1050,8 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     let de_grupo = cache.group_of.get(i).is_some_and(|&g| g != u32::MAX);
     let saindo = p.flags[i].0 >> ParticleFlags::SAINDO;
     let mut dentro = 0.0f32;
+    // maior velocidade dos pés que tocam este líquido
+    let mut toque: Option<f32> = None;
     if ki & K_GRID != 0 {
         let mut tocar = |forma: &dyn Superficie, material: MaterialId, movel: Option<&ColPasso>| {
             if forma.fora_de_alcance(xi) {
@@ -1007,6 +1079,9 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                 return;
             }
             apoios += 1;
+            if liquid_i && movel.is_some_and(|c| c.pe) {
+                toque = Some(toque.unwrap_or(0.0).max(vs.length()));
+            }
             levada |= vs.length_squared() > 1e-8;
             // contato que se forma jogando não é saída: só conta quem foi posto dentro de um colisor parado, ou quem o
             // colisor que anda empurra
@@ -1113,6 +1188,11 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         }
         segura = segura.max(teto);
     }
+    // o pé dá ao líquido no máximo a própria velocidade: o que passa disso é a sobreposição desfeita, e a gota
+    // espremida sob um pé sairia como bala
+    if let Some(u) = toque {
+        v = v.clamp_length_max(vi_old.length().max(u) + cfg.gravity.length() * h);
+    }
     let s = v.length();
     if s > cfg.max_velocity {
         v *= cfg.max_velocity / s;
@@ -1141,15 +1221,18 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     // a marca de quem foi posto no lugar acaba quando ele sai, ou em 1 s
     let mut flags = p.flags[i];
     if saindo != 0 {
-        flags.remove(ParticleFlags::POSTA);
+        flags.remove(ParticleFlags::POSTA.with(ParticleFlags::ENTRE));
         // (num corpo rígido ela acaba quando o corpo inteiro sai: [`devolver_grupos`])
-        if dentro > SAIU * ri || de_grupo {
+        if dentro > SAIU * ri || entre || de_grupo {
             let falta = if p.flags[i].contains(ParticleFlags::POSTA) {
                 (1.0 / h + 0.5).floor().min(4094.0) as u32
             } else {
                 saindo - 1
             };
             flags.insert(ParticleFlags(falta << ParticleFlags::SAINDO));
+            if entre && falta > 0 {
+                flags.insert(ParticleFlags::ENTRE);
+            }
         }
     }
     VelOut {
@@ -1157,7 +1240,7 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         saiu,
         do_outro,
         flags,
-        dentro: saindo != 0 && dentro > SAIU * ri,
+        dentro: saindo != 0 && (entre || dentro > SAIU * ri),
         rec,
         damage,
         parada,

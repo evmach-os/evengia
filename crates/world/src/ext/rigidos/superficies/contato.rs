@@ -7,6 +7,7 @@
 //! tocados; o que o tempo faz corre a cada [`CICLO`] passos, revezando por objeto. Um objeto limpo, parado e sem
 //! contato só é sondado, em [`SONDA_CELULAS`] células, a cada [`SONDA`] passos.
 
+use super::super::passo::Pisada;
 use super::super::{Def, Ente, Estado, RigidosExtension, animacao, cenario};
 use super::rastro::{self, NoChao};
 use super::{Canal, CelulaSuperficie, Grupo, MapaSuperficie, Superficie};
@@ -16,7 +17,7 @@ use glam::{Mat4, Vec3};
 use materials::{MaterialRegistry, SuperficieDef};
 use rigid::{CorpoId, Filtro};
 use sim_core::{MaterialId, Sim};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use visual::Modelo;
 
 /// Células testadas contra partículas por passo, somados todos os objetos.
@@ -303,19 +304,25 @@ struct Tarefa {
     tocado: bool,
     roda: bool,
     pe: bool,
+    pisa: bool,
     sonda: bool,
     tempo: bool,
 }
 
 impl Tarefa {
     fn alguma(&self) -> bool {
-        self.tocado || self.roda || self.pe || self.sonda || self.tempo
+        self.tocado || self.roda || self.pe || self.pisa || self.sonda || self.tempo
     }
 }
 
 impl RigidosExtension {
-    /// Trocas de um passo de `dt` segundos. Corre depois do passo rígido, com as poses novas.
-    pub(in super::super) fn trocar_por_contato<G: SceneGame>(&mut self, w: &mut World<G>, dt: f32) {
+    /// Trocas de um passo de `dt` segundos. Corre depois do passo rígido, com as poses novas e as `pisadas` dele.
+    pub(in super::super) fn trocar_por_contato<G: SceneGame>(
+        &mut self,
+        w: &mut World<G>,
+        dt: f32,
+        pisadas: &BTreeMap<String, Vec<Pisada>>,
+    ) {
         let passo = w.sim.step_index;
         let d2 = w.sim.config.dim == sim_core::Dim::D2;
         let tem_particulas = w.sim.particles.alive_count() > 0;
@@ -362,6 +369,7 @@ impl RigidosExtension {
                 pe: vez.is_multiple_of(4)
                     && anda > 0.2
                     && e.jogavel.as_ref().is_some_and(|j| j.p.no_chao),
+                pisa: pisadas.contains_key(id),
                 sonda: tem_particulas && vez.is_multiple_of(SONDA),
                 tempo: vez.is_multiple_of(CICLO),
             };
@@ -445,16 +453,17 @@ impl RigidosExtension {
                 let apoio = e.jogavel.as_ref().and_then(|j| j.p.apoio);
                 chao(apoio, e.pose.translation, 0.15)
             });
-            let pisa = t.pe.then(|| {
-                let j = e.jogavel.as_ref();
-                let normal = j.map_or(Vec3::Y, |j| j.p.normal);
-                (
-                    rastro::alvo(est, j.and_then(|j| j.p.apoio)),
-                    normal,
-                    e.pose.translation,
-                    e.velocidade,
-                )
-            });
+            // no chão solto a marca é o próprio buraco
+            let marcam: Vec<(Pisada, String, Vec3)> = pisadas
+                .get(id)
+                .into_iter()
+                .flatten()
+                .filter_map(|p| {
+                    let j = e.jogavel.as_ref()?;
+                    let livre = chao(j.p.apoio, p.pos, 0.15).is_none_or(|t| !t.solto);
+                    livre.then(|| (*p, rastro::alvo(est, j.p.apoio), j.p.normal))
+                })
+                .collect();
 
             let Some(e) = est.entes.get_mut(id) else {
                 continue;
@@ -585,16 +594,12 @@ impl RigidosExtension {
                 let r = est.rastros.entry(id.clone()).or_default();
                 r.pneus(id, &s, &mapa, &marcas, &alvos, anda, &mut sair);
             }
-            if let Some((alvo, normal, pes, v)) = pisa
+            if !marcam.is_empty()
                 && !s.celulas.is_empty()
+                && let Some(sola) = na_sola(&s, &mapa, &m)
             {
-                let sola = pe
-                    .flatten()
-                    .is_none_or(|t| !t.solto)
-                    .then(|| na_sola(&s, &mapa, &m))
-                    .flatten();
-                let r = est.rastros.entry(id.clone()).or_default();
-                r.pegada(id, &alvo, pes, normal, v, anda * dt * 4.0, sola, &mut sair);
+                let marcas = marcam.iter();
+                sair.extend(marcas.map(|(p, alvo, n)| rastro::pegada(id, alvo, p, *n, sola)));
             }
             if !s.intacta() {
                 e.superficie = Some(s);

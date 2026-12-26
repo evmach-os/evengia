@@ -544,10 +544,15 @@ fn check_entity<G: SceneGame>(
                 c.caminho(caminho, p, &[".body.ron", ".mhm", ".osim"]);
             } else if let Value::Map(m) = def {
                 // humano do MPFB com músculos do OpenSim, ou definição em arquivo
-                for (chave, ext) in [("osim", ".osim"), ("mhm", ".mhm"), ("arquivo", ".body.ron")] {
+                for (chave, ext) in [
+                    ("osim", &[".osim"][..]),
+                    ("mhm", &[".mhm"]),
+                    ("arquivo", &[".body.ron", ".mhm", ".osim"]),
+                    ("aparencia", &[".glb", ".gltf"]),
+                ] {
                     if let Some(caminho) = m.get(chave).and_then(Value::as_str) {
                         let p = c.pos_texto(caminho, pos);
-                        c.caminho(caminho, p, &[ext]);
+                        c.caminho(caminho, p, ext);
                     }
                 }
             } else {

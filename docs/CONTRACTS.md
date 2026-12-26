@@ -114,7 +114,8 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
-  (`CampoPosto` sobre um `CampoDistancia`).
+  (`CampoPosto` sobre um `CampoDistancia`). O líquido que toca um pé
+  (`ColisorMovel::pe`) sai no máximo com a velocidade dele; quem flutua não usa essa regra.
 
 **Quem nasce enterrado sai sem ganhar velocidade.** A partícula de um corpo criada, editada ou despertada ganha a marca
 `ParticleFlags::POSTA`. Se está dentro de um colisor parado, ele a põe para fora sem lhe dar velocidade nem giro, e o
@@ -122,11 +123,22 @@ atrito dela vale só pelo que o peso e as pancadas apertam. Num corpo rígido a 
 ninguém está mais que 1% do raio para dentro, ou em 1 s, contado em subpassos só enquanto ele está acordado. Vai no save;
 save antigo, sem ela, abre como antes. Colisor que anda segue a mesma regra enquanto se move, sem marca.
 
-Limites conhecidos, medidos em 25/12/2026:
+**Quem é posto dentro de outro corpo sólido sai a até 1 m/s.** No primeiro subpasso, quem tem a marca e já está
+sobreposto a outro corpo ganha também `ParticleFlags::ENTRE` (o corpo rígido inteiro). Enquanto ela durar, a correção de
+posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separação que ele já tinha e o quique; o empurrão
+é igual dos dois lados, e o atrito segue o da sobreposição inteira. Ela acaba quando os corpos se separam, ou junto com
+`POSTA`. Batida comum nunca a ganha e segue como antes.
+
+Limites conhecidos, medidos em 25 e 26/12/2026:
 
 - um colisor criado em cima de um corpo que já existia não marca o corpo;
-- entre dois corpos a sobreposição ainda vira velocidade: um bloco de 50 kg que cai a 8 m/s em cima de quem está saindo
+- a sobreposição que se forma jogando ainda vira velocidade: um bloco de 50 kg que cai a 8 m/s em cima de quem está saindo
   volta a 4,3 a 9,5 m/s (sem a marca, 14 a 20);
+- quem ainda está dentro do outro 1 s depois (mais de 1 m de sobreposição, ou sem espaço para sair) perde a marca e volta
+  a ser lançado;
+- entre corpos rígidos o quique não segue o material: 50 kg a 15 m/s com restituição 0,5 (certo: 7,5 m/s) se afastam a
+  5,7 a 7,9 m/s de outro de 50 kg e a 1,0 a 3,5 de um de 500; com restituição 0, a 7,6 a 8,5 e 1,6 a 6,2;
+- com 4 subpassos, um corpo de 500 kg a 40 m/s atravessa um de 50 kg; com 24, não;
 - as partículas de um corpo rígido se encostam, e o arredondamento decide quais contam como contato. Com o atrito do chão
   isso leva o corpo para o lado enquanto sai: num bloco de 5 m de altura, até 9,8 mm no caminho e 4,5 mm no fim, no
   mesmo rumo que sem a marca (8,9 mm no fim). Sem contato entre partículas do mesmo corpo é zero, e sem atrito não
@@ -134,6 +146,10 @@ Limites conhecidos, medidos em 25/12/2026:
 - num subpasso, pelo mesmo motivo, CPU e GPU podem diferir 0,96 m/s numa partícula e 0,0008 m/s no giro do corpo, dentro
   do que a CPU difere dela mesma (3 e 0,006 m/s); a velocidade média difere menos de 0,0001;
 - parado numa rampa de 20 graus com atrito 1, um corpo desce 126 mm em 3 s com 4 subpassos e 23 com 24, com ou sem marca.
+
+**Batida em água.** Quem bate a mais de `wake_speed` numa gota que dorme passa por ela naquele passo e a acorda; ela
+responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
+`DEPENETRATION_SPEED` (1 m/s) de quem bateu, ou ao que a restituição der, se for mais.
 
 **Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
 raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
@@ -371,7 +387,8 @@ A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas
 - **Ações** de personagem: `mover`, `olhar`, `pular`, `correr`, `agachar`, `subir`; de veículo:
   `acelerar`, `virar`, `frear` ou `freio_mao`, `desvirar`.
 - **Eventos**: `contato.inicio`, `contato.fim`, `sensor.entrou`, `sensor.saiu`, `animacao.fim`,
-  `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `veiculo.desvirou`, `entity.lost`.
+  `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `personagem.pisou` (`pe`, `pos`, `rumo`,
+  `velocidade`: som, pegada e animação saem dele), `veiculo.desvirou`, `entity.lost`.
 - Longe dos focos (`distancia_suspensao`, 45 m por padrão) e fora das regiões ativas, o corpo fica suspenso; a etiqueta ou
   propriedade viva `sempre_ativo` o mantém.
 

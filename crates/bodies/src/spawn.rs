@@ -63,7 +63,7 @@ pub struct SpawnOptions {
     pub velocity: Vec3,
     /// Ossos presos no lugar (partículas do esqueleto com `FIXED`).
     pub fixed_bones: Vec<usize>,
-    /// A carne preenche o volume da pele ([`crate::skin::skin_for_def`]: entre o osso e a
+    /// A carne preenche o volume da pele (a de [`crate::skin::skin_for_def`]: entre o osso e a
     /// malha, camadas pela profundidade); falso = cápsulas em volta dos ossos (mais barato).
     pub flesh_from_skin: bool,
     /// Ligamentos nas articulações (cápsula articular): anel de cabos entre pai e filho,
@@ -574,7 +574,7 @@ pub fn spawn_body(
         .unwrap_or(0.04);
     let amostras_pele = match flesh_def {
         Some(_) if opts.flesh_from_skin => {
-            let pele = crate::skin::skin_for_def(def, &crate::skin::SkinOptions::default());
+            let pele = crate::skin::pele_da_carne(def);
             let pos: Vec<Vec3> = pele.positions.iter().map(|&p| to_body(p)).collect();
             let segs: Vec<(Vec3, Vec3)> = geoms.iter().map(|g| (g.head, g.tail)).collect();
             let raios: Vec<f32> = geoms.iter().map(|g| g.r_bone).collect();

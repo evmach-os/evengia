@@ -271,11 +271,12 @@ impl MarcaInstancia {
 }
 
 impl VerticeAgua {
-    pub(crate) const ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+    pub(crate) const ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
         0 => Float32x3,
         1 => Float32x3,
         2 => Float32x4,
-        3 => Float32x3
+        3 => Float32x3,
+        4 => Float32x4
     ];
 
     pub(crate) fn layout() -> wgpu::VertexBufferLayout<'static> {

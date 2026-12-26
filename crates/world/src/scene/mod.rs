@@ -34,8 +34,8 @@ mod validate;
 
 pub use hibrido::{
     AnimacaoDef, DanoVeiculoDef, EmissorDef, FisicaDef, FormaColisor, JuntaModeloDef, ModeloDef,
-    ParteSoltaDef, PersonagemDef, RigidosConfig, RodaDef, SpriteDef, SuperficieModelo, TipoCorpo,
-    TipoJuntaDef, VeiculoDef,
+    ParteSoltaDef, PersonagemDef, PesDef, RigidosConfig, RodaDef, SpriteDef, SuperficieModelo,
+    TipoCorpo, TipoJuntaDef, VeiculoDef,
 };
 
 pub use io::{SceneV0, migrate_scene_text, read_scene_version};
@@ -95,6 +95,11 @@ pub trait SceneGame:
     /// Aplica uma operação de jogo (JSON definido pelo crate `game`) e devolve a operação
     /// inversa (para desfazer).
     fn apply_op(&mut self, op: &serde_json::Value) -> Result<serde_json::Value, String>;
+
+    /// Distância entre duas pisadas que a cena fixa para todos, m (0 = a de cada personagem).
+    fn passada(&self) -> f32 {
+        0.0
+    }
 
     /// Seção vazia (não é escrita no arquivo).
     fn is_empty(&self) -> bool {
