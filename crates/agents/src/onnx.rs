@@ -220,7 +220,7 @@ pub fn to_model(mlp: &Mlp, options: &ExportOptions) -> ModelProto {
             version: OPSET,
         }],
         producer_name: options.producer.clone(),
-        producer_version: env!("CARGO_PKG_VERSION").into(),
+        producer_version: world::ENGINE_VERSION.into(),
         domain: "evengia".into(),
         model_version: 1,
         doc_string: options.doc.clone(),

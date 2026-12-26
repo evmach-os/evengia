@@ -137,7 +137,7 @@ O contrato também pede o validador de esquema dos arquivos:
 
 ```powershell
 cargo run -p cli -- validar <projetos, pastas ou arquivos> [--scripts] [--json] [--estrito]
-cargo run -p cli -- validate assets examples   # forma citada em crates/cli/src/comandos/validar.rs
+cargo run -p cli -- validar assets exemplos templates/jogos   # o que a CI roda
 ```
 
 Diagnósticos `arquivo:linha:coluna`; sai com 1 se houver erro (com `--estrito`, também com

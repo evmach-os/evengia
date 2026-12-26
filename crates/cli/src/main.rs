@@ -29,7 +29,7 @@ use cli::servidor_mcp::ArgsMcp;
 
 /// Evengia: engine de simulação de materiais, corpos e clima com o jogo por cima.
 #[derive(Debug, Parser)]
-#[command(name = "evengia", version)]
+#[command(name = "evengia", version = world::ENGINE_VERSION)]
 struct Argumentos {
     #[command(subcommand)]
     comando: Comando,

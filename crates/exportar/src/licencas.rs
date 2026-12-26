@@ -82,7 +82,7 @@ pub fn montar(f: &Fontes<'_>) -> Result<String, ErroExportar> {
     }
     let _ = writeln!(
         s,
-        "\nFeito com Evengia {}\nCopyright (C) 2026 Evmach Tecnologia Ltda.\nCódigo-fonte da versão usada: {}\n\n\
+        "\nFeito com Evengia {}\nCopyright (C) 2026 Evmach Tecnologia Ltda\nCódigo-fonte da versão usada: {}\n\n\
          O motor deste jogo é a Evengia, sob a licença reproduzida abaixo. O conteúdo do jogo continua sob a \
          licença do autor dele.\n\n\
          Abaixo estão as licenças e os créditos do que vai junto com o jogo.",

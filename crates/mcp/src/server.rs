@@ -76,7 +76,7 @@ impl McpConfig {
             projeto: projeto.into(),
             nome: "evengia".into(),
             titulo: "Evengia".into(),
-            versao: env!("CARGO_PKG_VERSION").into(),
+            versao: world::ENGINE_VERSION.into(),
             modo: "headless".into(),
             instrucoes: None,
             // tudo numa página: nem todo cliente segue o cursor
