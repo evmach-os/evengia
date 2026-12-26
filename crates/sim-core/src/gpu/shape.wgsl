@@ -283,3 +283,159 @@ fn k_shape_rest(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation
         pos[i] = vec4<f32>(pos[i].xyz + dev * s, 0.0);
     }
 }
+
+// quem mais saiu, em bits: entre números sem sinal a ordem é a mesma
+var<workgroup> sv_mais: atomic<u32>;
+var<workgroup> sv_outro: atomic<u32>;
+var<workgroup> sv_marca: atomic<u32>;
+
+// I⁻¹ b (solver/contact.rs::resolver_inercia)
+fn resolver_inercia(diag: vec3<f32>, fora: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    let t = diag.x + diag.y + diag.z;
+    if (t <= 0.0) { return vec3<f32>(0.0); }
+    let d = diag / t + vec3<f32>(1e-4);
+    let f = fora / t;
+    let c0 = vec3<f32>(d.x, f.x, f.y);
+    let c1 = vec3<f32>(f.x, d.y, f.z);
+    let c2 = vec3<f32>(f.y, f.z, d.z);
+    let r = vec3<f32>(dot(cross(c1, c2), b), dot(cross(c2, c0), b), dot(cross(c0, c1), b));
+    return r / (dot(c0, cross(c1, c2)) * t);
+}
+
+// tira de cada corpo rígido a velocidade que sair de sobreposições lhe deu, como um impulso no ponto por onde ele sai
+// (solver/contact.rs::devolver_grupos); `goal` traz a de cada partícula e `delta` a velocidade nova
+@compute @workgroup_size(GROUP_WG)
+fn k_vel_grupo(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let t = lid.x;
+    let ordem = wid.x + wid.y * DISPATCH_X;
+    if (ordem >= P.n_groups) { return; }
+    if (t == 0u) { sh_active = select(0u, ctrl.live, ordem < atomicLoad(&ctrl.grupos)); }
+    if (workgroupUniformLoad(&sh_active) == 0u) { return; }
+    let g = frames[ordem].lista;
+    let gr = groups[g];
+    let origem = pos[gparts[gr.start]].xyz;
+    if (t == 0u) { atomicStore(&sv_marca, 0u); }
+    workgroupBarrier();
+    var marca = 0u;
+    var a = vec4<f32>(0.0);
+    var b = vec4<f32>(0.0);
+    var c = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        a = a + vec4<f32>(goal[p].xyz, 1.0) / w;
+        b = b + vec4<f32>(delta[p].xyz, length(goal[p].xyz)) / w;
+        c = c + vec4<f32>(vel[p].xyz, 0.0) / w;
+        marca = marca | (pd[p].flags & (F_POSTA | F_DENTRO));
+    }
+    if (marca != 0u) { atomicOr(&sv_marca, marca); }
+    sh_a[t] = a;
+    sh_b[t] = b;
+    sh_c[t] = c;
+    workgroupBarrier();
+    tree3(t);
+    // a marca acaba para o corpo inteiro quando ninguém mais está dentro
+    marca = atomicLoad(&sv_marca);
+    if (marca != 0u) {
+        let tira = select(F_POSTA, 0u, (marca & F_DENTRO) != 0u) | F_DENTRO;
+        for (var k = t; k < gr.count; k = k + GROUP_WG) {
+            let p = gparts[gr.start + k];
+            if (wa(p) <= 0.0 || group_of[p] != g) { continue; }
+            pd[p].flags = pd[p].flags & ~tira;
+        }
+    }
+    let m = sh_a[0].w;
+    let peso = sh_b[0].w;
+    let soma = length(sh_a[0].xyz);
+    if (t == 0u) { sh_m = select(0.0, m, soma > 0.0); }
+    if (workgroupUniformLoad(&sh_m) <= 0.0) { return; }
+    let n = sh_a[0].xyz / soma;
+    let v = sh_b[0].xyz / m;
+    let antes = sh_c[0].xyz / m;
+    if (t == 0u) {
+        atomicStore(&sv_mais, 0u);
+        atomicStore(&sv_outro, 0u);
+    }
+    workgroupBarrier();
+    // centro de massa, ponto por onde sai e quem mais saiu
+    a = vec4<f32>(0.0);
+    b = vec4<f32>(0.0);
+    var mais = 0.0;
+    var outro = 0.0;
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        let x = pos[p].xyz - origem;
+        a = a + vec4<f32>(x / w, 0.0);
+        b = b + vec4<f32>(x * (length(goal[p].xyz) / w), 0.0);
+        mais = max(mais, dot(goal[p].xyz, n));
+        outro = max(outro, goal[p].w);
+    }
+    sh_a[t] = a;
+    sh_b[t] = b;
+    sh_c[t] = vec4<f32>(0.0);
+    atomicMax(&sv_mais, bitcast<u32>(mais));
+    atomicMax(&sv_outro, bitcast<u32>(outro));
+    workgroupBarrier();
+    tree3(t);
+    let centro = sh_a[0].xyz / m;
+    let braco = cross(sh_b[0].xyz / peso - centro, n);
+    workgroupBarrier();
+    // momento angular de agora e de antes, e a inércia
+    a = vec4<f32>(0.0);
+    b = vec4<f32>(0.0);
+    c = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        let x = pos[p].xyz - origem - centro;
+        a = a + vec4<f32>(cross(x, delta[p].xyz), x.y * x.y + x.z * x.z) / w;
+        b = b + vec4<f32>(cross(x, vel[p].xyz), x.x * x.x + x.z * x.z) / w;
+        c = c + vec4<f32>(-x.x * x.y, -x.x * x.z, -x.y * x.z, x.x * x.x + x.y * x.y) / w;
+    }
+    sh_a[t] = a;
+    sh_b[t] = b;
+    sh_c[t] = c;
+    workgroupBarrier();
+    tree3(t);
+    let diag = vec3<f32>(sh_a[0].w, sh_b[0].w, sh_c[0].w);
+    let fora = sh_c[0].xyz;
+    let gira = resolver_inercia(diag, fora, braco);
+    let agora = dot(v, n) + dot(sh_a[0].xyz, gira);
+    let certa = max(max(dot(antes, n) + dot(sh_b[0].xyz, gira), bitcast<f32>(atomicLoad(&sv_outro))), 0.0);
+    let j = clamp(agora - certa, 0.0, bitcast<f32>(atomicLoad(&sv_mais))) / (1.0 / m + dot(braco, gira));
+    let dv = n * (j / m);
+    let dw = gira * j;
+    // o que quem saiu ainda tem além do corpo é tremor de dentro, e volta para o corpo como o mesmo impulso
+    let corpo = v - dv;
+    let volta = resolver_inercia(diag, fora, sh_a[0].xyz) - dw;
+    let serve = !(ruim(corpo) || ruim(volta));
+    workgroupBarrier();
+    a = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (!serve || w <= 0.0 || group_of[p] != g) { continue; }
+        let x = pos[p].xyz - origem - centro;
+        let nova = delta[p].xyz - dv - cross(dw, x);
+        let u = clamp(dot(nova - corpo - cross(volta, x), n), 0.0, max(dot(goal[p].xyz, n), 0.0));
+        delta[p] = vec4<f32>(nova - n * u, delta[p].w);
+        a = a + vec4<f32>(x, 1.0) * (u / w);
+    }
+    sh_a[t] = a;
+    sh_b[t] = vec4<f32>(0.0);
+    sh_c[t] = vec4<f32>(0.0);
+    workgroupBarrier();
+    tree3(t);
+    let solto = sh_a[0];
+    if (solto.w <= 0.0) { return; }
+    let dw2 = resolver_inercia(diag, fora, cross(solto.xyz, n));
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        if (wa(p) <= 0.0 || group_of[p] != g) { continue; }
+        delta[p] = vec4<f32>(delta[p].xyz + n * (solto.w / m) + cross(dw2, pos[p].xyz - origem - centro), delta[p].w);
+    }
+}

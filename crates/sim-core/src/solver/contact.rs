@@ -19,6 +19,7 @@ use super::{cada_perto, por_ativa};
 use crate::collider::{Collider, Forma, Superficie};
 use crate::material::MaterialId;
 use crate::math::Aabb;
+use crate::particle::ParticleFlags;
 use crate::sim::{Dim, Sim};
 use glam::{Quat, Vec3};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -100,7 +101,8 @@ fn longe(sem_fundo: bool, c: &Aabb, a: Vec3, b: Vec3, r: f32) -> bool {
 
 /// Tira a partícula de um colisor, com atrito de Coulomb. `prev` é a posição do começo do subpasso
 /// levada pelo movimento do colisor. Da sobreposição que já havia nela só a fração `sai` se desfaz neste subpasso
-/// (ver [`DEPENETRATION_RATE`]). Devolve `true` se tocou.
+/// (ver [`DEPENETRATION_RATE`]). Quem foi `posta` ali dentro não é segura por essa saída: o atrito dela vale só pelo
+/// que entrou no subpasso, que é o que o peso e as pancadas apertam. Devolve `true` se tocou.
 #[inline]
 fn resolver(
     x: &mut Vec3,
@@ -108,6 +110,7 @@ fn resolver(
     r: f32,
     mu_k: f32,
     sai: f32,
+    posta: bool,
     forma: &impl Superficie,
 ) -> bool {
     if forma.fora_de_alcance(*x) {
@@ -118,9 +121,11 @@ fn resolver(
         return false;
     }
     let mut pen = r - dist;
-    if sai < 1.0 {
+    let mut aperta = pen;
+    if sai < 1.0 || posta {
         let havia = (r - forma.sdf(prev).0).clamp(0.0, pen);
-        pen -= havia * (1.0 - sai);
+        pen -= havia * (1.0 - sai.min(1.0));
+        aperta = if posta { aperta - havia } else { pen };
     }
     *x += n * pen;
     let mu_s = mu_k * STATIC_FRICTION_FACTOR;
@@ -128,10 +133,10 @@ fn resolver(
     let dt = dx - n * dx.dot(n);
     let tl = dt.length();
     if tl > 1e-12 {
-        if tl < mu_s * pen {
+        if tl < mu_s * aperta {
             *x -= dt;
         } else {
-            *x -= dt * (mu_k * pen / tl).min(1.0);
+            *x -= dt * (mu_k * aperta / tl).min(1.0);
         }
     }
     true
@@ -272,6 +277,7 @@ fn colidir(
     } else {
         DEPENETRATION_RATE * h
     };
+    let posta = sim.particles.flags[i].0 >> ParticleFlags::SAINDO != 0;
     let mu = |m: MaterialId| pair_friction(mu_i, sim.materials.get(m).friction, liquid);
     let perto = &sim.cache.perto;
     let mut lista = perto.de(i, prev, *x);
@@ -285,7 +291,7 @@ fn colidir(
         q += 1;
         let (c, m) = (&sim.colliders[k], &sim.sono.marcas[k]);
         if !longe(sem_fundo(&c.shape), &m.caixa, prev, *x, r)
-            && resolver(x, prev, r, mu(c.material), sai, &c.shape)
+            && resolver(x, prev, r, mu(c.material), sai, posta, &c.shape)
             && lista.is_some()
             && perto.de(i, prev, *x).is_none()
         {
@@ -299,7 +305,7 @@ fn colidir(
             continue;
         }
         let antes = *x;
-        if resolver(x, p, r, mu(c.material), 1.0, &c.forma) {
+        if resolver(x, p, r, mu(c.material), 1.0, false, &c.forma) {
             reage(c, *x, *x - antes);
         }
     }
@@ -615,10 +621,142 @@ pub(crate) fn aplicar_e_colidir(sim: &mut Sim, sub: Sub, delta: &[Vec3], pbf: bo
     sim.cache.acum = acum;
 }
 
+/// Quanto tirar da velocidade `v` de um corpo que saiu de sobreposições a `saiu` m/s: o que ele ganhou nesse rumo
+/// sobre a de `antes` e sobre a `do_outro`, de quem o tirou, até o que a saída explica.
+///
+/// Sair de uma sobreposição muda a posição, e não a velocidade: vale para o chão, para o sólido parado e para quem
+/// anda, em corpo inteiro ou partícula só. O que outros corpos deram a ele fica, e parado sobre o apoio ele não ganhou
+/// nada: o peso de cima continua sustentado.
+#[inline]
+fn devolver(v: Vec3, antes: Vec3, saiu: Vec3, do_outro: f32) -> Vec3 {
+    let s = saiu.length();
+    if s < 1e-9 {
+        return Vec3::ZERO;
+    }
+    let n = saiu / s;
+    n * (v.dot(n) - antes.dot(n).max(do_outro).max(0.0)).clamp(0.0, s)
+}
+
+/// [`devolver`] de cada corpo rígido, no ponto por onde ele sai e com o movimento do corpo inteiro: só a camada que toca
+/// saiu, mas a forma leva o resto junto. O que se tira é um impulso nesse ponto, então quem sai por uma ponta perde
+/// também o giro que ela lhe deu.
+///
+/// `mexe` diz, por grupo, se algum membro está marcado ou foi tirado de algum lugar: nos outros não há o que fazer, e
+/// percorrer todos os corpos acordados a cada subpasso custava até 3% do passo.
+fn devolver_grupos(sim: &Sim, out: &mut [VelOut], mexe: &[AtomicBool]) {
+    let (p, cache) = (&sim.particles, &sim.cache);
+    for &(g, _) in &cache.grupos {
+        if !mexe[g as usize].load(Ordering::Relaxed) {
+            continue;
+        }
+        let grupo = &sim.constraints.shape[g as usize];
+        let membros = || {
+            let dele = |&k: &usize| cache.w[k] > 0.0 && cache.group_of[k] == g;
+            grupo.particles.iter().map(|&k| k as usize).filter(dele)
+        };
+        let marcada = |k: usize| out[k].flags.0 >> ParticleFlags::SAINDO != 0;
+        if membros().any(marcada) && !membros().any(|k| out[k].dentro) {
+            for k in membros() {
+                out[k].flags.remove(ParticleFlags::POSTA);
+            }
+        }
+        if membros().all(|k| out[k].saiu == Vec3::ZERO) {
+            continue;
+        }
+        let origem = p.pos[grupo.particles[0] as usize];
+        let (mut m, mut peso) = (0.0f32, 0.0f32);
+        let (mut v, mut antes, mut saiu) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+        let (mut centro, mut ponto) = (Vec3::ZERO, Vec3::ZERO);
+        for k in membros() {
+            let (mk, x) = (1.0 / cache.w[k], p.pos[k] - origem);
+            let pk = out[k].saiu.length() * mk;
+            m += mk;
+            v += out[k].v * mk;
+            antes += p.vel[k] * mk;
+            saiu += out[k].saiu * mk;
+            centro += x * mk;
+            ponto += x * pk;
+            peso += pk;
+        }
+        let n = saiu.normalize_or_zero();
+        let (v, antes, centro) = (v / m, antes / m, centro / m);
+        // momento angular de agora e de antes, e a inércia
+        let (mut l, mut l0) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut diag, mut fora) = (Vec3::ZERO, Vec3::ZERO);
+        for k in membros() {
+            let (mk, x) = (1.0 / cache.w[k], p.pos[k] - origem - centro);
+            l += x.cross(out[k].v) * mk;
+            l0 += x.cross(p.vel[k]) * mk;
+            let q = x * x;
+            diag += Vec3::new(q.y + q.z, q.x + q.z, q.x + q.y) * mk;
+            fora -= Vec3::new(x.x * x.y, x.x * x.z, x.y * x.z) * mk;
+        }
+        let braco = (ponto / peso - centro).cross(n);
+        let gira = resolver_inercia(diag, fora, braco);
+        let s = membros().map(|k| out[k].saiu.dot(n)).fold(0.0, f32::max);
+        let do_outro = membros().map(|k| out[k].do_outro).fold(0.0, f32::max);
+        let agora = v.dot(n) + l.dot(gira);
+        let certa = (antes.dot(n) + l0.dot(gira)).max(do_outro).max(0.0);
+        let j = (agora - certa).clamp(0.0, s) / (1.0 / m + braco.dot(gira));
+        let (dv, dw) = (n * (j / m), gira * j);
+        // o corpo inteiro depois disso: o que quem saiu ainda tem além dele é tremor de dentro do corpo, e volta para o
+        // corpo como o mesmo impulso
+        let corpo = v - dv;
+        let giro = resolver_inercia(diag, fora, l) - dw;
+        if !(corpo.is_finite() && giro.is_finite()) {
+            continue;
+        }
+        let (mut p_solto, mut em) = (0.0f32, Vec3::ZERO);
+        for k in membros() {
+            let x = p.pos[k] - origem - centro;
+            out[k].v -= dv + dw.cross(x);
+            let teto = out[k].saiu.dot(n).max(0.0);
+            let u = (out[k].v - corpo - giro.cross(x)).dot(n).clamp(0.0, teto);
+            out[k].v -= n * u;
+            p_solto += u / cache.w[k];
+            em += x * (u / cache.w[k]);
+        }
+        if p_solto > 0.0 {
+            let dw = resolver_inercia(diag, fora, em.cross(n));
+            for k in membros() {
+                out[k].v += n * (p_solto / m) + dw.cross(p.pos[k] - origem - centro);
+            }
+        }
+    }
+}
+
+/// `I⁻¹ b`, com a inércia dada pela diagonal e por (xy, xz, yz). Um corpo de uma linha só não gira em torno dela: a
+/// pequena parcela somada à diagonal deixa a conta existir.
+fn resolver_inercia(diag: Vec3, fora: Vec3, b: Vec3) -> Vec3 {
+    let t = diag.x + diag.y + diag.z;
+    if t <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let d = diag / t + Vec3::splat(1e-4);
+    let f = fora / t;
+    let c0 = Vec3::new(d.x, f.x, f.y);
+    let c1 = Vec3::new(f.x, d.y, f.z);
+    let c2 = Vec3::new(f.y, f.z, d.z);
+    let r = Vec3::new(
+        c1.cross(c2).dot(b),
+        c2.cross(c0).dot(b),
+        c0.cross(c1).dot(b),
+    );
+    r / (c0.dot(c1.cross(c2)) * t)
+}
+
 /// Saída da fase de velocidades de uma partícula.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct VelOut {
     v: Vec3,
+    /// Velocidade que sair de sobreposições com colisores deu a quem é de um corpo rígido ([`devolver`]).
+    saiu: Vec3,
+    /// Velocidade de quem o tirou, nesse rumo: um elevador ainda leva quem sai de dentro dele.
+    do_outro: f32,
+    /// Marcadores depois do subpasso ([`ParticleFlags::POSTA`]).
+    flags: ParticleFlags,
+    /// Marcada e ainda dentro de um colisor parado.
+    dentro: bool,
     rec: ImpactRec,
     damage: f32,
     /// Sólido apoiado e quase parado: volta para onde estava no começo do subpasso.
@@ -838,6 +976,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         dv += xsph * super::shape::substep_stiffness(c, h);
     }
     dv += dv_adesao + dv_camada;
+    let (mut saiu, mut do_outro) = (Vec3::ZERO, 0.0f32);
+    let de_grupo = cache.group_of.get(i).is_some_and(|&g| g != u32::MAX);
+    let saindo = p.flags[i].0 >> ParticleFlags::SAINDO;
+    let mut dentro = 0.0f32;
     if ki & K_GRID != 0 {
         let mut tocar = |forma: &dyn Superficie, material: MaterialId, movel: Option<&ColPasso>| {
             if forma.fora_de_alcance(xi) {
@@ -866,15 +1008,40 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             }
             apoios += 1;
             levada |= vs.length_squared() > 1e-8;
+            // contato que se forma jogando não é saída: só conta quem foi posto dentro de um colisor parado, ou quem o
+            // colisor que anda empurra
+            let sai = ki & (K_LIQUID | K_GRANULAR) == 0
+                && if movel.is_some() {
+                    vs.length_squared() > 1e-8
+                } else {
+                    saindo != 0
+                };
+            if sai {
+                let (de, parte) = match movel {
+                    Some(c) => (c.levar(p.prev[i]), 1.0),
+                    None => (p.prev[i], (DEPENETRATION_RATE * h).min(1.0)),
+                };
+                let (d, n) = forma.sdf(de);
+                // dois colisores lado a lado não contam a mesma saída duas vezes
+                let mais = (ri - d).max(0.0) * parte / h - saiu.dot(n);
+                if movel.is_none() {
+                    dentro = dentro.max(ri - d);
+                }
+                if mais > 0.0 {
+                    saiu += n * mais;
+                    do_outro = do_outro.max(vs.dot(n));
+                }
+            }
             let vn_pre = (vi_old - vs).dot(n);
             let vn_new = (vi + dv - vs).dot(n);
             if vn_pre >= -thr {
                 // idem: sair de dentro do colisor não lança a partícula. O que não escoa nem isso, se o colisor está
                 // parado: ele não cede, e com subpassos mais curtos que os de antes a mesma sobreposição viraria um
-                // salto
+                // salto. No corpo rígido que está saindo a conta é do corpo ([`devolver_grupos`]): cortada sozinha, a
+                // camada que toca freava as outras
                 let cede = ki & (K_LIQUID | K_GRANULAR) != 0 || movel.is_some();
                 let teto = vn_pre.max(if cede { DEPENETRATION_SPEED } else { 0.0 });
-                if vn_new > teto {
+                if vn_new > teto && !(de_grupo && sai) {
                     dv -= n * (vn_new - teto);
                 }
                 return;
@@ -917,6 +1084,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         }
     }
     let mut v = vi + dv;
+    if !de_grupo {
+        v -= devolver(v, vi_old, saiu, do_outro);
+        saiu = Vec3::ZERO;
+    }
     let vagar = 2.0 * cfg.limiar_sono;
     if liquid_i && v.length_squared() < vagar * vagar && cfg.gravity != Vec3::ZERO {
         // líquido quase parado: o atrito interno que o kernel não resolve tira o resto da agitação, em vez
@@ -967,8 +1138,26 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         && !levada
         && v.length()
             < REST_FACTOR * cache.info[i].mu * (cfg.gravity.length() * h).max(0.5 * carga);
+    // a marca de quem foi posto no lugar acaba quando ele sai, ou em 1 s
+    let mut flags = p.flags[i];
+    if saindo != 0 {
+        flags.remove(ParticleFlags::POSTA);
+        // (num corpo rígido ela acaba quando o corpo inteiro sai: [`devolver_grupos`])
+        if dentro > SAIU * ri || de_grupo {
+            let falta = if p.flags[i].contains(ParticleFlags::POSTA) {
+                (1.0 / h + 0.5).floor().min(4094.0) as u32
+            } else {
+                saindo - 1
+            };
+            flags.insert(ParticleFlags(falta << ParticleFlags::SAINDO));
+        }
+    }
     VelOut {
         v: if parada { Vec3::ZERO } else { v },
+        saiu,
+        do_outro,
+        flags,
+        dentro: saindo != 0 && dentro > SAIU * ri,
         rec,
         damage,
         parada,
@@ -988,15 +1177,30 @@ pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
     let mut out = std::mem::take(&mut sim.cache.vel_out);
     let mut acum = std::mem::take(&mut sim.cache.acum);
     out.resize(sim.particles.len(), VelOut::default());
+    let marcadas = AtomicBool::new(false);
     {
         let s: &Sim = sim;
         let acum = atomicos(&mut acum);
         let n = out.len();
         let o = SlicePtr::new(&mut out);
         // SAFETY: cada índice uma vez.
-        por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| unsafe {
-            *o.get(i) = velocity_gather(s, i, sub, acum);
+        let mexe: Vec<AtomicBool> = (s.constraints.shape.iter())
+            .map(|_| AtomicBool::new(false))
+            .collect();
+        por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| {
+            let novo = velocity_gather(s, i, sub, acum);
+            let marcada = s.particles.flags[i].0 >> ParticleFlags::SAINDO != 0;
+            if marcada {
+                marcadas.store(true, Ordering::Relaxed);
+            }
+            if (marcada || novo.saiu != Vec3::ZERO)
+                && let Some(m) = (s.cache.group_of.get(i)).and_then(|&g| mexe.get(g as usize))
+            {
+                m.store(true, Ordering::Relaxed);
+            }
+            unsafe { *o.get(i) = novo };
         });
+        devolver_grupos(s, &mut out, &mexe);
     }
     let p = &mut sim.particles;
     let cache = &mut sim.cache;
@@ -1036,7 +1240,14 @@ pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
     let n = p.vel.len();
     let (v, x) = (SlicePtr::new(&mut p.vel), SlicePtr::new(&mut p.pos));
     let (d, r) = (SlicePtr::new(&mut p.damage), SlicePtr::new(&mut impact));
+    let f = SlicePtr::new(&mut p.flags);
+    // só o que sai de uma sobreposição muda de marcador aqui
+    let marcadas = marcadas.into_inner();
     por_ativa(cache, n, sub, super::PAR_LIGHT, |i| {
+        if marcadas && w[i] > 0.0 {
+            // SAFETY: cada índice uma vez.
+            unsafe { *f.get(i) = out[i].flags };
+        }
         // SAFETY: cada índice uma vez.
         unsafe { body((i, (((v.get(i), x.get(i)), d.get(i)), r.get(i)))) }
     });

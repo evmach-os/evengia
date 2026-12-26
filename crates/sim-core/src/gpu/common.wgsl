@@ -324,6 +324,10 @@ const F_NO_SELF: u32 = 16u;
 const F_SLEEPING: u32 = 32u;
 const F_NO_COLLIDE: u32 = 128u;
 const F_FLUIDA: u32 = 256u;
+const F_POSTA: u32 = 0xFFF00000u;
+const F_SAINDO: u32 = 20u;
+// só dentro da fase de velocidades: marcada e ainda dentro de um colisor parado
+const F_DENTRO: u32 = 0x80000u;
 
 const K_LIQUID: u32 = 1u;
 const K_GAS: u32 = 2u;
@@ -938,13 +942,16 @@ fn col_longe(c: Col, a: vec3<f32>, b: vec3<f32>, r: f32) -> bool {
 }
 
 // tira `x` de um colisor, com atrito (solver/contact.rs::resolver)
-fn resolver(c: Col, x0: vec3<f32>, prevp: vec3<f32>, r: f32, mu_k: f32, sai: f32) -> vec3<f32> {
+fn resolver(c: Col, x0: vec3<f32>, prevp: vec3<f32>, r: f32, mu_k: f32, sai: f32, posta: bool) -> vec3<f32> {
     let s = collider_contact(c, prevp, x0);
     if (s.x >= r) { return x0; }
     let n = s.yzw;
     var pen = r - s.x;
-    if (sai < 1.0) {
-        pen = pen - clamp(r - collider_sdf(c, prevp).x, 0.0, pen) * (1.0 - sai);
+    var aperta = pen;
+    if (sai < 1.0 || posta) {
+        let havia = clamp(r - collider_sdf(c, prevp).x, 0.0, pen);
+        pen = pen - havia * (1.0 - min(sai, 1.0));
+        aperta = select(pen, aperta - havia, posta);
     }
     var x = x0 + n * pen;
     let mu_s = mu_k * STATIC_FRICTION_FACTOR;
@@ -952,13 +959,21 @@ fn resolver(c: Col, x0: vec3<f32>, prevp: vec3<f32>, r: f32, mu_k: f32, sai: f32
     let dt = dx - n * dot(dx, n);
     let tl = length(dt);
     if (tl > 1e-12) {
-        if (tl < mu_s * pen) {
+        if (tl < mu_s * aperta) {
             x = x - dt;
         } else {
-            x = x - dt * min(mu_k * pen / tl, 1.0);
+            x = x - dt * min(mu_k * aperta / tl, 1.0);
         }
     }
     return x;
+}
+
+// quanto tirar da velocidade de um corpo que saiu de sobreposições a `saiu` m/s (solver/contact.rs::devolver)
+fn devolver(v: vec3<f32>, antes: vec3<f32>, saiu: vec3<f32>, do_outro: f32) -> vec3<f32> {
+    let s = length(saiu);
+    if (s < 1e-9) { return vec3<f32>(0.0); }
+    let n = saiu / s;
+    return n * clamp(dot(v, n) - max(max(dot(antes, n), do_outro), 0.0), 0.0, s);
 }
 
 fn add_damage(i: u32, amount: f32) {

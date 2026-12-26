@@ -170,6 +170,11 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         dv = dv + xsph * (1.0 - pow(1.0 - cx, h / SHAPE_REF_DT));
     }
     dv = dv + dv_adesao + dv_camada;
+    var saiu = vec3<f32>(0.0);
+    var do_outro = 0.0;
+    let de_grupo = group_of[i] != NONE_U;
+    let saindo = pd[i].flags >> F_SAINDO;
+    var dentro = 0.0;
     if ((ki & K_GRID) != 0u) {
         let alc = ri * (1.0 + CONTACT_SLOP);
         for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
@@ -202,11 +207,31 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             if (s.x >= alc) { continue; }
             apoios = apoios + 1u;
             if (dot(vs, vs) > 1e-8) { levada = true; }
+            // só conta quem foi posto dentro de um colisor parado, ou quem o colisor que anda empurra (contact.rs)
+            let sai = (ki & (K_LIQUID | K_GRANULAR)) == 0u && select(saindo != 0u, dot(vs, vs) > 1e-8, movel);
+            if (sai) {
+                var de = prev[i].xyz;
+                var parte = min(DEPENETRATION_RATE * h, 1.0);
+                if (movel) {
+                    let c0 = cols[k];
+                    de = c0.centro.xyz + c0.vel.xyz * t1
+                        + quat_rotate(giro(c0.ang.xyz, h), de - (c0.centro.xyz + c0.vel.xyz * ctrl.t));
+                    parte = 1.0;
+                }
+                let s0 = collider_sdf(c, de);
+                // dois colisores lado a lado não contam a mesma saída duas vezes
+                let mais = max(ri - s0.x, 0.0) * parte / h - dot(saiu, s0.yzw);
+                if (!movel) { dentro = max(dentro, ri - s0.x); }
+                if (mais > 0.0) {
+                    saiu = saiu + s0.yzw * mais;
+                    do_outro = max(do_outro, dot(vs, s0.yzw));
+                }
+            }
             let vn_pre = dot(vi_old - vs, n);
             let vn_new = dot(vi + dv - vs, n);
             if (vn_pre >= -thr) {
                 let teto = max(vn_pre, select(0.0, DEPENETRATION_SPEED, (ki & (K_LIQUID | K_GRANULAR)) != 0u || movel));
-                if (vn_new > teto) { dv = dv - n * (vn_new - teto); }
+                if (vn_new > teto && !(de_grupo && sai)) { dv = dv - n * (vn_new - teto); }
                 continue;
             }
             let e = 0.5 * (mi.restitution + mat_of(c.material).restitution);
@@ -230,6 +255,11 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         }
     }
     var v = vi + dv;
+    if (!de_grupo) {
+        v = v - devolver(v, vi_old, saiu, do_outro);
+        saiu = vec3<f32>(0.0);
+    }
+    goal[i] = vec4<f32>(saiu, do_outro);
     let vagar = 2.0 * P.fluid.w;
     if (liquid_i && length(v) < vagar && any(P.gravity.xyz != vec3<f32>(0.0))) {
         // líquido quase parado: perde o resto da agitação (contact.rs)
@@ -259,7 +289,18 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     if (pd[i].solta == 0u) { carga = 0.0; }
     let parada = (ki & (K_LIQUID | K_GAS)) == 0u && apoios > 0u && !levada
         && length(v) < REST_FACTOR * mu_i * max(length(P.gravity.xyz) * h, 0.5 * carga);
-    delta[i] = vec4<f32>(v, select(select(0.0, 2.0, segura > 0.0), 1.0, parada));
+    // (já parada: é com ela assim que a média do corpo conta, k_vel_grupo)
+    delta[i] = vec4<f32>(select(v, vec3<f32>(0.0), parada), select(select(0.0, 2.0, segura > 0.0), 1.0, parada));
+    // a marca de quem foi posto no lugar acaba quando ele sai, ou em 1 s
+    if (saindo != 0u) {
+        var falta = 0u;
+        // (num corpo rígido ela acaba quando o corpo inteiro sai: k_vel_grupo)
+        if (dentro > SAIU * ri || de_grupo) {
+            falta = select(saindo - 1u, u32(min(floor(1.0 / h + 0.5), 4094.0)), saindo == (F_POSTA >> F_SAINDO));
+        }
+        pd[i].flags = (pd[i].flags & ~F_POSTA) | (falta << F_SAINDO)
+            | select(0u, F_DENTRO, de_grupo && dentro > SAIU * ri);
+    }
     // dano por impacto (sólidos não granulares)
     if ((ki & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u) {
         let dvi = imp * wi;
@@ -299,10 +340,6 @@ fn k_vel_apply(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
         vel[i] = vec4<f32>(d.xyz, 0.0);
         return;
     }
-    if (d.w > 0.5) {
-        pos[i] = prev[i];
-        vel[i] = vec4<f32>(0.0);
-        return;
-    }
+    if (d.w > 0.5) { pos[i] = prev[i]; }
     vel[i] = vec4<f32>(d.xyz, 0.0);
 }

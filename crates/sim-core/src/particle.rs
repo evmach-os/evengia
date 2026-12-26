@@ -46,6 +46,15 @@ impl ParticleFlags {
     /// Granular que escoa como líquido (lama, lodo). Mantido pelo solver com histerese: entra em
     /// [`crate::FLUIDITY_LIQUID`] e só sai abaixo de [`crate::material::FLUIDITY_SOLID`].
     pub const FLUIDA: Self = Self(1 << 8);
+    /// Foi posta onde está (criada, editada, região despertada), e não chegou lá andando: se estiver dentro de um
+    /// colisor parado, sair dele não lhe dá velocidade. Daqui para cima, os subpassos que ainda faltam para a marca
+    /// acabar (1 s); com todos os bits ligados, o solver ainda não conferiu se ela está dentro de algum.
+    ///
+    /// Limite conhecido: um colisor criado em cima de um corpo que já existia não marca o corpo, e ele sai como de um
+    /// contato qualquer.
+    pub const POSTA: Self = Self(0xFFF << Self::SAINDO);
+    /// Primeiro bit de [`Self::POSTA`].
+    pub const SAINDO: u32 = 20;
 
     /// Tem todos os bits de `other`.
     pub fn contains(self, other: Self) -> bool {

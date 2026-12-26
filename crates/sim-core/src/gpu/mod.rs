@@ -123,6 +123,7 @@ const KERNELS: &[&str] = &[
     "k_shape_frame",
     "k_shape_rest",
     "k_vel_gather",
+    "k_vel_grupo",
     "k_vel_apply",
     "k_thermal_gather",
     "k_thermal_apply",
@@ -1399,6 +1400,9 @@ impl Nucleo {
                 }
             }
             indirect(pass, "k_vel_gather", C_PART, 0);
+            if has_groups {
+                indirect(pass, "k_vel_grupo", C_GROUPS, 0);
+            }
             indirect(pass, "k_vel_apply", C_PART, 0);
         }
         if thermal {

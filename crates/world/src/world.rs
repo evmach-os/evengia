@@ -1687,6 +1687,7 @@ impl<G: SceneGame> World<G> {
             self.sim.particles.pos[k] = p;
             self.sim.particles.prev[k] = p;
             self.sim.particles.vel[k] = rot * self.sim.particles.vel[k];
+            self.sim.particles.flags[k].insert(sim_core::ParticleFlags::POSTA);
         }
         if !e.colisores.is_empty()
             && let Some(mut def) = self.defs.get(id).cloned()

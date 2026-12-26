@@ -351,6 +351,8 @@ impl Sim {
             && !desc.flags.contains(ParticleFlags::NO_COLLIDE)
         {
             desc.pos = self.depenetrate_static(desc.pos, desc.radius);
+        } else if desc.body != crate::BodyId::NONE {
+            desc.flags.insert(ParticleFlags::POSTA);
         }
         self.particles.push(&desc)
     }
