@@ -45,7 +45,7 @@ use generators::{
     ParticleAsset, RockParams, SdfFillOptions, SdfNode, SdfSpec, SpawnOptions, TerrainSpec,
     TreeParams,
 };
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use import::AssetDatabase;
 use materials::{Composite, MaterialRegistry};
 use serde::{Deserialize, Serialize};
@@ -296,10 +296,56 @@ pub fn gerar_forma(
         for p in pinturas {
             apply_painting(&mut sim, registry, p, Some(&b.particulas));
         }
-        let set = sim_lod::PreservedSet::capture(&sim, registry, &b.particulas);
+        let mut set = sim_lod::PreservedSet::capture(&sim, registry, &b.particulas);
+        if crate::assento::assenta(e) {
+            assentar(&sim.config, registry, raiz, composites, e, &asset, &mut set);
+        }
         (b, set)
     });
     Some(FormaPronta { asset, corpo })
+}
+
+/// Leva o conjunto da construção `e` à pose de repouso, se ela se apoia só na própria fundação.
+fn assentar(
+    config: &sim_core::SimConfig,
+    registry: &MaterialRegistry,
+    raiz: Option<&Path>,
+    composites: &BTreeMap<String, Composite>,
+    e: &SceneEntity,
+    asset: &ParticleAsset,
+    set: &mut sim_lod::PreservedSet,
+) {
+    let giro = e.transform.rotation;
+    // inclinada, o peso puxa para outro lado: a conta é a dela
+    let em_pe = (giro * Vec3::Y - Vec3::Y).length() < 1e-4;
+    let mut base = e.clone();
+    base.transform.translation = Vec3::ZERO;
+    if em_pe {
+        base.transform.rotation = Quat::IDENTITY;
+    }
+    let mut sim = crate::assento::sim_a_parte(config);
+    sim.materials = registry.table();
+    let mut ctx = BuildContext {
+        composites: Some(composites),
+        pronto: Some(asset.clone()),
+        ..BuildContext::new(&mut sim, registry, raiz, CORPO_PROVISORIO)
+    };
+    if build_entity(&mut ctx, &base).is_err() {
+        return;
+    }
+    // pintada de outro material, o peso é outro: ela assenta à vista
+    let mesmas = sim.particles.len() == set.particles.len()
+        && (set.particles.iter().zip(&sim.particles.inv_mass)).all(|(p, w)| p.inv_mass == *w);
+    if mesmas {
+        crate::assento::assentar(
+            set,
+            sim,
+            CORPO_PROVISORIO,
+            |v| {
+                if em_pe { giro * v } else { v }
+            },
+        );
+    }
 }
 
 impl<'a> BuildContext<'a> {

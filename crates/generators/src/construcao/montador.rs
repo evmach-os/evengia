@@ -252,6 +252,42 @@ impl Montador {
         total
     }
 
+    /// Desce as peças de `de` em diante, juntas, até a primeira partícula delas encostar numa das outras
+    /// (no máximo `max` m) e devolve quanto desceram. Partículas de raios diferentes não se empilham pela
+    /// soma dos raios: a grande cai no vão entre as pequenas, e a construção nasceria no ar.
+    pub fn descer_ate_encostar(&mut self, de: usize, max: f32) -> f32 {
+        let de = de.min(self.pecas.len());
+        let raio = self.pecas.iter().map(|p| p.raio).fold(1e-3f32, f32::max);
+        let lado = 2.0 * raio;
+        let celula = |x: Vec3| ((x.x / lado).floor() as i32, (x.z / lado).floor() as i32);
+        let mut embaixo: BTreeMap<(i32, i32), Vec<(Vec3, f32)>> = BTreeMap::new();
+        for p in &self.pecas[..de] {
+            for x in p.posicoes() {
+                embaixo.entry(celula(x)).or_default().push((x, p.raio));
+            }
+        }
+        let mut queda = max;
+        for p in &self.pecas[de..] {
+            for x in p.posicoes() {
+                let c = celula(x);
+                for (dx, dz) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))) {
+                    for (y, r) in embaixo.get(&(c.0 + dx, c.1 + dz)).into_iter().flatten() {
+                        let soma = p.raio + r;
+                        let ao_lado = Vec3::new(x.x - y.x, 0.0, x.z - y.z).length_squared();
+                        if x.y > y.y && ao_lado < soma * soma {
+                            queda = queda.min(x.y - y.y - (soma * soma - ao_lado).sqrt());
+                        }
+                    }
+                }
+            }
+        }
+        let queda = queda.max(0.0);
+        for p in &mut self.pecas[de..] {
+            p.centro.y -= queda;
+        }
+        queda
+    }
+
     fn uso_para(&self, a: usize, b: usize) -> Option<UsoLigante> {
         if let Some(u) = self.explicitas.get(&(a.min(b), a.max(b))) {
             return u.clone();

@@ -196,9 +196,7 @@ impl<G: SceneGame> World<G> {
 
     fn tirar_provisorios(&mut self, e: &Entrada) {
         for c in &e.colisores {
-            if let Some(k) = self.sim.colliders.iter().position(|x| x == c) {
-                self.sim.colliders.remove(k);
-            }
+            self.sim.retirar_colisor_provisorio(c);
         }
     }
 
@@ -225,7 +223,50 @@ impl<G: SceneGame> World<G> {
         let mut caixa = e.caixa();
         caixa.min -= Vec3::splat(0.1);
         caixa.max += Vec3::splat(0.1);
-        self.sim.acordar_regiao(caixa);
+        if self.continuar_repouso(&e.ids) {
+            // quem estava apoiado nos colisores provisórios acorda; a que entrou, não
+            let mut novas = e.ids;
+            novas.sort_unstable();
+            let p = &self.sim.particles;
+            let em_volta: Vec<u32> = (p.alive())
+                .filter(|&i| {
+                    self.sim.dormindo(i)
+                        && caixa.contains(p.pos[i as usize])
+                        && novas.binary_search(&i).is_err()
+                })
+                .collect();
+            self.sim.acordar_particulas(&em_volta);
+        } else {
+            self.sim.acordar_regiao(caixa);
+        }
+    }
+
+    /// Um corpo que acaba de entrar assentado segue dormindo, se nada além da própria fundação o segura: o que
+    /// encosta no terreno acorda e confere o chão, que pode ter mudado. Devolve se segue dormindo.
+    pub(crate) fn continuar_repouso(&mut self, ids: &[u32]) -> bool {
+        use sim_core::ParticleFlags as F;
+        let p = &self.sim.particles;
+        let fixa = |k: usize| p.inv_mass[k] <= 0.0 || p.flags[k].contains(F::FIXED);
+        let (mut presa, mut livres) = (false, Vec::new());
+        for &i in ids {
+            let k = i as usize;
+            if fixa(k) {
+                presa = true;
+            } else if p.flags[k].contains(F::SLEEPING) {
+                livres.push(i);
+            } else {
+                return false;
+            }
+        }
+        if !presa || livres.is_empty() || !self.sim.config.sono {
+            return false;
+        }
+        if self.sim.encosta_em_colisor(&livres) {
+            self.sim.acordar_particulas(ids);
+            return false;
+        }
+        self.sim.continuar_dormindo_juntas(ids);
+        true
     }
 
     /// Material solto onde um objeto com forma acabou de nascer sai do lugar.

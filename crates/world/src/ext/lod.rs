@@ -524,6 +524,10 @@ const ATRASO_DISCO: u64 = 6;
 /// Passos entre mandar gerar a forma de uma entidade adormecida e ela ser construída.
 const ATRASO_PREPARO: u64 = 6;
 
+/// O mesmo para uma construção, que ainda assenta fora do quadro ([`crate::assento`]). Até lá ela se vê inteira,
+/// como adormecida.
+const ATRASO_ASSENTO: u64 = 180;
+
 /// Distância além do raio do nível ativo em que uma região reduzida já começa a voltar, m (no máximo metade da
 /// histerese, para ela não descer logo em seguida).
 const ANTECEDENCIA_VOLTA: f32 = 4.0;
@@ -3020,9 +3024,11 @@ impl LodExtension {
                     break;
                 }
                 if !est.extra.em_preparo.contains_key(id) {
-                    est.extra
-                        .em_preparo
-                        .insert(id.clone(), est.step + ATRASO_PREPARO);
+                    let atraso = match world.defs.get(id) {
+                        Some(d) if crate::assento::assenta(d) => ATRASO_ASSENTO,
+                        _ => ATRASO_PREPARO,
+                    };
+                    est.extra.em_preparo.insert(id.clone(), est.step + atraso);
                     world.preparar_entidade(id);
                 }
             }

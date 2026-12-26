@@ -185,6 +185,8 @@ pub struct StepStats {
 #[derive(Clone, Debug, Default)]
 pub struct SolverCache {
     pub(crate) topo_key: u64,
+    /// Chave só das partículas ligadas ([`chave_das_ligadas`]).
+    topo_ligadas: u64,
     pub(crate) topo_valid: bool,
     pub(crate) colors: Vec<ColorBatch>,
     pub(crate) muscle_colors: Vec<Vec<u32>>,
@@ -340,7 +342,31 @@ pub(crate) fn topology_key(
     sub: &std::collections::BTreeMap<BodyId, u32>,
 ) -> u64 {
     let mut h = crate::hash::HashRapido::default();
-    h.par(p.len() as u32, c.distance.len() as u32);
+    h.u64(p.len() as u64);
+    h.u64(chave_das_restricoes(c));
+    // partículas fixas não geram conflito na coloração: mudar quem é fixo muda a topologia
+    for (f, w) in p.flags.chunks(64).zip(p.inv_mass.chunks(64)) {
+        let mut word = 0u64;
+        for (k, (f, w)) in f.iter().zip(w).enumerate() {
+            word |= (is_fixed(*f, *w) as u64) << k;
+        }
+        h.u64(word);
+    }
+    if !sub.is_empty() {
+        for b in sub.keys() {
+            h.u64(b.0 as u64);
+        }
+        for q in p.body.chunks(2) {
+            h.par(q[0].0, q.get(1).map_or(0, |b| b.0));
+        }
+    }
+    h.finish()
+}
+
+/// A parte de [`topology_key`] que só depende das restrições.
+fn chave_das_restricoes(c: &Constraints) -> u64 {
+    let mut h = crate::hash::HashRapido::default();
+    h.u64(c.distance.len() as u64);
     for d in &c.distance {
         h.par(d.a, d.b);
         h.u64((d.kind.code() | (is_stiff(d.compliance) as u32) << 8) as u64);
@@ -379,23 +405,47 @@ pub(crate) fn topology_key(
         h.par(f.p[0], f.p[1]);
         h.u64(f.p[2] as u64);
     }
-    // partículas fixas não geram conflito na coloração: mudar quem é fixo muda a topologia
-    for (f, w) in p.flags.chunks(64).zip(p.inv_mass.chunks(64)) {
-        let mut word = 0u64;
-        for (k, (f, w)) in f.iter().zip(w).enumerate() {
-            word |= (is_fixed(*f, *w) as u64) << k;
-        }
-        h.u64(word);
-    }
-    if !sub.is_empty() {
-        for b in sub.keys() {
-            h.u64(b.0 as u64);
-        }
-        for q in p.body.chunks(2) {
-            h.par(q[0].0, q.get(1).map_or(0, |b| b.0));
-        }
-    }
     h.finish()
+}
+
+/// Como [`topology_key`], só com quem tem alguma restrição, que marca em `ligada`: quem é solto não muda cor nem
+/// lote. `None` = alguma restrição aponta para fora da lista de partículas.
+fn chave_das_ligadas(
+    p: &Particles,
+    c: &Constraints,
+    sub: &std::collections::BTreeMap<BodyId, u32>,
+    ligada: &mut Vec<bool>,
+) -> Option<u64> {
+    ligada.clear();
+    ligada.resize(p.len(), false);
+    let mut fora = false;
+    let mut ver = |ids: &[u32]| {
+        for &i in ids {
+            match ligada.get_mut(i as usize) {
+                Some(l) => *l = true,
+                None => fora |= i != NONE_INDEX,
+            }
+        }
+    };
+    c.distance.iter().for_each(|d| ver(&[d.a, d.b]));
+    c.volume.iter().for_each(|v| ver(&v.p));
+    c.angle.iter().for_each(|a| ver(&[a.a, a.b, a.c]));
+    c.pins.iter().for_each(|q| ver(&[q.particle]));
+    c.muscle.iter().for_each(|m| ver(&[m.a, m.b]));
+    c.shape.iter().for_each(|g| ver(&g.particles));
+    c.aero.iter().for_each(|f| ver(&f.p));
+    if fora {
+        return None;
+    }
+    let mut h = crate::hash::HashRapido::default();
+    for (i, _) in ligada.iter().enumerate().filter(|(_, l)| **l) {
+        let corpo = if sub.is_empty() { 0 } else { p.body[i].0 };
+        h.par(i as u32, corpo);
+        h.u64(is_fixed(p.flags[i], p.inv_mass[i]) as u64);
+    }
+    sub.keys().for_each(|b| h.u64(b.0 as u64));
+    h.u64(chave_das_restricoes(c));
+    Some(h.finish())
 }
 
 /// Restrições de um conjunto de ilhas independentes das outras (nenhuma partícula não fixa em
@@ -749,6 +799,30 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
     if cache.topo_valid && cache.topo_key == key && cache.group_of.len() == n {
         return;
     }
+    // só nasceu ou sumiu quem não tem ligação (chuva, terra): cores e lotes são os mesmos
+    let mut ligada = Vec::new();
+    let ligadas = chave_das_ligadas(
+        &sim.particles,
+        &sim.constraints,
+        &sim.subpassos,
+        &mut ligada,
+    );
+    if cache.topo_valid && ligadas.is_some_and(|k| k == cache.topo_ligadas) {
+        cache.group_of.resize(n, u32::MAX);
+        cache.presa.resize(n, 0);
+        let faces = cache.aero_offsets.last().copied().unwrap_or(0);
+        cache.aero_offsets.resize(n + 1, faces);
+        let p = &sim.particles;
+        for i in (0..n).filter(|&i| !ligada[i]) {
+            let pede = !sim.subpassos.is_empty()
+                && !is_fixed(p.flags[i], p.inv_mass[i])
+                && sim.subpassos.contains_key(&p.body[i]);
+            cache.presa[i] = 2 * u8::from(pede);
+        }
+        cache.topo_key = key;
+        return;
+    }
+    cache.topo_ligadas = ligadas.unwrap_or(0);
     let t = compute_topology(&sim.particles, &sim.constraints, &sim.subpassos);
     cache.colors = t.colors;
     cache.muscle_colors = t.muscle_colors;
@@ -1709,6 +1783,16 @@ pub(crate) fn step_observed(sim: &mut Sim, obs: &mut dyn FnMut(StepPhase)) {
     shape::listar_grupos(sim);
     let ativas = (sim.cache.w_cheio.iter()).filter(|w| **w > 0.0).count();
     listar_acordadas(sim);
+    // ninguém se move: um subpasso basta para deixar todos parados no lugar. Com colisor móvel ainda se conta o
+    // empuxo que ele recebe
+    let ninguem = ativas == 0
+        && sim.moveis.is_empty()
+        && !(sim.cache.kind.iter()).any(|k| k & K_KINEMATIC != 0);
+    let (n_sub, taxa, h) = if ninguem {
+        (1, 1, sim.config.dt)
+    } else {
+        (n_sub, taxa, h)
+    };
     equipe::com(ativas, || {
         for s in 0..n_sub {
             let sub = Sub {
@@ -2110,5 +2194,42 @@ mod testes_ilhas {
         assert!(!quais[2..].contains(&true), "subiu em cadeia: {quais:?}");
         let (_, ilhas) = s.sim.ilhas_rapidas();
         assert!((2..=3).contains(&ilhas), "{ilhas}");
+    }
+
+    /// Gota que nasce, morre ou volta no mesmo lugar não refaz as cores, e o que fica é o que a conta inteira daria.
+    #[test]
+    fn quem_e_solto_nao_refaz_a_topologia() {
+        let mut s = scenes::empty(Dim::D3, 3);
+        let t = particle_of(&s.sim, s.mats.stone, BodyId(1));
+        let bloco = spawn_rigid_block(&mut s.sim, Vec3::ZERO, [4, 4, 4], 0.05, t, 1.0, None);
+        s.sim.definir_subpassos(BodyId(1), 9);
+        ensure_topology(&mut s.sim);
+        let inteira = |sim: &Sim| {
+            let t = compute_topology(&sim.particles, &sim.constraints, &sim.subpassos);
+            let c = &sim.cache;
+            assert_eq!(t.group_of, c.group_of);
+            assert_eq!(t.presa, c.presa);
+            assert_eq!(t.aero_offsets, c.aero_offsets);
+            assert_eq!(format!("{:?}", t.lotes), format!("{:?}", c.lotes));
+        };
+        let marca = s.sim.cache.topo_ligadas;
+        // uma solta sem dono e uma do corpo que pediu subpassos
+        let gotas = [BodyId::NONE, BodyId(1)].map(|b| {
+            let mut g = particle_of(&s.sim, s.mats.water, b);
+            g.pos = Vec3::Y * 3.0;
+            s.sim.spawn_particle(g)
+        });
+        ensure_topology(&mut s.sim);
+        inteira(&s.sim);
+        assert_eq!(s.sim.cache.presa[gotas[1] as usize], 2);
+        s.sim.despawn_particles(&gotas[..1]);
+        ensure_topology(&mut s.sim);
+        inteira(&s.sim);
+        assert_eq!(s.sim.cache.topo_ligadas, marca, "não refez");
+        // uma do bloco que fica fixa muda as cores
+        s.sim.particles.flags[bloco.particles[0] as usize].insert(ParticleFlags::FIXED);
+        ensure_topology(&mut s.sim);
+        inteira(&s.sim);
+        assert_ne!(s.sim.cache.topo_ligadas, marca);
     }
 }

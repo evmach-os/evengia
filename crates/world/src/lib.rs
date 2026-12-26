@@ -25,6 +25,7 @@
 
 #![warn(missing_docs)]
 
+mod assento;
 pub mod build;
 pub mod camera;
 pub mod climate;

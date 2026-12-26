@@ -675,6 +675,14 @@ impl<G: SceneGame> World<G> {
         for p in &pinturas {
             build::apply_painting(&mut w.sim, &w.materiais, p, None);
         }
+        // o terreno pode ter entrado depois da construção: a que encosta nele assenta à vista
+        let assentadas: Vec<Vec<u32>> = (w.entities.values())
+            .filter(|e| w.defs.get(&e.id).is_some_and(crate::assento::assenta))
+            .map(|e| e.particulas.clone())
+            .collect();
+        for ids in assentadas {
+            w.continuar_repouso(&ids);
+        }
         w.sync_sources();
         w.run_extensions_result(|ext, w| ext.on_build(w))?;
         w.em_jogo = true;
@@ -1052,7 +1060,11 @@ impl<G: SceneGame> World<G> {
     /// mesmo resultado. `None` na montagem do mundo e para o que não tem forma separável.
     pub(crate) fn tomar_forma(&mut self, e: &SceneEntity) -> Option<FormaPronta> {
         let pedido = self.preparos.remove(&e.id);
-        if !self.em_jogo || self.sim.config.dim != sim_core::Dim::D3 || !build::forma_separavel(e) {
+        // na montagem do mundo, só a construção, que nasce assentada; as pinturas da cena vêm depois
+        if self.sim.config.dim != sim_core::Dim::D3
+            || !build::forma_separavel(e)
+            || !(self.em_jogo || crate::assento::assenta(e))
+        {
             return None;
         }
         if let Some(p) = pedido
@@ -1060,7 +1072,7 @@ impl<G: SceneGame> World<G> {
             && p.def.transform == e.transform
             && p.pinturas == self.pinturas()
         {
-            return p.forma.esperar()?.clone();
+            return p.forma.tomar()?;
         }
         self.gerador_de_forma(e)()
     }
@@ -1072,11 +1084,13 @@ impl<G: SceneGame> World<G> {
             g.push(set);
             return None;
         }
-        if self.teto_entrada > 0 && set.len() > self.teto_entrada as usize {
+        if self.em_jogo && self.teto_entrada > 0 && set.len() > self.teto_entrada as usize {
             self.enfileirar_entrada(set, true);
             return None;
         }
-        Some(set.restore(&mut self.sim, &self.materiais))
+        let ids = set.restore(&mut self.sim, &self.materiais);
+        self.continuar_repouso(&ids);
+        Some(ids)
     }
 
     /// Esquece as formas em geração (os materiais mudaram).

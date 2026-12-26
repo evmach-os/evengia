@@ -72,8 +72,12 @@ impl Sim {
     /// Tira os grupos de shape matching em que `fica` dá `false`, cada um com a sua rotação. Tirar só de
     /// `constraints.shape` deixa os grupos seguintes com a rotação de outro.
     pub fn manter_grupos(&mut self, fica: impl FnMut(&ShapeMatchGroup) -> bool) {
+        let antes = self.constraints.shape.len();
         reter_grupos(&mut self.constraints.shape, &mut self.shape_rotations, fica);
-        self.cache.invalidate();
+        // nenhum saiu (uma gota que some não tem grupo): as cores continuam valendo
+        if self.constraints.shape.len() != antes {
+            self.cache.invalidate();
+        }
     }
 
     /// Solta partículas que deixaram de ser parte de um sólido (viraram pó, líquido ou gás): saem do corpo,

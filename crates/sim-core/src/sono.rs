@@ -206,6 +206,55 @@ impl Sim {
         }
     }
 
+    /// Partículas criadas agora com [`ParticleFlags::SLEEPING`], de um corpo já assentado: seguem dormindo juntas,
+    /// como uma ilha só, e acordam pelo que acorda qualquer ilha. As outras de `ids` ficam como estão.
+    pub fn continuar_dormindo_juntas(&mut self, ids: &[u32]) {
+        let n = self.particles.len();
+        let s = &mut self.sono;
+        s.quieto.resize(n, 0);
+        s.ilha.resize(n, 0);
+        s.ultima = ((s.ultima + 1) % SOLTA).max(1);
+        for i in ids.iter().map(|&i| i as usize) {
+            if dorme(self.particles.flags[i]) {
+                self.particles.vel[i] = Vec3::ZERO;
+                s.ilha[i] = s.ultima;
+                s.quieto[i] = PEDIDO;
+            }
+        }
+    }
+
+    /// Alguma de `ids` encosta num colisor estático (com 10% do raio de folga).
+    pub fn encosta_em_colisor(&self, ids: &[u32]) -> bool {
+        let p = &self.particles;
+        let (mut caixa, mut raio) = (Aabb::EMPTY, 0.0f32);
+        for i in ids.iter().map(|&i| i as usize) {
+            caixa.grow(p.pos[i]);
+            raio = raio.max(p.radius[i]);
+        }
+        let folga = Vec3::splat(1.1 * raio);
+        self.colliders.iter().any(|c| {
+            let b = c.shape.aabb();
+            b.min.cmple(caixa.max + folga).all()
+                && b.max.cmpge(caixa.min - folga).all()
+                && (ids.iter().map(|&i| i as usize))
+                    .any(|i| c.shape.sdf(p.pos[i]).0 < 1.1 * p.radius[i])
+        })
+    }
+
+    /// Tira um colisor sem acordar quem está em volta: para os que só guardavam o lugar de um corpo que
+    /// entra agora, e que ele substitui.
+    pub fn retirar_colisor_provisorio(&mut self, c: &StaticCollider) {
+        let Some(k) = self.colliders.iter().position(|x| x == c) else {
+            return;
+        };
+        if self.sono.marcas.len() == self.colliders.len()
+            && self.sono.marcas[k].caixa == c.shape.aabb()
+        {
+            self.sono.marcas.remove(k);
+        }
+        self.colliders.remove(k);
+    }
+
     /// Alguma de `quem` está ligada a uma partícula fixa ou a um pino, ou encosta num colisor.
     fn algo_firme_segura(&self, quem: &[usize]) -> bool {
         let (p, c) = (&self.particles, &self.constraints);
@@ -430,8 +479,8 @@ pub(crate) fn consumir_nascidas(sim: &mut Sim) {
             sim.sono.quieto.get_mut(i as usize),
             sim.sono.ilha.get_mut(i as usize),
         ) {
-            // a de [`Sim::continuar_dormindo`] já nasce com o dela
-            if *g == SOLTA && *q == PEDIDO && dorme(sim.particles.flags[i as usize]) {
+            // a de [`Sim::continuar_dormindo`] e a de [`Sim::continuar_dormindo_juntas`] já nascem com o delas
+            if *g != 0 && *q == PEDIDO && dorme(sim.particles.flags[i as usize]) {
                 continue;
             }
             *q = 0;

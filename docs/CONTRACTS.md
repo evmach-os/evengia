@@ -124,6 +124,13 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   devolve o buffer de posições (`vec4`: xyz e raio).
 - **Sono** (`SimConfig::sono`): ilhas de partículas ligadas ou em contato dormem depois de
   `tempo_sono` (0,5 s) abaixo de `limiar_sono` (0,03 m/s) e acordam por contato, força, calor, edição ou colisor móvel.
+- **Construção nasce assentada** (`world::assento`): a que se apoia só na própria fundação cede ao peso fora do quadro, no
+  mesmo solver da CPU, e entra já na pose de repouso e dormindo, inteira: mesmas peças, ligações e reações. Ao abrir a
+  cena, isso faz parte da montagem; ao chegar perto, roda numa tarefa e entra num passo marcado (`ATRASO_ASSENTO`).
+  Casas iguais dividem a conta. A que encosta no terreno, rompe ou não para assenta à vista. Quem monta corpo à parte e
+  o entrega parado usa `Sim::continuar_dormindo_juntas`.
+- **Vento e sono**: acima de `VENTO_FORTE_MS` (9 m/s), a estrutura presa ao chão acorda antes do passo em que a rajada chega;
+  a solta, em até 8 passos, e só se o vento empurra alguma partícula dela com mais de 20% do peso.
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
