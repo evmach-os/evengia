@@ -141,7 +141,9 @@ impl RuleDef {
                 Action::Burn { smoke: Some(m), .. }
                 | Action::DryByHeat { emit: Some(m), .. }
                 | Action::Evaporate { emit: Some(m), .. } => out.push(m.clone()),
-                Action::Absorb { from, .. } => out.extend(from.iter().cloned()),
+                Action::Absorb { from, .. } | Action::CoolWith { from, .. } => {
+                    out.extend(from.iter().cloned())
+                }
                 _ => {}
             }
         }
@@ -208,6 +210,10 @@ pub enum Condition {
         /// Folga máxima entre superfícies, m.
         radius: f32,
     },
+    // o save grava as regras pela posição da variante: condição nova entra sempre no fim
+    /// Combustível < valor × massa da partícula (0..1): quanto ainda falta queimar, em qualquer tamanho de
+    /// grão.
+    FuelShareBelow(f32),
 }
 
 fn one() -> u32 {
@@ -459,6 +465,19 @@ pub enum Action {
     },
     /// Remove a partícula (fumaça se dissipando no ar).
     Dissipate,
+    // o save grava as regras pela posição da variante: ação nova entra sempre no fim
+    /// Reparte o calor com as vizinhas dadas que a tocam, até igualar a temperatura com cada uma ou chegar ao
+    /// piso. O calor não some: passa para elas.
+    CoolWith {
+        /// Materiais que esfriam (ex.: `["agua"]`).
+        from: Vec<String>,
+        /// Folga de contato entre superfícies, m.
+        radius: f32,
+        /// Temperatura abaixo da qual não esfria mais, °C.
+        floor: f32,
+    },
+    /// Solta do corpo, sem mudar de material: perde ligações, pinos e forma rígida, e cai se nada a apoia.
+    Release,
 }
 
 impl Action {
@@ -470,7 +489,9 @@ impl Action {
                 share_fraction,
                 ..
             } if *share_fraction > 0.0 => *share_radius,
-            Action::Absorb { radius, .. } | Action::Radiate { radius, .. } => *radius,
+            Action::Absorb { radius, .. }
+            | Action::CoolWith { radius, .. }
+            | Action::Radiate { radius, .. } => *radius,
             _ => 0.0,
         }
     }
@@ -482,6 +503,8 @@ impl Action {
             Action::SetPhase { .. } => "SetPhase",
             Action::Ignite { .. } => "Ignite",
             Action::Extinguish => "Extinguish",
+            Action::CoolWith { .. } => "CoolWith",
+            Action::Release => "Release",
             Action::Burn { .. } => "Burn",
             Action::DryByHeat { .. } => "DryByHeat",
             Action::Evaporate { .. } => "Evaporate",
@@ -596,6 +619,7 @@ pub fn check_rules(
             match cond {
                 Condition::MoistureAbove(v)
                 | Condition::MoistureBelow(v)
+                | Condition::FuelShareBelow(v)
                 | Condition::DamageAbove(v)
                 | Condition::DamageBelow(v)
                     if !(0.0..=1.0).contains(v) =>
@@ -836,6 +860,18 @@ pub fn check_rules(
                         push(
                             Severity::Error,
                             "reposição precisa de alvo em 0..1 e taxa >= 0".to_string(),
+                        );
+                    }
+                }
+                Action::CoolWith {
+                    from,
+                    radius,
+                    floor,
+                } => {
+                    if from.is_empty() || *radius < 0.0 || !floor.is_finite() {
+                        push(
+                            Severity::Error,
+                            "esfriar precisa de materiais, folga >= 0 e piso finito".to_string(),
                         );
                     }
                 }

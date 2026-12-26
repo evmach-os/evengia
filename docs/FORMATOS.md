@@ -926,9 +926,11 @@ RuleSet(
 
 Condições: `TemperatureAbove/Below`, `AboveMelting/BelowMelting`, `AboveBoiling/BelowBoiling`,
 `AboveIgnition/BelowIgnition` (deslocamento em °C), `MoistureAbove/Below`, `FuelAbove/Below`,
-`DamageAbove/Below`, `Phase(...)`, `Burning(bool)`, `Combustible`, `Near(materials, radius,
+`FuelShareBelow` (combustível sobre a massa do grão, 0..1), `DamageAbove/Below`, `Phase(...)`, `Burning(bool)`, `Combustible`, `Near(materials, radius,
 min_count)`, `NotNear(...)`. Ações: `Become(material, latent_heat, fuel_fraction, keep_burning,
 resize)`, `SetPhase`, `Ignite(fuel_fraction, cap_fuel, flame_flux_max)`, `Extinguish`,
+`CoolWith(from, radius, floor)` (passa calor às vizinhas dadas até igualar a temperatura ou chegar ao piso),
+`Release` (solta do corpo sem mudar de material: o capim queimado cai antes de virar cinza),
 `Burn(rate, max_temperature, share_radius, share_fraction, smoke, smoke_fraction,
 smoke_particle_mass, smoke_radius, wet_penalty, radiant_fraction, plume_fraction, flame_reach)`,
 `DryByHeat`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,
