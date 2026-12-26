@@ -472,44 +472,58 @@ mod testes {
     use super::*;
     use ui::{UiDadosMemoria, UiRuntime};
 
-    /// Simulação que solta a trava só para pegar de novo: a tentativa de cada quadro quase nunca acerta o vão.
+    /// Passo que custa mais que o tempo que ele simula: a simulação deve passos o tempo todo.
+    struct PassoLento;
+
+    impl world::WorldExtension<game::GameRules> for PassoLento {
+        fn name(&self) -> &str {
+            "passo_lento"
+        }
+
+        fn before_step(&mut self, _: &mut world::World<game::GameRules>) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// Com a simulação atrasada, a trava só fica livre na troca de um passo para o outro, e a tentativa de cada
+    /// quadro quase nunca acerta o vão. Quem atrasa é a thread de simulação da engine, que solta a trava para quem
+    /// espera; um laço de `with` no lugar dela pega a trava de volta e deixa a leitura esperando pela sorte.
     #[test]
     fn leitura_na_fila_tem_a_vez_com_a_simulacao_atrasada() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::{Duration, Instant};
         let raiz = std::env::temp_dir().join(format!("evengia-leitura-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&raiz);
         world::Project::create(&raiz, "leitura").expect("projeto");
-        let mut c = api::EngineConfig::new(&raiz, api::EngineMode::Editor);
+        let mut c = api::EngineConfig::new(&raiz, api::EngineMode::Editor)
+            .with_extension(Box::new(PassoLento));
         c.scripts = api::ScriptHostMode::Off;
         let h = api::EngineHandle::open(c).expect("engine");
-        let (chega, presa) = (AtomicBool::new(false), AtomicBool::new(false));
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                while !chega.load(Ordering::Relaxed) {
-                    h.with(|_| {
-                        presa.store(true, Ordering::Relaxed);
-                        std::thread::sleep(Duration::from_millis(5));
-                    });
-                }
-            });
-            while !presa.load(Ordering::Relaxed) {
-                std::thread::yield_now();
-            }
-            let t = Instant::now();
-            for _ in 0..5 {
-                let l = LeituraNaFila::pedir(&h, &["1 + 1".into()], None, 0);
-                let r = l.pronta.recv_timeout(Duration::from_secs(20));
-                chega.store(r.is_err(), Ordering::Relaxed);
-                assert_eq!(r.expect("a leitura não teve vez").valores.len(), 1);
-                let c = crate::leitura::CondicoesNaFila::pedir(&h, &["1 + 1 == 2".into()]);
-                let r = c.pronta.recv_timeout(Duration::from_secs(20));
-                chega.store(r.is_err(), Ordering::Relaxed);
-                assert_eq!(r.expect("a condição não teve vez")["1 + 1 == 2"], Ok(true));
-            }
-            chega.store(true, Ordering::Relaxed);
-            println!("5 leituras em {:?}", t.elapsed());
-        });
+        // oito vezes mais rápido que o tempo real: ela nem abrandando o relógio alcança o que deve
+        h.with_mut(|e| e.set_speed(8.0).map(|_| e.play()))
+            .expect("velocidade");
+        let t = Instant::now();
+        while h.quadro().atual.passo < 3 {
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "a simulação não andou"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let t = Instant::now();
+        let mut passos = Vec::new();
+        for _ in 0..5 {
+            let l = LeituraNaFila::pedir(&h, &["1 + 1".into()], None, 0);
+            let r = l.pronta.recv_timeout(Duration::from_secs(20));
+            let r = r.expect("a leitura não teve vez");
+            assert_eq!(r.valores.len(), 1);
+            passos.push(r.passo);
+            let c = crate::leitura::CondicoesNaFila::pedir(&h, &["1 + 1 == 2".into()]);
+            let r = c.pronta.recv_timeout(Duration::from_secs(20));
+            assert_eq!(r.expect("a condição não teve vez")["1 + 1 == 2"], Ok(true));
+        }
+        println!("5 leituras em {:?}, nos passos {passos:?}", t.elapsed());
+        // sem isto, uma simulação parada deixaria a trava livre e o teste não provaria nada
+        assert!(passos[4] > passos[0], "a simulação parou: {passos:?}");
         drop(h);
         let _ = std::fs::remove_dir_all(&raiz);
     }
