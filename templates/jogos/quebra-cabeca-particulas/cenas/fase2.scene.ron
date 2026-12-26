@@ -100,7 +100,7 @@
         (id: "pedestal", transform: (translation: (0.0, 0.4, -15.6)), kind: Modelo((caminho: "assets/cenario/altar_70x80x70.glb", material: "pedra", fisica: Some((tipo: Estatico, forma: Caixa((0.35, 0.4, 0.35))))))),
         (id: "cristal", nome: "Coração da represa", transform: (translation: (0.0, 1.15, -15.6), scale: (0.35, 0.6, 0.35)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.9, 0.68, 0.18, 1.0)), material: "vidro"))),
         // ==== cenário: início (gerado por templates/ferramentas/vestir_cenas.py) ====
-        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -5.5)), kind: Modelo((caminho: "assets/cenario/lago.glb", sem_sombra: true))),
+        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -5.5)), kind: Gerador(tipo: "agua_cenario", params: {"raio": 420.0})),
         (id: "fundo_do_lago", transform: (translation: (0.0, -10.5, -5.5), scale: (1.0, 0.4, 1.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.05, 0.07, 0.07, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
         (id: "cen_barragem_1", transform: (translation: (0.0, -9.0, -54.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "assets/cenario/barragem.glb"))),
         (id: "cen_pilar_1", transform: (translation: (-9.15, -6.0, 9.0)), kind: Modelo((caminho: "assets/cenario/pilar.glb"))),

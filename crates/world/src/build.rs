@@ -1067,6 +1067,14 @@ fn build_construcao(
 /// Gerador da árvore que só enfeita: a mesma forma da `arvore`, sem partículas. Não corta, não queima, não cai.
 pub const ARVORE_CENARIO: &str = "arvore_cenario";
 
+/// Gerador da água que só enfeita: uma superfície com o visual da `agua`, sem partículas nem corpo.
+pub const AGUA_CENARIO: &str = "agua_cenario";
+
+/// Gerador que só o desenho conhece: nunca terá partículas.
+pub fn so_cenario(tipo: &str) -> bool {
+    tipo == ARVORE_CENARIO || tipo == AGUA_CENARIO
+}
+
 /// Tronco parado de uma árvore de cenário: cápsula da origem dela até onde começa a copa. A copa e os galhos
 /// não têm corpo, então não seguram câmera nem bala. O desenho reconhece a cápsula pela ponta `a`, que é a
 /// origem da árvore, e não a mostra por cima da casca.
@@ -1149,6 +1157,12 @@ fn build_generator(
             }
             Ok(())
         }
+        AGUA_CENARIO => {
+            let p: generators::AguaCenario =
+                params.deserialize_into().map_err(|x| de(x.to_string()))?;
+            p.margem().map_err(|m| gen_err(&e.id, m))?;
+            Ok(())
+        }
         "rocha" => {
             let p: RockParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
             build_spec(ctx, e, GeneratorSpec::Rocha(p), sp, out)
@@ -1184,7 +1198,7 @@ fn build_generator(
         }
         outro => {
             out.aviso = Some(format!(
-                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, arvore_cenario, rocha, agua, sdf, spec, arquivo, construcao)"
+                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, arvore_cenario, rocha, agua, agua_cenario, sdf, spec, arquivo, construcao)"
             ));
             Ok(())
         }

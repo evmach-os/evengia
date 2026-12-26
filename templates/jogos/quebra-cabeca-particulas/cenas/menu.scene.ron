@@ -19,7 +19,7 @@
         (id: "sol", kind: Luz((tipo: Sol, cor: (1.0, 0.94, 0.84), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true))),
         (id: "cam_menu", kind: Camera((id: "cam_menu", name: "Menu", mode: Orbit(center: Point((0.0, 1.0, 0.0)), radius: 7.0, height: 2.5, speed_deg_s: 6.0), fov_deg: 55.0, near: 0.05, far: 200.0))),
         // ==== cenário: início (gerado por templates/ferramentas/vestir_cenas.py) ====
-        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -1.5)), kind: Modelo((caminho: "assets/cenario/lago.glb", sem_sombra: true))),
+        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -1.5)), kind: Gerador(tipo: "agua_cenario", params: {"raio": 420.0})),
         (id: "fundo_do_lago", transform: (translation: (0.0, -10.5, -1.5), scale: (1.0, 0.4, 1.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.05, 0.07, 0.07, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
         (id: "cen_barragem_1", transform: (translation: (0.0, -9.0, -46.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "assets/cenario/barragem.glb"))),
         (id: "cen_pilar_1", transform: (translation: (-9.75, -6.0, 9.0)), kind: Modelo((caminho: "assets/cenario/pilar.glb"))),

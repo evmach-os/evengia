@@ -171,3 +171,10 @@ fn coqueiro_so_vale_como_cenario() {
     assert!(erros_do_gerador("arvore_cenario", &especie("Coqueiro")).is_empty());
     assert!(erros_do_gerador("arvore", &especie("Betula")).is_empty());
 }
+
+#[test]
+fn agua_de_cenario_sem_forma_e_erro() {
+    let e = erros_do_gerador("agua_cenario", &[]);
+    assert!(e.len() == 1 && e[0].starts_with("gerador-forma"), "{e:?}");
+    assert!(erros_do_gerador("agua_cenario", &[("raio", Value::Float(30.0))]).is_empty());
+}

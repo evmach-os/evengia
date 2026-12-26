@@ -113,7 +113,7 @@
         // ---- zelador ----
         (id: "zelador", nome: "Zelador", transform: (translation: (-2.5, 0.0, 4.0), rotation: (0.0, -0.9239, 0.0, 0.3827)), kind: Modelo((caminho: "assets/morador.glb", material: "carne", personagem: Some((altura: 1.75, raio: 0.3)), animacao: Some((inicial: "parado"))))),
         // ==== cenário: início (gerado por templates/ferramentas/vestir_cenas.py) ====
-        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -15.0)), kind: Modelo((caminho: "assets/cenario/lago.glb", sem_sombra: true))),
+        (id: "cen_lago_1", transform: (translation: (0.0, -9.0, -15.0)), kind: Gerador(tipo: "agua_cenario", params: {"raio": 420.0})),
         (id: "fundo_do_lago", transform: (translation: (0.0, -10.5, -15.0), scale: (1.0, 0.4, 1.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.05, 0.07, 0.07, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
         (id: "cen_barragem_1", transform: (translation: (0.0, -9.0, -72.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "assets/cenario/barragem.glb"))),
         (id: "cen_pilar_1", transform: (translation: (-5.75, -6.0, 8.0)), kind: Modelo((caminho: "assets/cenario/pilar.glb"))),

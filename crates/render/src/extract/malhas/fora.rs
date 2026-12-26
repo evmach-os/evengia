@@ -22,6 +22,9 @@
 //! - **Árvores de cenário** (`arvore_cenario`): as de mesmos parâmetros partilham a malha, montada
 //!   na origem, e saem num desenho só; o orçamento delas é [`VERTICES_MATA_MAX`].
 //!
+//! - **Água de cenário** (`agua_cenario`): a superfície da definição, no mesmo desenho dos lagos que
+//!   dormem longe; aparece sempre.
+//!
 //! O material solto das regiões agregadas e em disco (terra) só existe como números no resumo
 //! e não é desenhado. A água adormecida (rios e lagos longe, sem partículas no `Sim`) é
 //! desenhada pela definição: o lago como o polígono do contorno no
@@ -169,6 +172,8 @@ pub(super) struct Fora {
     avisadas: usize,
     tabela: Option<(u64, Arc<Tabela>)>,
     aguas: Option<((u64, u64), Vec<Arc<SurfaceMesh>>)>,
+    /// Águas de cenário: entidade e superfície.
+    aguas_cenario: Option<((u64, u64), Vec<(String, Arc<SurfaceMesh>)>)>,
 }
 
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
@@ -784,6 +789,15 @@ impl Fora {
         if let Some((_, v)) = self.aguas.as_ref().filter(|_| !so_cenario) {
             s.cena.surfaces.extend(v.iter().cloned());
         }
+        let revs = (q.entidades.revisao, q.materiais.revisao);
+        if self.aguas_cenario.as_ref().is_none_or(|(r, _)| *r != revs) {
+            self.aguas_cenario = Some((revs, aguas_de_cenario(c, s.cena.liquid_style)));
+        }
+        for (id, m) in self.aguas_cenario.iter().flat_map(|(_, v)| v) {
+            if q.entidade(id).is_some_and(|(_, e)| e.vivo) {
+                s.cena.surfaces.push(m.clone());
+            }
+        }
         let rev = q.materiais.revisao;
         if self.tabela.as_ref().is_none_or(|(r, _)| *r != rev) {
             let t = Tabela {
@@ -1189,6 +1203,71 @@ impl Fora {
     }
 }
 
+/// Margem de uma água de cenário no mundo; `None` se a entidade não é uma, ou não tem forma.
+fn margem_da_agua(e: &EntidadeQuadro) -> Option<(generators::AguaCenario, Vec<Vec3>)> {
+    let def = e.def.as_deref()?;
+    let EntityKind::Gerador { tipo, params } = &def.kind else {
+        return None;
+    };
+    if tipo != world::build::AGUA_CENARIO {
+        return None;
+    }
+    let a: generators::AguaCenario = params.deserialize_into().ok()?;
+    let m = a.margem().ok()?;
+    let t = def.transform;
+    let v = m
+        .iter()
+        .map(|p| t.apply(Vec3::new(p.x, 0.0, p.y)))
+        .collect();
+    Some((a, v))
+}
+
+/// Caixas das águas de cenário: a planície em volta da cena conta com elas, como com os modelos.
+pub(in crate::extract) fn caixas_das_aguas(q: &QuadroMundo) -> Vec<Aabb> {
+    (q.fora.iter())
+        .filter(|(_, o)| **o == ForaDoSim::Cenario)
+        .filter_map(|(id, _)| margem_da_agua(q.entidades.get(id)?))
+        .map(|(_, m)| {
+            m.iter().fold(Aabb::EMPTY, |mut b, p| {
+                b.grow(*p);
+                b
+            })
+        })
+        .collect()
+}
+
+/// Superfícies das águas de cenário, na cor do líquido de cada uma. `agua` = o estilo da água.
+fn aguas_de_cenario(c: &Ctx<'_>, agua: SurfaceStyle) -> Vec<(String, Arc<SurfaceMesh>)> {
+    let q = c.q;
+    (q.entidades.lista.iter())
+        .filter_map(|e| {
+            let (a, margem) = margem_da_agua(e)?;
+            let i = (q.materiais.defs().iter()).position(|d| d.name == a.material);
+            let style = i.and_then(|i| c.mats.get(i)).map_or(agua, |m| {
+                let (tint, absorption) = crate::scene::volume_do_liquido(m.color, m.opacity);
+                SurfaceStyle::Liquido { tint, absorption }
+            });
+            let normal = e.def.as_deref()?.transform.rotation * Vec3::Y;
+            let planta: Vec<glam::Vec2> =
+                margem.iter().map(|p| glam::Vec2::new(p.x, p.z)).collect();
+            let m = SurfaceMesh {
+                vertices: (margem.iter())
+                    .map(|p| crate::scene::SurfaceVertex {
+                        position: p.to_array(),
+                        normal: normal.to_array(),
+                    })
+                    .collect(),
+                // virado para cima (anti-horário visto de cima)
+                indices: (orelhas(&planta).iter())
+                    .flat_map(|t| [t[0], t[2], t[1]])
+                    .collect(),
+                style,
+            };
+            Some((e.id.clone(), Arc::new(m)))
+        })
+        .collect()
+}
+
 /// Superfícies de água das entidades `agua` sem partículas vivas (adormecidas, em regiões
 /// agregadas ou em disco), no estilo `estilo`.
 fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> {
@@ -1374,6 +1453,35 @@ mod testes {
                 params,
             },
         )
+    }
+
+    /// Só a superfície, no nível da entidade e virada para cima: nem partícula nem corpo.
+    #[test]
+    fn agua_de_cenario_e_so_superficie() {
+        let a = generators::AguaCenario {
+            raio: 10.0,
+            ..Default::default()
+        };
+        let onde = Vec3::new(3.0, -0.9, 0.0);
+        let a = Value::from_serialize(&a).expect("parâmetros");
+        let mar = gerador("mar", world::build::AGUA_CENARIO, a).at(onde);
+        let (w, s) = desenhar(vec![mar]);
+        assert_eq!((w.sim.particles.len(), w.sim.colliders.len()), (0, 0));
+        assert_eq!(s.surfaces.len(), 1);
+        let m = &s.surfaces[0];
+        assert_eq!(m.style, s.liquid_style, "outra cor que não a da água");
+        assert!(m.vertices.iter().all(|v| v.position[1] == -0.9));
+        let p = |i: u32| Vec3::from_array(m.vertices[i as usize].position);
+        let mut area = 0.0;
+        for t in m.indices.chunks(3) {
+            let n = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+            assert!(n.y > 0.0, "triângulo virado para baixo");
+            area += n.y * 0.5;
+        }
+        assert!(
+            (area / (std::f32::consts::PI * 100.0) - 1.0).abs() < 0.02,
+            "{area}"
+        );
     }
 
     /// Coqueiros iguais partilham a malha: madeira e copa de cada um, em duas poses.

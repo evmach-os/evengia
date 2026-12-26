@@ -892,12 +892,20 @@ pub fn extract_quadro_into(
     if opts.static_geometry && q.dim == Dim::D3 && !paisagem::tem_mapa(q) {
         // depende das caixas dos modelos, que acabam de ser conferidas
         let c = &cache.acervo.coplanares;
-        let chave = Some((cache.static_key, c.chave));
+        let aguas = malhas::fora::caixas_das_aguas(q);
+        let mut das_aguas = c.chave;
+        for v in aguas.iter().flat_map(|b| [b.min, b.max]) {
+            v.to_array()
+                .iter()
+                .for_each(|x| malhas::fnv(&mut das_aguas, x.to_bits().into()));
+        }
+        let chave = Some((cache.static_key, das_aguas));
         if cache.planicie_chave != chave {
             let refaz = cache.planicie_chave.map(|k| k.0) != Some(cache.static_key);
             cache.planicie_chave = chave;
             // um objeto que para ou volta a andar quase nunca muda o contorno da cena
-            let medidas = paisagem::medidas_da_planicie(q, &c.caixas);
+            let paradas = [&c.caixas[..], &aguas].concat();
+            let medidas = paisagem::medidas_da_planicie(q, &paradas);
             if refaz || cache.horizonte.is_none() || cache.planicie_medidas != medidas {
                 cache.planicie_medidas = medidas;
                 let cor = estatico::cor_do_chao(q, &cache.mats);

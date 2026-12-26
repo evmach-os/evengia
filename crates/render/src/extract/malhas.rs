@@ -22,7 +22,7 @@ mod arvore;
 mod construcoes;
 mod corpos;
 mod folhas;
-mod fora;
+pub(super) mod fora;
 pub(super) mod oficina;
 mod plantas;
 mod soltos;

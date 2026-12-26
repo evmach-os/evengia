@@ -20,6 +20,7 @@
 //! O gerador de corpos fica no crate `bodies`.
 #![warn(missing_docs)]
 
+pub mod agua_cenario;
 pub mod asset;
 pub mod construcao;
 pub mod error;
@@ -32,6 +33,7 @@ pub mod terrain;
 pub mod tree;
 pub mod worldgen;
 
+pub use agua_cenario::AguaCenario;
 pub use asset::{
     AssetLink, AssetParticle, AssetShapeGroup, Marker, ParticleAsset, SpawnOptions, SpawnedAsset,
     stiffness_to_compliance, transform_body_def,

@@ -19,7 +19,7 @@
         (id: "sol", kind: Luz((tipo: Sol, cor: (1.0, 0.85, 0.65), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true))),
         (id: "cam_menu", kind: Camera((id: "cam_menu", name: "Menu", mode: Orbit(center: Point((0.0, 1.0, 0.0)), radius: 8.0, height: 2.2, speed_deg_s: 5.0), fov_deg: 55.0, near: 0.05, far: 200.0))),
         // ==== cenário: início (gerado por templates/ferramentas/vestir_cenas.py) ====
-        (id: "cen_mar_1", transform: (translation: (0.0, -0.9, 0.0)), kind: Modelo((caminho: "assets/cenario/mar.glb", sem_sombra: true))),
+        (id: "cen_mar_1", transform: (translation: (0.0, -0.9, 0.0)), kind: Gerador(tipo: "agua_cenario", params: {"raio": 420.0})),
         (id: "cen_destroco_1", transform: (translation: (9.0, -0.3, -15.0), rotation: (0.0, -0.174, 0.0, 0.985)), kind: Modelo((caminho: "assets/cenario/destroco.glb"))),
         (id: "cen_coqueiro_b_1", transform: (translation: (-9.0, 0.0, -9.0), rotation: (0.0, 0.956, 0.0, -0.294), scale: (1.007, 1.007, 1.007)), kind: Gerador(tipo: "arvore_cenario", params: {"especie": "Coqueiro", "idade_anos": 8.0, "seed": 2, "colisor": false})),
         (id: "cen_coqueiro_a_1", transform: (translation: (-12.0, 0.0, -4.0), rotation: (0.0, 0.996, 0.0, 0.092), scale: (0.989, 0.989, 0.989)), kind: Gerador(tipo: "arvore_cenario", params: {"especie": "Coqueiro", "idade_anos": 12.0, "seed": 2, "colisor": false})),

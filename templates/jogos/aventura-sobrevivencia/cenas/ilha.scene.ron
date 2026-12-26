@@ -18,6 +18,8 @@
         aceleracao_tempo: 400.0,
         // com o relógio acelerado a água do poço sumiria em minutos
         grade_clima: (taxa_evaporacao: 0.0),
+        // o chão que continuaria a borda do terreno cobriria o mar
+        horizonte: Desligado,
     ),
     camera_ativa: Some("cam_jogador"),
     entidades: [
@@ -101,7 +103,7 @@
         (id: "javali_1", nome: "Javali", transform: (translation: (21.0, 0.05, -19.0)), tags: ["bicho", "javali"], kind: Modelo((caminho: "assets/javali.glb", material: "carne", personagem: Some((altura: 0.7, raio: 0.34, velocidade: 1.4, corrida: 5.6)), animacao: Some((inicial: "parado"))))),
         // ==== cenário: início (gerado por templates/ferramentas/vestir_cenas.py) ====
         (id: "cen_chao_ilha_1", transform: (translation: (0.0, 0.012, 0.0)), kind: Modelo((caminho: "assets/cenario/chao_ilha.glb", sem_sombra: true))),
-        (id: "cen_mar_1", transform: (translation: (0.0, -0.95, 0.0)), kind: Modelo((caminho: "assets/cenario/mar.glb", sem_sombra: true))),
+        (id: "cen_mar_1", transform: (translation: (0.0, -0.95, 0.0)), kind: Gerador(tipo: "agua_cenario", params: {"raio": 420.0})),
         (id: "cen_praia_1", transform: (translation: (0.0, 0.0, 0.0)), kind: Modelo((caminho: "assets/cenario/praia.glb", sem_sombra: true))),
         (id: "cen_serra_perto_1", transform: (translation: (40.0, -3.0, -60.0), scale: (1.7, 1.7, 1.7)), kind: Modelo((caminho: "assets/cenario/serra_perto.glb", sem_sombra: true))),
         (id: "cen_penhasco_nu_1", transform: (translation: (-24.8, 0.0, -32.2), rotation: (0.0, 1.0, 0.0, 0.0), scale: (0.94, 0.94, 0.94)), kind: Modelo((caminho: "assets/cenario/penhasco_nu.glb"))),

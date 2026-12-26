@@ -539,7 +539,7 @@ pub struct CamerasQuadro {
 pub enum ForaDoSim {
     /// Ainda não construída (longe dos focos): a forma sai da definição.
     Adormecida,
-    /// Só cenário (`arvore_cenario`): nunca terá partículas, a forma sai sempre da definição.
+    /// Só cenário (`arvore_cenario`, `agua_cenario`): nunca terá partículas, a forma sai sempre da definição.
     Cenario,
     /// Construída e guardada pelos níveis de detalhe.
     Guardada {
@@ -1460,7 +1460,7 @@ impl Publicador {
             self.cenario_visto = self.entidades.revisao;
             let so_cenario = |e: &&Arc<EntidadeQuadro>| {
                 matches!(e.def.as_deref().map(|d| &d.kind),
-                    Some(EntityKind::Gerador { tipo, .. }) if tipo == build::ARVORE_CENARIO)
+                    Some(EntityKind::Gerador { tipo, .. }) if build::so_cenario(tipo))
             };
             let ids = || {
                 self.entidades

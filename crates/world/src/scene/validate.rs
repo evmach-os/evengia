@@ -535,6 +535,12 @@ fn check_entity<G: SceneGame>(
             if let Some(Err(m)) = especie.map(TreeSpecies::exigir_particulas) {
                 c.erro(pos, "gerador-especie", format!("'{}': {m}", e.id));
             }
+            if tipo == crate::build::AGUA_CENARIO
+                && let Ok(a) = params.deserialize_into::<generators::AguaCenario>()
+                && let Err(m) = a.margem()
+            {
+                c.erro(pos, "gerador-forma", format!("'{}': {m}", e.id));
+            }
             if let Some(m) = params.get("material").and_then(Value::as_str) {
                 let m = m.to_string();
                 let p = c.pos_texto(&m, pos);
