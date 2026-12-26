@@ -284,7 +284,7 @@ const PULAR: &[&str] = &[
 /// Monta a instalação (ou o portátil, com `--portatil`).
 pub fn executar(a: ArgsDist) -> anyhow::Result<ExitCode> {
     let repo = achar_repo(a.repo.clone())?;
-    let versao = env!("CARGO_PKG_VERSION");
+    let versao = world::ENGINE_VERSION;
     let alvo_cargo = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| repo.join("target"));

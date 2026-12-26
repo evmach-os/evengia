@@ -584,7 +584,7 @@ pub fn conferir(l: &Ligacao) -> Result<usize, String> {
         enviar(
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": crate::protocol::VERSAO_REFERENCIA, "capabilities": {},
-            "clientInfo": { "name": "evengia-registro", "version": env!("CARGO_PKG_VERSION") }
+            "clientInfo": { "name": "evengia-registro", "version": world::ENGINE_VERSION }
         } }),
         )?;
         esperar(&rx, 1)?;

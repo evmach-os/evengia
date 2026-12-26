@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Evmach Tecnologia Ltda.
+# Copyright (C) 2026 Evmach Tecnologia Ltda
 """Add-on da engine Evengia: a engine comanda este Blender por operações nomeadas, só nesta máquina.
 
 Roda sempre em processo separado da engine. Partes indicadas nos arquivos vêm do mb-blender, do

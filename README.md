@@ -193,6 +193,7 @@ Modelos de jogo em `templates/jogos/`: `acao-primeira-pessoa`, `acao-terceira-pe
 - [docs/CONTRACTS.md](docs/CONTRACTS.md) — contratos entre módulos (nomes, formatos, portas). Por assunto:
   [scripts](docs/CONTRATO-SCRIPTS.md), [amassados e sujeira](docs/CONTRATO-SUPERFICIES.md),
   [prioridades da simulação](docs/CONTRATO-PRIORIDADES.md) e [ray tracing e DLSS](docs/CONTRATO-RAIOS-E-DLSS.md).
+- [docs/VERSOES.md](docs/VERSOES.md) — como uma versão é lançada.
 
 Texto de interface, logs, comentários e documentação em português do Brasil.
 
@@ -201,6 +202,6 @@ Texto de interface, logs, comentários e documentação em português do Brasil.
 Código disponível, com licença própria da Evmach Tecnologia Ltda. **Você pode criar e vender jogos, modificar a engine e
 revendê-la, com código aberto ou fechado.** É gratuito sem fins comerciais, em uso interno e até US$ 200 mil de receita bruta por
 ano; acima disso, 3% do que passar do limite (1,5% com a versão de um revendedor regular). Texto em [LICENCA.md](LICENCA.md);
-contribuições em [CLA.md](CLA.md).
+contribuições em [CONTRIBUTING.md](CONTRIBUTING.md) e [CLA.md](CLA.md).
 
 Contato: <contato@evmach.com.br>. EvMach é a marca da Evmach Tecnologia Ltda.

@@ -95,4 +95,8 @@ pub use world::{
 };
 
 /// Versão da engine (a do workspace).
-pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const ENGINE_VERSION: &str = match option_env!("EVENGIA_VERSAO") {
+    // a CI passa a versão da tag (docs/VERSOES.md)
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};

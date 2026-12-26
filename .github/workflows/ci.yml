@@ -1,37 +1,92 @@
-name: validacao
+# CI da Evengia. Tudo roda em windows-latest: a engine é desenvolvida e testada no Windows.
+# Os nomes dos jobs são os testes obrigatórios da main: ao mudar um, mude também a regra no GitHub.
+name: CI
 
-# Só ao gerar versão (tag v2.0.0, por exemplo) ou pelo botão "Run workflow" do GitHub.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-verificar
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  PYTHONUTF8: "1"
 
 jobs:
-  rust:
+  formato:
+    name: Formatação e licenças
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Formatação
+          components: rustfmt
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Formatação do Rust
         run: cargo fmt --all -- --check
-      - name: Build
-        run: cargo build --workspace --all-targets
-      - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Validação dos formatos de arquivo
-        run: cargo run -p cli -- validate assets examples
+      - name: Licenças das dependências
+        run: |
+          cargo fetch --locked
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/portatil/licencas.py --conferir
+
+  lint:
+    name: Lint do Rust
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  testes:
+    name: Testes do Rust
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      # os testes de script carregam o host C#
+      - name: Host de scripts
+        run: dotnet build scripting/Evengia.Scripting.sln
+      - name: Testes
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Arquivos da biblioteca, dos exemplos e dos modelos
+        run: cargo run -p cli --bin evengia --locked -- validar assets exemplos templates/jogos
 
   csharp:
+    name: C#
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: "10.0.x"
-      - name: Build
+          dotnet-version: 10.0.x
+      - name: Compilar
         run: dotnet build scripting/Evengia.Scripting.sln -warnaserror
       - name: Formatação
         run: dotnet format scripting/Evengia.Scripting.sln --verify-no-changes

@@ -13,7 +13,7 @@ use cli::servidor_mcp::{ArgsMcp, executar};
 
 /// Servidor MCP da Evengia (stdio; ponte para o editor aberto ou engine headless).
 #[derive(Debug, Parser)]
-#[command(name = "evengia-mcp", version)]
+#[command(name = "evengia-mcp", version = world::ENGINE_VERSION)]
 struct Argumentos {
     #[command(flatten)]
     mcp: ArgsMcp,

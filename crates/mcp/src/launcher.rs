@@ -284,7 +284,7 @@ disponíveis e as revisões do protocolo MCP suportadas.",
                             capacidades.push("engine");
                         }
                         let dados = json!({
-                            "engine_version": env!("CARGO_PKG_VERSION"),
+                            "engine_version": world::ENGINE_VERSION,
                             "api_version": 0,
                             "project_name": info.nome_projeto,
                             "project_dir": info.pasta_projeto,
@@ -302,7 +302,7 @@ disponíveis e as revisões do protocolo MCP suportadas.",
                         });
                         let mut texto = format!(
                             "Evengia {} · projeto \"{}\" em {} · modo {}",
-                            env!("CARGO_PKG_VERSION"),
+                            world::ENGINE_VERSION,
                             info.nome_projeto,
                             info.pasta_projeto,
                             info.modo

@@ -274,7 +274,7 @@ pub fn executar(a: ArgsBench) -> anyhow::Result<ExitCode> {
     let agora = mcp::history::horario_iso(SystemTime::now());
     let resultado = json!({
         "data": agora,
-        "versao": env!("CARGO_PKG_VERSION"),
+        "versao": world::ENGINE_VERSION,
         "perfil": if cfg!(debug_assertions) { "debug" } else { "release" },
         "sistema": { "so": std::env::consts::OS, "arquitetura": std::env::consts::ARCH, "nucleos": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) },
         "solver_cpu": cpu,

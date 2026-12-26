@@ -1,6 +1,6 @@
 # Licença da Evengia
 
-Copyright (C) 2026 Evmach Tecnologia Ltda.
+Copyright (C) 2026 Evmach Tecnologia Ltda
 
 Versão 1.0, de 25 de dezembro de 2026. O código é aberto para consulta, uso e modificação, com cobrança só no uso comercial acima
 do limite. "EvMach", neste texto, é a Evmach Tecnologia Ltda.
