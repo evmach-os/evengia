@@ -46,6 +46,11 @@ fn modelos() -> PathBuf {
 impl Jogo {
     /// Abre um projeto criado do modelo (vazio = o projeto novo); sem `cena`, para no menu.
     fn abrir(modelo: &str, cena: Option<&str>) -> Self {
+        Self::abrir_mudado(modelo, cena, |_| {})
+    }
+
+    /// O mesmo, com o projeto mudado antes de o jogo abrir.
+    fn abrir_mudado(modelo: &str, cena: Option<&str>, mudar: impl Fn(&Path)) -> Self {
         let vez = VEZ.lock().unwrap_or_else(PoisonError::into_inner);
         let nome = cena.map_or("menu".into(), |c| c.replace(['/', '.'], "-"));
         let pasta =
@@ -57,6 +62,7 @@ impl Jogo {
         } else {
             copiar(&modelos().join(modelo), &projeto);
         }
+        mudar(&projeto);
         let anuncio = pasta.join("anuncio.json");
         let chave = nova_chave().unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_evengia-runtime"));
@@ -288,4 +294,59 @@ fn o_protagonista_do_projeto_novo_anda_e_pula() {
             },
         ]);
     }
+}
+
+/// Espaço confirma a fala e também pula: a tecla que a fechou só vale no jogo depois de solta.
+#[test]
+fn a_tecla_que_fecha_a_fala_nao_faz_pular() {
+    let falar = |projeto: &Path| {
+        let cena = projeto.join("cenas/inicial.scene.ron");
+        let t = std::fs::read_to_string(&cena).unwrap();
+        let com = t.replace(
+            "variaveis: {\"chaves\"",
+            r#"game: (
+        gatilhos: [(id: "fala", volume: Esfera(centro: (0.0, 1.0, 8.0), raio: 2.0), uma_vez: true, ao_entrar: [IniciarDialogo(id: "oi")])],
+        dialogos: [(id: "oi", nos: [(id: "a", falante: "jogador", texto: "Vamos?", opcoes: [(texto: "Vamos.")])])],
+    ),
+    variaveis: {"chaves""#,
+        );
+        assert_ne!(t, com);
+        std::fs::write(cena, com).unwrap();
+    };
+    let mut j = Jogo::abrir_mudado("", Some("cenas/inicial.scene.ron"), falar);
+    let esperar = |c: &str| PassoRoteiro::Esperar {
+        condicao: c.into(),
+        limite_s: 20.0,
+    };
+    let espaco = |quadros| {
+        PassoRoteiro::Entrada(EntradaJogo {
+            teclas: vec!["espaco".into()],
+            quadros,
+            pausa: 5,
+            ..EntradaJogo::default()
+        })
+    };
+    j.rodar(vec![esperar("dialog() == 'oi' and time() > 1.0")]);
+    let mut e: EstadoRoteiro = j
+        .cliente
+        .pedir(
+            Pedido::RoteiroIniciar {
+                roteiro: RoteiroJogo {
+                    passos: vec![espaco(60)],
+                    limite_s: 30.0,
+                    ..RoteiroJogo::default()
+                },
+            },
+            PRAZO,
+        )
+        .unwrap();
+    let mut alto = 0.0f64;
+    while e.fase == FaseRoteiro::Rodando && e.passo < 1 {
+        alto = alto.max(j.valor("pos('jogador').y"));
+        e = j.cliente.pedir(Pedido::RoteiroEstado, PRAZO).unwrap();
+    }
+    j.rodar(vec![esperar("dialog() == ''")]);
+    assert!(alto < 0.2, "pulou {alto:.2} m ao fechar a fala");
+    // solta e apertada de novo, pula
+    j.rodar(vec![espaco(4), esperar("pos('jogador').y > 0.5")]);
 }

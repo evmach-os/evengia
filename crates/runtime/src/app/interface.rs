@@ -509,6 +509,7 @@ impl App {
                         .avisar(Nivel::Info, format!("De volta ao checkpoint ({cp})"));
                 }
                 Some(Err(e)) => {
+                    self.voltando = None;
                     tracing::warn!("respawn: {e}; recomeçando a fase");
                     self.adiar(Adiado::ReiniciarFase);
                 }

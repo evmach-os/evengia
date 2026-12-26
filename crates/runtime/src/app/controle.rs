@@ -277,7 +277,11 @@ impl JogoControlado for App {
             pausado: self.pausa_aplicada,
             carregando: self.carregando(),
             // a troca de cena não tem etapas: só começo e fim
-            carga: if self.carregando() { 0.0 } else { 1.0 },
+            carga: match &self.cobertura {
+                Some(c) if c.segura() => c.fracao(),
+                _ if self.carregando() => 0.0,
+                _ => 1.0,
+            },
             erro: self.sobre.erro().unwrap_or_default().to_string(),
             resultado: match self.jogo.outcome {
                 Outcome::Jogando => "",

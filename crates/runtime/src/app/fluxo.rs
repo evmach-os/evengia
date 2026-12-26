@@ -1,7 +1,9 @@
 //! Fluxo das telas e das cenas: começar, trocar de fase, salvar, carregar e pausar. Trocas de
 //! cena rodam em outra thread, com a janela viva mostrando "Carregando…".
 
+use super::cobertura::{Aconteceu, Cobertura, Falta};
 use super::{Adiado, App};
+use crate::carregamento;
 use crate::dados::Vitrines;
 use crate::etapas::Etapas;
 use crate::leitura::{Comandos, DadosFase, Publicado, Retorno};
@@ -50,14 +52,146 @@ fn aplicar_pausa(comandos: &mut Comandos, pausar: bool, passo_fixo: bool) {
     }
 }
 
+/// Volta ao checkpoint que passa disto ganha a tela de carregamento, s. A volta comum leva 0,1 s para chegar à tela,
+/// e não pode piscar.
+const VOLTA_DEMORA: f32 = 0.25;
+/// Volta que não chega em tanto tempo não vem mais: a tela não pode ficar fechada à espera dela, s.
+const VOLTA_DESISTE: f32 = 10.0;
+/// Quadros depois da volta ao checkpoint em que a imagem dela pode ainda não ter chegado à tela.
+pub(super) const QUADROS_DA_VOLTA: u8 = 4;
+
+/// Passos que a fase dá por baixo da tela de carregamento. São os mesmos que daria depois, na mesma ordem.
+const PRIMEIROS_PASSOS: u32 = 6;
+
+/// Quantas vezes o jogador já tinha voltado a um checkpoint neste quadro.
+fn voltas(q: &world::QuadroMundo) -> u32 {
+    api::QuadroJogo::de(q).map_or(0, |j| j.voltas)
+}
+
 impl App {
-    /// Uma fase está sendo carregada.
-    pub(super) fn carregando(&self) -> bool {
+    /// O mundo está sendo trocado, ou vai ser.
+    fn trocando(&self) -> bool {
         self.adiado.is_some() || self.troca.is_some()
     }
 
+    /// Uma fase está sendo carregada, ou a imagem dela ainda não está completa.
+    pub(super) fn carregando(&self) -> bool {
+        self.trocando() || self.cobertura.as_ref().is_some_and(Cobertura::segura)
+    }
+
+    /// O que falta para a imagem do mundo ficar completa.
+    fn pendencias(&self) -> render::Pendencias {
+        self.extrator.pendencias().juntar(self.visao.pendencias())
+    }
+
+    /// Anda a tela de carregamento, depois de o quadro ser desenhado por baixo dela. `sem_mundo` = uma tela do
+    /// jogo tapa o mundo, e não há imagem dele a esperar.
+    pub(super) fn andar_cobertura(&mut self, dt: f32, sem_mundo: bool) {
+        // o aviso da volta só vem no passo seguinte; o quadro já é o de lá
+        let voltas = voltas(&self.publicado.par.atual);
+        if voltas != std::mem::replace(&mut self.voltas_na_tela, voltas) {
+            self.voltando = None;
+            self.conferir_volta = QUADROS_DA_VOLTA;
+            if let Some(c) = &mut self.cobertura {
+                c.tapar_ja();
+            }
+        }
+        let com_tela = !self.automatico && !self.passo_fixo;
+        if let Some(t) = &mut self.voltando {
+            *t += dt;
+            if *t > VOLTA_DEMORA && com_tela {
+                self.cobertura.get_or_insert_with(Cobertura::nova);
+            }
+            if *t > VOLTA_DESISTE {
+                tracing::warn!("a volta ao checkpoint não chegou à tela em {t:.0} s");
+                self.voltando = None;
+            }
+        }
+        let falta = if self.trocando() || self.voltando.is_some() {
+            Falta::Mundo
+        } else if sem_mundo {
+            Falta::Imagem(0, 0)
+        } else if self.visao.vazia() {
+            Falta::Imagem(1, 1)
+        } else {
+            let p = self.pendencias();
+            // já coberta, espera o quadro da volta chegar
+            let volta = u32::from(self.conferir_volta > 0 && self.cobertura.is_some());
+            Falta::Imagem(p.faltam + volta, p.total + volta)
+        };
+        let no_zero = self.jogo_iniciado
+            && !sem_mundo
+            && self.publicado.par.atual.passo < u64::from(PRIMEIROS_PASSOS);
+        if self.conferir_volta > 0 {
+            self.conferir_volta -= 1;
+            // o checkpoint pode estar longe, com muito por montar; de perto a imagem já vem completa
+            if self.cobertura.is_none() && com_tela && matches!(falta, Falta::Imagem(1.., _)) {
+                self.cobertura = Some(Cobertura::ja_tapada());
+            }
+        }
+        let Some(c) = &mut self.cobertura else {
+            return;
+        };
+        match c.andar(dt, falta, no_zero) {
+            Aconteceu::Nada => {}
+            Aconteceu::PrimeirosPassos => self.comandos.pedir(|e| {
+                e.step(PRIMEIROS_PASSOS);
+                Retorno::default()
+            }),
+            Aconteceu::Demora => {
+                tracing::warn!("a fase ainda não montou depois de {:.0} s", c.segundos());
+            }
+            Aconteceu::Abriu(venceu) => {
+                let s = c.segundos();
+                if venceu {
+                    tracing::warn!(
+                        "a fase apareceu incompleta depois de {s:.1} s: {:?}",
+                        self.extrator.pendencias().juntar(self.visao.pendencias())
+                    );
+                } else {
+                    let (mundo, imagem) = c.partes();
+                    tracing::info!(
+                        "fase na tela em {s:.1} s (mundo {mundo:.1}, imagem {imagem:.1})"
+                    );
+                }
+            }
+            Aconteceu::Acabou => self.cobertura = None,
+        }
+    }
+
+    /// Desenha a tela de carregamento por cima de tudo.
+    pub(super) fn desenhar_cobertura(&self, ctx: &egui::Context) {
+        let Some(c) = &self.cobertura else {
+            return;
+        };
+        let camada = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("carregamento"));
+        let nome = match &self.nome_da_fase {
+            n if n.is_empty() => &self.nome_projeto,
+            n => n,
+        };
+        let etapa = if self.trocando() {
+            "Montando a fase"
+        } else if !self.jogo_iniciado {
+            "Abrindo o menu"
+        } else {
+            carregamento::etapa(self.pendencias().o_que)
+        };
+        carregamento::desenhar(
+            &ctx.layer_painter(camada),
+            &self.arte,
+            &carregamento::Andamento {
+                nome,
+                fracao: c.fracao(),
+                etapa,
+                segundos: c.segundos(),
+                opacidade: c.opacidade(),
+                texto: c.com_texto(),
+            },
+        );
+    }
+
     pub(super) fn adiar(&mut self, a: Adiado) {
-        if self.carregando() {
+        if self.trocando() {
             return;
         }
         // todo pedido de carregar passa por aqui: botão, tecla, evento da interface e canal
@@ -73,8 +207,14 @@ impl App {
             }
             a => a,
         };
+        self.voltando = None;
         self.adiado = Some(a);
         self.adiado_desde = self.quadro;
+        if !self.automatico && !self.passo_fixo {
+            self.cobertura
+                .get_or_insert_with(Cobertura::nova)
+                .cobrir_de_novo();
+        }
     }
 
     /// Cena real de um `IniciarJogo`: vazio ou a do manifesto = a cena inicial do jogo.
@@ -204,6 +344,10 @@ impl App {
         let Some(t) = &self.troca else {
             return;
         };
+        // a cena nova só entra com a antiga já escondida
+        if self.cobertura.as_ref().is_some_and(|c| !c.tapa()) {
+            return;
+        }
         let r = match t.rx.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) => return,
@@ -287,6 +431,7 @@ impl App {
     pub(super) fn usar_fase(&mut self, fase: DadosFase) {
         self.dt_sim = fase.dt;
         self.fixos = fase.fixos;
+        self.nome_da_fase = fase.nome;
         self.som.usar_regras(&self.fixos);
         self.extrator.usar_regras(fase.visuais);
         if let Some(b) = fase.aberto.blocos.get(crate::combate::BLOCO_MARCAS) {
@@ -349,6 +494,7 @@ impl App {
 
     pub(super) fn tentar_de_novo(&mut self) {
         if self.jogo.ultimo_checkpoint.is_some() {
+            self.voltando = Some(0.0);
             self.comandos.pedir(|e| Retorno {
                 respawn: Some(e.respawn().map_err(|x| x.to_string())),
                 ..Retorno::default()
@@ -359,7 +505,8 @@ impl App {
     }
 
     pub(super) fn sincronizar_pausa(&mut self) {
-        let parado = !self.jogo_iniciado || self.carregando();
+        // a volta ao checkpoint é feita por um passo: até ela chegar, a simulação anda por baixo da tela
+        let parado = !self.jogo_iniciado || self.carregando() && self.voltando.is_none();
         let deve = deve_pausar(parado, self.ui.pausa_jogo(), &self.sobre);
         if deve == self.pausa_aplicada {
             return;
@@ -415,6 +562,35 @@ mod testes {
         // fechar o aviso não solta quem já estava pausado por outro motivo
         assert!(deve_pausar(true, false, &sobre) && deve_pausar(false, true, &sobre));
         comandos.encerrar();
+        h.shutdown();
+        let _ = std::fs::remove_dir_all(raiz);
+    }
+
+    /// A tela de carregamento entra no quadro em que o mundo voltou. O passo e a sessão dele não mudam, e o evento
+    /// só sai no passo seguinte, quando o lugar novo já teria aparecido.
+    #[test]
+    fn o_quadro_da_volta_ao_checkpoint_diz_que_voltou() {
+        let raiz = std::env::temp_dir().join(format!("evengia-volta-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        world::Project::create(&raiz, "teste").expect("projeto");
+        let cfg = api::EngineConfig::new(&raiz, api::EngineMode::Headless);
+        let h = api::EngineHandle::spawn(api::Engine::open(cfg).expect("engine"));
+        let agora = || voltas(&h.quadro().atual);
+        h.with_mut(|e| {
+            e.pause();
+            e.step(2);
+            e.game_input(game::comandos::checkpoint("aqui"))
+                .expect("checkpoint");
+            e.step(30);
+        });
+        assert_eq!(agora(), 0);
+        let passo = h.quadro().atual.passo;
+        h.with_mut(|e| e.respawn().map(|_| ())).expect("volta");
+        assert_eq!(agora(), 0, "o pedido ainda não é a volta");
+        h.with_mut(|e| {
+            e.step(1);
+        });
+        assert_eq!((agora(), h.quadro().atual.passo), (1, passo + 1));
         h.shutdown();
         let _ = std::fs::remove_dir_all(raiz);
     }

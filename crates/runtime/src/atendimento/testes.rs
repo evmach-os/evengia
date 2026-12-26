@@ -415,6 +415,29 @@ fn roteiro_vence_pela_condicao_no_meio_dos_passos() {
     assert!(e.segundos < 1.0);
 }
 
+/// A condição pode já valer por baixo da tela de carregamento, e a tecla apertada ali não valeria.
+#[test]
+fn roteiro_espera_a_tela_de_carregamento_abrir() {
+    let mut j = Simulado {
+        carregando: true,
+        condicoes: BTreeMap::from([(PORTA.into(), Ok(true))]),
+        ..Simulado::default()
+    };
+    let r = RoteiroJogo {
+        passos: vec![
+            esperar(PORTA, 0.5),
+            PassoRoteiro::Entrada(EntradaJogo::default()),
+        ],
+        ..RoteiroJogo::default()
+    };
+    let e = rodar(r, &mut j, |j| {
+        assert!(j.quadro > 120 || j.apertadas.is_empty());
+        j.carregando = j.quadro <= 120;
+    });
+    assert_eq!(e.fase, FaseRoteiro::Vitoria, "{}", e.motivo);
+    assert!(!j.apertadas.is_empty());
+}
+
 #[test]
 fn roteiro_usa_o_resultado_do_jogo() {
     for (resultado, fase) in [

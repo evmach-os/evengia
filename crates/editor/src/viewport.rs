@@ -1028,6 +1028,15 @@ impl EditorApp {
                 r.passo_final()
             ));
         }
+        // no editor a cena não é coberta: só se avisa que ainda chega coisa
+        let p = self.cache.pendencias().juntar(self.renderer.pendencias());
+        if !p.pronto() && p.o_que != render::OQueFalta::Imagem {
+            linhas.push(format!(
+                "montando a imagem: {} de {}",
+                p.total - p.faltam,
+                p.total
+            ));
+        }
         let mut y = rect.min.y + 8.0;
         for l in linhas {
             painter.text(

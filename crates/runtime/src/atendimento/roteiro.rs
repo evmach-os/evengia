@@ -252,6 +252,16 @@ impl Roteiro {
             }
             return;
         };
+        // com a tela de carregamento na frente ninguém jogaria nem veria a condição; o prazo do passo também espera
+        let espera = matches!(
+            p,
+            PassoRoteiro::Esperar { .. } | PassoRoteiro::Conferir { .. }
+        ) || matches!(p, PassoRoteiro::Entrada(_))
+            && matches!(self.andamento, Andamento::Novo);
+        if espera && jogo.estado().carregando {
+            self.passo_inicio = jogo.agora();
+            return;
+        }
         let decorrido = jogo.agora() - self.passo_inicio;
         match p {
             PassoRoteiro::Entrada(e) => {

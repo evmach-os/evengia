@@ -90,9 +90,18 @@ const FORMATO: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const FORMATO_DO_EGUI: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl Visao {
-    /// Renderer sobre o contexto da janela.
-    pub fn new(gpu: &Arc<Contexto>, qualidade: QualityPreset, escala: f32) -> Self {
-        let mut renderer = Renderer::novo(gpu, FORMATO);
+    /// O renderer que a visão usa. Demora segundos: pode ser feito fora da thread da janela.
+    pub fn renderer(gpu: &Arc<Contexto>) -> Renderer {
+        Renderer::novo(gpu, FORMATO)
+    }
+
+    /// Visão com o `renderer` feito sobre o contexto da janela.
+    pub fn new(
+        mut renderer: Renderer,
+        gpu: &Arc<Contexto>,
+        qualidade: QualityPreset,
+        escala: f32,
+    ) -> Self {
         renderer.set_quality(qualidade);
         tracing::info!("render: {} ({:?})", gpu.info.name, gpu.info.backend);
         Self {
@@ -161,6 +170,11 @@ impl Visao {
         self.medidas.interpolado = i.interpolado;
         self.medidas.malhas = i.malhas;
         self.cena.replace(i.cena)
+    }
+
+    /// O que o último quadro desenhado ainda não tinha.
+    pub fn pendencias(&self) -> render::Pendencias {
+        self.renderer.pendencias()
     }
 
     /// Falta desenhar o mundo pela primeira vez.

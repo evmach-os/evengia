@@ -176,6 +176,11 @@ impl Extrator {
         self.retomar = Some((id, giro, quando));
     }
 
+    /// O que ainda não chegou ao desenho.
+    pub fn pendencias(&self) -> render::Pendencias {
+        self.cache.pendencias()
+    }
+
     /// Devolve um desenho usado, para reaproveitar os vetores.
     pub fn devolver(&mut self, c: RenderScene) {
         self.cache.recycle(c);
@@ -188,6 +193,7 @@ impl Extrator {
         controle: ControleCamera,
         pedido: PedidoCombate,
         dt: f32,
+        tapado: bool,
     ) -> Imagem {
         if let Some(o) = &self.observador {
             let mudancas = o.drain();
@@ -239,6 +245,7 @@ impl Extrator {
         }
         let opts = ExtractOptions {
             projeto: Some(&self.projeto),
+            tapado,
             primeira_pessoa: entidade_em_primeira_pessoa(&par.atual),
             some_perto: camera_em_terceira_pessoa(&par.atual),
             na_mao: self.combate.na_mao(),
@@ -276,6 +283,8 @@ pub struct DadosFase {
     pub fixos: Fixos,
     /// Cena aberta.
     pub cena: String,
+    /// Nome dela.
+    pub nome: String,
     /// Aparência do combate.
     pub visuais: RegrasVisuais,
     /// O que veio do save que abriu.
@@ -291,6 +300,7 @@ impl DadosFase {
             acoes_extras: regras.acoes_extras.clone(),
             fixos: Fixos::das_regras(regras),
             cena: e.scene_path().to_string(),
+            nome: e.world().scene.nome.clone(),
             visuais: combate::das_regras(regras),
             aberto: Default::default(),
         }

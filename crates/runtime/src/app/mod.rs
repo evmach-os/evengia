@@ -19,6 +19,7 @@ use crate::abertura::Aberto;
 use crate::aplicacao::{Inicio, oculta};
 use crate::atendimento::{Atendimento, EntradaQuadro};
 use crate::camera_salva::CameraSalva;
+use crate::carregamento::Arte;
 use crate::combate::{OPCAO_SANGUE, PedidoCombate, sangue_por_nome};
 use crate::controles::{Controles, ResultadoCaptura};
 use crate::dados::{CacheImagens, DadosUi, EstadoJogo, Fixos, Vitrines};
@@ -193,12 +194,26 @@ pub struct App {
     comandado: bool,
     pedir_pausa: bool,
     janela: JanelaMedida,
+    /// Tela de carregamento por cima do jogo.
+    cobertura: Option<cobertura::Cobertura>,
+    /// Quadros em que ainda se confere se a volta ao checkpoint precisa da tela de carregamento.
+    conferir_volta: u8,
+    /// Volta ao checkpoint pedida e ainda não chegada à tela, há quanto tempo, s.
+    voltando: Option<f32>,
+    /// [`api::QuadroJogo::voltas`] do quadro na tela: se mudar, este já é o do lugar da volta.
+    voltas_na_tela: u32,
+    /// Imagem e dicas dela, do projeto.
+    arte: Arte,
+    /// Ações apertadas com o jogo coberto: só valem depois de soltas.
+    presas: BTreeSet<String>,
     /// O quadro anterior começou com uma fase carregando.
     carregava: bool,
     /// `--sem-vsync`: vale mais que a opção do jogador.
     sem_vsync: bool,
     eventos: EventSubscription,
     nome_projeto: String,
+    /// Nome da cena aberta.
+    nome_da_fase: String,
     cena_inicial: String,
     cena_manifesto: String,
     /// `--cena` com uma fase: o jogo abre direto nela, e o "Novo jogo" começa nela.
@@ -304,6 +319,7 @@ macro_rules! dados_ui {
 }
 
 mod camera;
+mod cobertura;
 mod controle;
 mod fluxo;
 mod info;
@@ -388,12 +404,14 @@ fn abrir_interface(raiz: &std::path::Path, observar: bool) -> (UiRuntime, Vec<St
 }
 
 impl App {
-    /// Liga a interface, o áudio, o render, os saves e as opções ao jogo já aberto.
+    /// Liga a interface, o áudio, o render, os saves e as opções ao jogo já aberto. `coberta`: a tela de
+    /// carregamento que segue na frente, e desde quando.
     pub fn new(
         gpu: &Arc<Contexto>,
         inicio: &Inicio,
         aberto: Aberto,
         ctx: &egui::Context,
+        coberta: (Arte, Instant),
     ) -> anyhow::Result<Self> {
         let args = &inicio.args;
         let exportado = inicio.exportado.as_ref();
@@ -406,6 +424,7 @@ impl App {
             sem_scripts,
             sons,
             fase,
+            renderer,
         } = aberto;
         let raiz = projeto.raiz.clone();
         let roteiro = match &args.entrada {
@@ -517,6 +536,14 @@ impl App {
             comandado: false,
             pedir_pausa: false,
             janela: JanelaMedida::default(),
+            // a contagem de quadros das execuções automáticas não pode depender do relógio
+            conferir_volta: 0,
+            voltando: None,
+            voltas_na_tela: 0,
+            cobertura: (!automatico && !args.passo_fixo)
+                .then(|| cobertura::Cobertura::da_abertura(0.0)),
+            arte: coberta.0,
+            presas: BTreeSet::new(),
             carregava: true,
             sem_vsync: args.sem_vsync,
             exportado: exportado.is_some(),
@@ -525,6 +552,7 @@ impl App {
             modbridge,
             eventos,
             nome_projeto: inicio.nome.clone(),
+            nome_da_fase: String::new(),
             cena_pedida: args.cena.is_some(),
             cena_manifesto: projeto.manifesto.cena_inicial.replace('\\', "/"),
             projeto,
@@ -545,7 +573,7 @@ impl App {
             camera_checkpoint: None,
             mundo_na_tela: Default::default(),
             roteiro,
-            visao: Visao::new(gpu, qualidade, opcoes.numero(PREF_ESCALA, 1.0)),
+            visao: Visao::new(*renderer, gpu, qualidade, opcoes.numero(PREF_ESCALA, 1.0)),
             som,
             saves,
             opcoes,
@@ -604,6 +632,12 @@ impl App {
             app.sobre.mostrar_erro(m);
         }
         app.atualizar_virtuais();
+        // ligar o render também foi espera
+        let s = coberta.1.elapsed().as_secs_f32();
+        tracing::info!("abertura: Montando a imagem (aos {s:.1} s)");
+        if let Some(c) = &mut app.cobertura {
+            *c = cobertura::Cobertura::da_abertura(s);
+        }
         Ok(app)
     }
 
@@ -633,9 +667,10 @@ impl App {
             correndo: segura("correr"),
             sangue: sangue_por_nome(self.opcoes.texto(OPCAO_SANGUE).as_deref()),
         };
+        let tapado = self.cobertura.as_ref().is_some_and(|c| c.tapa());
         let i = self
             .extrator
-            .montar(&self.publicado.par, camera, pedido, dt);
+            .montar(&self.publicado.par, camera, pedido, dt, tapado);
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if let Some(usada) = self.visao.receber(i, ms) {
             self.extrator.devolver(usada);
@@ -911,7 +946,12 @@ impl App {
         self.visao.medidas.camera_ms = 0.0;
         if !coberto || self.visao.vazia() {
             // as molas da câmera andam pelo tempo entre quadros na tela, não pelo da CPU
-            let dt_camera = if self.passo_fixo {
+            let parado =
+                self.jogo_iniciado && self.pausa_aplicada && self.publicado.par.atual.tempo_s > 0.0;
+            let dt_camera = if parado {
+                // com o jogo parado, o sobrevoo da abertura e as transições também param
+                0.0
+            } else if self.passo_fixo {
                 dt
             } else {
                 self.cadencia.na_tela(dt_real).clamp(0.0, 0.25) as f32
@@ -946,6 +986,7 @@ impl App {
             let dados = dados_ui!(self, tamanho);
             ui::egui_backend::desenhar(&self.ui, &ctx, &dados);
         }
+        self.andar_cobertura(dt_real as f32, coberto);
         let mut info = self.info_quadro(depois);
         info.controlado = self.controlado && self.quadro > self.limpo_ate;
         if info.legenda.is_some() || info.rosto.is_some() || self.sobre.tem_avisos() {
@@ -971,13 +1012,17 @@ impl App {
             );
             self.stats = painel;
         }
+        self.desenhar_cobertura(&ctx);
         interface_ms += t_ui.elapsed().as_secs_f64() * 1000.0;
         // áudio
         let t_som = Instant::now();
         let ouvinte = audio::Listener::new(self.visao.pose.position, self.visao.pose.rotation);
         let mundo = &self.publicado.par.atual;
         let vento = mundo.clima.amostra(self.visao.pose.position).vento.length();
-        self.som.ouvir(mundo, ouvinte, vento);
+        // com a tela de carregamento fechada, o som e a fala dos primeiros passos esperam por ela
+        if !self.carregando() {
+            self.som.ouvir(mundo, ouvinte, vento);
+        }
         self.som.mixar(dt_quadro);
         if let Some(e) = self.som.escuta_mudou() {
             self.handle.definir_audio(e);

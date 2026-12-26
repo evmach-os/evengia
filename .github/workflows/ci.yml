@@ -122,6 +122,7 @@ jobs:
           --skip pedir_a_cena_do_menu_mostra_o_menu_e_novo_jogo_abre_a_fase
           --skip o_protagonista_do_projeto_novo_anda_e_pula
           --skip w_move_o_personagem_de_todo_modelo_no_viewport
+          --skip a_tecla_que_fecha_a_fala_nao_faz_pular
       - name: Exemplos da documentação
         run: cargo test --workspace --doc --locked
       - name: Arquivos da biblioteca, dos exemplos e dos modelos
