@@ -805,10 +805,14 @@ const FIRME: u8 = 2;
 /// perdia só a parte do movimento que cabe à camada de baixo, e numa ladeira descia para sempre, tanto mais depressa
 /// quanto menos partículas tocassem. Aqui o que falta para o apoio parar é dado ao corpo inteiro, como um impulso no
 /// meio do apoio e um giro em torno da normal, até o que sobra do atrito estático das partículas que não deslizam.
-/// Tombar, rolar e sair do chão não mudam.
+/// Tombar, rolar e sair do chão não mudam, e o corpo nunca ganha energia aqui.
+///
+/// O apoio também não segura mais que o peso do corpo. Quem é empurrado contra o chão entra nele, e essa entrada não é
+/// carga: contada como tal, ela prendia o corpo contra quem o empurra, cada vez mais fundo, e ele saltava ao se soltar.
 ///
 /// Quem ainda está saindo de onde foi posto não é seguro: a camada que sai não diz quanto o peso aperta.
 fn segurar_grupos(sim: &mut Sim, sub: Sub, out: &mut [VelOut], mexe: &[AtomicU8]) {
+    let g_abs = sim.config.gravity.length();
     let (p, cache) = (&mut sim.particles, &sim.cache);
     for &(g, _) in &cache.grupos {
         if mexe[g as usize].load(Ordering::Relaxed) & FIRME == 0 {
@@ -820,26 +824,29 @@ fn segurar_grupos(sim: &mut Sim, sub: Sub, out: &mut [VelOut], mexe: &[AtomicU8]
             grupo.particles.iter().map(|&k| k as usize).filter(dele)
         };
         let origem = p.pos[grupo.particles[0] as usize];
-        let (mut m, mut peso) = (0.0f32, 0.0f32);
+        let (mut m, mut peso, mut pesa) = (0.0f32, 0.0f32, 0.0f32);
         let (mut v, mut aperta) = (Vec3::ZERO, Vec3::ZERO);
         let (mut centro, mut ponto) = (Vec3::ZERO, Vec3::ZERO);
         for k in membros() {
             let (mk, x) = (1.0 / cache.w[k], p.pos[k] - origem);
             // N·s
-            let f = cache.firme[k] * (mk / sub.de(cache.kind[k]));
+            let h = sub.de(cache.kind[k]);
+            let f = cache.firme[k] * (mk / h);
             let fl = f.length();
             m += mk;
+            pesa += mk * h * g_abs;
             v += out[k].v * mk;
             aperta += f;
             centro += x * mk;
             ponto += x * fl;
             peso += fl;
         }
-        let teto = aperta.length();
+        let segura = aperta.length();
+        let teto = segura.min(pesa);
         if teto <= 0.0 {
             continue;
         }
-        let (n, v, centro) = (aperta / teto, v / m, centro / m);
+        let (n, v, centro) = (aperta / segura, v / m, centro / m);
         let ponto = ponto / peso;
         let (mut l, mut torce) = (Vec3::ZERO, 0.0f32);
         let (mut diag, mut fora) = (Vec3::ZERO, Vec3::ZERO);
@@ -870,7 +877,7 @@ fn segurar_grupos(sim: &mut Sim, sub: Sub, out: &mut [VelOut], mexe: &[AtomicU8]
         let gira = resolver_inercia(diag, fora, n);
         let solto = n.dot(gira);
         if solto > 0.0 {
-            let teto = torce * resta;
+            let teto = torce * (teto / segura) * resta;
             dw += gira * ((giro - dw).dot(n) / solto).clamp(-teto, teto);
         }
         if !(dv.is_finite() && dw.is_finite()) {
@@ -1452,4 +1459,117 @@ pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
     }
     cache.vel_out = out;
     cache.acum = acum;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builders::{particle_of, spawn_rigid_block};
+    use crate::particle::{BodyId, ParticleDesc};
+    use crate::rng::DetRng;
+
+    /// Segurar o corpo pelo apoio só tira energia dele, e nunca lhe dá mais que o que o peso faria no subpasso: com o
+    /// apoio plano, numa quina ou nas duas pontas, por mais que ele aperte.
+    #[test]
+    fn segurar_nunca_da_energia() {
+        for (dim, n) in [
+            (Dim::D2, [16, 1, 1]),
+            (Dim::D2, [6, 4, 1]),
+            (Dim::D3, [16, 1, 5]),
+            (Dim::D3, [6, 4, 4]),
+        ] {
+            let mut s = crate::scenes::empty(dim, 7);
+            let material = s.mats.ground;
+            let sim = &mut s.sim;
+            sim.definir_motor(crate::Motor::Cpu);
+            let t = ParticleDesc {
+                mass: 0.7,
+                ..particle_of(sim, material, BodyId(1))
+            };
+            let b = spawn_rigid_block(sim, Vec3::Y, n, 0.1, t, 1.0, None);
+            // um passo no ar, para montar os buffers
+            sim.step();
+            let ids: Vec<usize> = b.particles.iter().map(|&i| i as usize).collect();
+            let h = sim.config.dt / 8.0;
+            let sub = Sub {
+                h,
+                hl: h,
+                completo: true,
+                t: 0.0,
+            };
+            let baixo = ids
+                .iter()
+                .map(|&i| sim.particles.pos[i].y)
+                .fold(f32::MAX, f32::min);
+            let x = |sim: &Sim, i: usize| sim.particles.pos[i].x;
+            let meio = ids.iter().map(|&i| x(sim, i)).sum::<f32>() / ids.len() as f32;
+            let ponta = ids.iter().map(|&i| x(sim, i)).fold(f32::MAX, f32::min);
+            let mut rng = DetRng::new(5);
+            for apoio in ["plano", "quina", "duas pontas"] {
+                let mut segurou = 0;
+                for k in 0..200 {
+                    let inicio = sim.particles.clone();
+                    // de um aperto de peso a um corpo cravado 20 cm
+                    let forca = [1e-5, 1e-3, 0.2][k % 3];
+                    for &i in &ids {
+                        let p = sim.particles.pos[i];
+                        let toca = p.y < baixo + 0.05
+                            && match apoio {
+                                "plano" => true,
+                                "quina" => p.x < ponta + 0.05,
+                                _ => (p.x - meio).abs() > meio - ponta - 0.05,
+                            };
+                        let normal = if apoio == "quina" {
+                            Vec3::new(1.0, 1.0, 0.0).normalize()
+                        } else {
+                            Vec3::Y
+                        };
+                        sim.cache.firme[i] = if toca { normal * forca } else { Vec3::ZERO };
+                    }
+                    let mut sorteia = |a: f32| {
+                        let z = if dim == Dim::D2 {
+                            0.0
+                        } else {
+                            rng.range_f32(-a, a)
+                        };
+                        Vec3::new(rng.range_f32(-a, a), rng.range_f32(-a, a), z)
+                    };
+                    let (v, w) = (sorteia(2.0), sorteia(3.0));
+                    let w = if dim == Dim::D2 { Vec3::Z * w.x } else { w };
+                    let mut out = vec![VelOut::default(); sim.particles.len()];
+                    for (q, &i) in ids.iter().enumerate() {
+                        // algumas já paradas, como as que o repouso prende
+                        out[i].parada = q % 7 == 3;
+                        if !out[i].parada {
+                            out[i].v = v + w.cross(sim.particles.pos[i]) + sorteia(0.2);
+                        }
+                    }
+                    let conta = |out: &[VelOut]| {
+                        let soma =
+                            |f: fn(&VelOut) -> f32| ids.iter().map(|&i| f(&out[i])).sum::<f32>();
+                        let v = ids.iter().map(|&i| out[i].v).sum::<Vec3>() / ids.len() as f32;
+                        (soma(|o| o.v.length_squared()), v)
+                    };
+                    let (antes, v0) = conta(&out);
+                    segurar_grupos(sim, sub, &mut out, &[AtomicU8::new(FIRME)]);
+                    let (depois, v1) = conta(&out);
+                    assert!(
+                        depois <= antes * (1.0 + 1e-5),
+                        "{dim:?} {n:?} {apoio}: {antes} {depois}"
+                    );
+                    let muda = v0.distance(v1);
+                    assert!(
+                        muda <= 9.82 * h,
+                        "{dim:?} {n:?} {apoio}: {muda} m/s num subpasso"
+                    );
+                    segurou += usize::from(depois < antes);
+                    sim.particles = inicio;
+                }
+                assert!(
+                    segurou > 150,
+                    "{dim:?} {n:?} {apoio}: só agiu {segurou} vezes"
+                );
+            }
+        }
+    }
 }

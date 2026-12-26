@@ -131,7 +131,7 @@ posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separ
 
 **Corpo parado na ladeira fica parado.** O atrito com colisores parados age em cada partícula que toca, e o que ele não
 consegue passar à forma rígida é completado no corpo inteiro no fim do subpasso, até o que sobra do atrito estático do
-apoio (`segurar_grupos`, `k_vel_segura`). Abaixo do ângulo de atrito o corpo não desce e dorme; acima, desliza com o
+apoio e sem passar do peso do corpo (`segurar_grupos`, `k_vel_segura`). Abaixo do ângulo de atrito o corpo não desce e dorme; acima, desliza com o
 atrito de cada partícula, e tombar e rolar não mudam. Vale para colisor parado e corpo sem a marca `POSTA`: quem acabou de
 ser posto só é seguro depois que ela acaba. Veículo do `rigid` sem comando segura também o que a gravidade lhe dará no passo.
 

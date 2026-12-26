@@ -466,17 +466,19 @@ fn k_vel_segura(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation
         let fl = length(f);
         a = a + vec4<f32>(f, 1.0 / w);
         b = b + vec4<f32>(delta[p].xyz / w, fl);
-        c = c + vec4<f32>((pos[p].xyz - origem) * fl, 0.0);
+        c = c + vec4<f32>((pos[p].xyz - origem) * fl, length(P.gravity.xyz) * h_de(kindb[p]) / w);
     }
     sh_a[t] = a;
     sh_b[t] = b;
     sh_c[t] = c;
     workgroupBarrier();
     tree3(t);
-    let teto = length(sh_a[0].xyz);
+    // o apoio não segura mais que o peso: a entrada forçada por um empurrão não é carga
+    let segura = length(sh_a[0].xyz);
+    let teto = min(segura, sh_c[0].w);
     if (t == 0u) { sh_m = teto; }
     if (workgroupUniformLoad(&sh_m) <= 0.0) { return; }
-    let n = sh_a[0].xyz / teto;
+    let n = sh_a[0].xyz / segura;
     let m = sh_a[0].w;
     let v = sh_b[0].xyz / m;
     let ponto = sh_c[0].xyz / sh_b[0].w;
@@ -497,7 +499,7 @@ fn k_vel_segura(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation
     workgroupBarrier();
     tree3(t);
     let centro = sh_a[0].xyz / m;
-    let torce = sh_a[0].w;
+    let torce = sh_a[0].w * (teto / segura);
     workgroupBarrier();
     a = vec4<f32>(0.0);
     b = vec4<f32>(0.0);
