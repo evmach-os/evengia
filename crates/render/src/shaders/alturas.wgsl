@@ -9,13 +9,15 @@ struct U {
 const T: u32 = 24u;
 const CABE: u32 = 32u;
 const NADA: f32 = -1e9;
+// abaixo disto não há altura
+const SEM: f32 = -1e8;
 @group(0) @binding(0) var<uniform> u: U;
 // x, y, z, (espuma, raio)
 @group(0) @binding(1) var<storage, read> gotas: array<vec4<f32>>;
 // chão, parte livre do núcleo, parte livre da volta, altura que a CPU achou
 @group(0) @binding(2) var<storage, read> fixo: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> ladrilhos: array<vec2<u32>>;
-// por caixa: 4 palavras de níveis ocupados, topo, quantas
+// por caixa: 4 palavras de níveis ocupados, topo, quantas; quanto as colunas subiram desde a malha, e quantas são
 @group(0) @binding(4) var<storage, read_write> marca: array<atomic<u32>>;
 @group(0) @binding(5) var<storage, read_write> lista: array<u32>;
 // volume e piso da película; inclinação do piso
@@ -24,7 +26,7 @@ const NADA: f32 = -1e9;
 @group(0) @binding(7) var<storage, read_write> a: array<vec4<f32>>;
 @group(0) @binding(8) var<storage, read_write> b: array<vec4<f32>>;
 
-const M: u32 = 6u;
+const M: u32 = 8u;
 const SOLTA: u32 = 0xffffffffu;
 fn caixa_de(p: vec3<f32>) -> vec2<i32> { return vec2<i32>(floor((p.xz - u.origem) / u.h)); }
 fn em_caixa(c: vec2<i32>) -> u32 { return u32(c.y) * u.caixas.x + u32(c.x); }
@@ -302,13 +304,49 @@ fn alisa(c: vec2<u32>, impar: bool) -> vec4<f32> {
     a[c.y * u.n.x + c.x] = m;
 }
 
+// quanto uma coluna sobe ou desce além das de volta, desde a malha, em células: até aqui vale por inteiro, e a
+// partir daqui não vale nada
+const ONDA: f32 = 3.0;
+const LENCOL: f32 = 6.0;
+
+// quanto a água em volta subiu desde a malha. Cada coluna conta só até uma onda: um respingo alto não puxa a média
+@compute @workgroup_size(8, 8) fn subida(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
+    let c = celula(w, l);
+    if any(c >= u.n) { return; }
+    let i = c.y * u.n.x + c.x;
+    let t = a[i].x;
+    let f = fixo[i].w;
+    if t <= SEM || f <= SEM { return; }
+    let k = em_caixa(caixa_de(vec3((u.origem + vec2<f32>(c) * u.celula), 0.0).xzy));
+    let s = clamp((t - f) / u.celula, -ONDA, ONDA);
+    atomicAdd(&marca[k * M + 6u], bitcast<u32>(i32(s * 256.0)));
+    atomicAdd(&marca[k * M + 7u], 1u);
+}
+// água jogada para cima, ainda ligada à de baixo, não é superfície, nem o buraco que ela deixa: a coluna que muda
+// muito mais do que as de volta fica na altura da malha, e a malha seguinte a desenha em três dimensões
+fn sem_lencol(c: vec2<u32>, t: f32, f: f32) -> f32 {
+    if f <= SEM || abs(t - f) <= ONDA * u.celula { return t; }
+    let k = caixa_de(vec3((u.origem + vec2<f32>(c) * u.celula), 0.0).xzy);
+    var s = 0.0; var n = 0.0;
+    for (var j = 0; j < 25; j++) {
+        let v = k + vec2(j % 5 - 2, j / 5 - 2);
+        if !vale(v) { continue; }
+        let e = em_caixa(v) * M;
+        s += f32(bitcast<i32>(atomicLoad(&marca[e + 6u]))) / 256.0;
+        n += f32(atomicLoad(&marca[e + 7u]));
+    }
+    let media = s / max(n, 1.0);
+    let sobra = (t - f) / u.celula - media;
+    return f + (media + sobra * (1.0 - degrau(ONDA, LENCOL, abs(sobra)))) * u.celula;
+}
+
 // a água encosta: uma coluna para dentro do sólido, na altura das vizinhas. Sem chão nem gota, vale a altura da CPU
 @compute @workgroup_size(8, 8) fn beira(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
     let c = celula(w, l);
     if any(c >= u.n) { return; }
     let i = c.y * u.n.x + c.x;
     let m = a[i];
-    var fim = vec4(m.x, dupla(m.w).x, 1.0, 0.0);
+    var fim = vec4(sem_lencol(c, m.x, fixo[i].w), dupla(m.w).x, 1.0, 0.0);
     if m.x == NADA {
         var s = vec3(0.0);
         if all(c > vec2(0u)) && all(c + 1u < u.n) {
@@ -321,10 +359,15 @@ fn alisa(c: vec2<u32>, impar: bool) -> vec4<f32> {
         if s.z > 0.0 && s.x / s.z < fixo[i].x {
             fim = vec4(s.xy / s.z, 1.0, 0.0);
         } else {
-            // a água saiu daqui depois da malha: a borda desce para dentro do chão. Ficar na altura velha faria uma
-            // dobra ao lado das vizinhas, que já baixaram
+            // a água saiu daqui depois da malha: a borda rasa desce para dentro do chão, senão faria uma dobra ao lado
+            // das vizinhas, que já baixaram. A funda não seca de repente: foi jogada, e fica até a malha seguinte
             let f = fixo[i];
-            fim = vec4(select(f.w, min(f.w, f.x - 0.25 * u.celula), f.x > NADA), 0.0, 0.0, 0.0);
+            if f.x > NADA && f.w > SEM {
+                let seca = min(f.w, f.x - 0.25 * u.celula);
+                fim = vec4(mix(seca, f.w, degrau(ONDA, LENCOL, (f.w - f.x) / u.celula)), 0.0, 0.0, 0.0);
+            } else {
+                fim = vec4(f.w, 0.0, 0.0, 0.0);
+            }
         }
     }
     b[i] = fim;

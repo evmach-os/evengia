@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Os passos e sobre o que cada um anda.
-const PASSOS: [(&str, Sobre); 9] = [
+const PASSOS: [(&str, Sobre); 10] = [
     ("limpar", Sobre::Caixas),
     ("niveis", Sobre::Gotas),
     ("topos", Sobre::Gotas),
@@ -25,6 +25,7 @@ const PASSOS: [(&str, Sobre); 9] = [
     ("colunas", Sobre::Colunas),
     ("alisar1", Sobre::Colunas),
     ("alisar2", Sobre::Colunas),
+    ("subida", Sobre::Colunas),
     ("beira", Sobre::Colunas),
 ];
 
@@ -36,7 +37,7 @@ enum Sobre {
 }
 
 /// Palavras por caixa em `marca` e gotas que cabem em cada uma, como no shader.
-const PALAVRAS: u32 = 6;
+const PALAVRAS: u32 = 8;
 const CABEM: u32 = 32;
 /// Grupos por linha do despacho, e invocações por linha nos passos de 64 em 64.
 const LINHA: u32 = 4096;

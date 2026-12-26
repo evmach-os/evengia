@@ -192,6 +192,7 @@ struct Estado<P: Ponto> {
     colunas: Colunas,
     em_colunas: bool,
     olho: Vec3,
+    sessao: u64,
 }
 
 impl<P: Ponto> Default for Estado<P> {
@@ -209,6 +210,7 @@ impl<P: Ponto> Default for Estado<P> {
             colunas: Colunas::default(),
             em_colunas: false,
             olho: Vec3::ZERO,
+            sessao: 0,
             medidas: MedidasAgua::default(),
         }
     }
@@ -233,6 +235,9 @@ pub(crate) struct Blocos<P: Ponto> {
     /// De onde se olha: longe daí a placa não refaz.
     olho: Vec3,
     mapa: Option<Arc<Mapa>>,
+    /// Estado do mundo de que vêm os pontos, e o de que a superfície pronta foi feita.
+    sessao: u64,
+    sessao_pronta: u64,
 }
 
 impl<P: Ponto> Default for Blocos<P> {
@@ -248,6 +253,8 @@ impl<P: Ponto> Default for Blocos<P> {
             em_colunas: false,
             olho: Vec3::ZERO,
             mapa: None,
+            sessao: 0,
+            sessao_pronta: 0,
         }
     }
 }
@@ -292,9 +299,15 @@ impl<P: Ponto> Blocos<P> {
         self.olho = olho;
     }
 
-    /// O que a placa usa para refazer as alturas da superfície pronta.
+    /// Diz de que estado do mundo são os pontos ([`crate::RenderScene::sessao`]).
+    pub(crate) fn na_sessao(&mut self, sessao: u64) {
+        self.sessao = sessao;
+    }
+
+    /// O que a placa usa para refazer as alturas da superfície pronta. Depois de um salto do mundo não há, até chegar
+    /// a superfície feita dos pontos de agora: as gotas novas sobre a máscara velha deixariam buracos.
     pub(crate) fn mapa(&self) -> Option<&Arc<Mapa>> {
-        self.mapa.as_ref()
+        (self.mapa.as_ref()).filter(|_| self.sessao_pronta == self.sessao)
     }
 
     /// A primeira superfície ainda não chegou.
@@ -326,6 +339,7 @@ impl<P: Ponto> Blocos<P> {
         self.medidas = e.medidas;
         // junto com as malhas: a divisa entre as duas superfícies é a mesma nas duas
         self.mapa = e.colunas.mapa().cloned();
+        self.sessao_pronta = e.sessao;
         self.estado = Some(e);
         self.em_voo = None;
     }
@@ -363,7 +377,12 @@ impl<P: Ponto> Blocos<P> {
             }
         }
         let chave = chave_de(pontos, params, solidos.revisao);
-        if self.chave == chave {
+        // no mesmo lugar depois de um salto: a tarefa roda só para dizer que a superfície vale
+        let saltou = self
+            .estado
+            .as_ref()
+            .is_some_and(|e| e.sessao != self.sessao);
+        if self.chave == chave && !saltou {
             return mudou;
         }
         self.chave = chave;
@@ -371,6 +390,7 @@ impl<P: Ponto> Blocos<P> {
         e.entrada.clear();
         e.entrada.extend_from_slice(pontos);
         e.olho = self.olho;
+        e.sessao = self.sessao;
         if e.em_colunas != self.em_colunas {
             e.em_colunas = self.em_colunas;
             e.params = None;

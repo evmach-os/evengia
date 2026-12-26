@@ -754,6 +754,9 @@ pub struct RenderScene {
     /// Índice no `Sim` de cada partícula, com [`SEM_INTERPOLAR`] nas que valem pelo passo atual
     /// (`u32::MAX` ou fora do vetor = não é do `Sim`).
     pub indices_sim: Vec<u32>,
+    /// Muda quando o mundo é trocado ou salta de estado: o que foi montado do estado de antes não serve de base para
+    /// as posições de agora.
+    pub sessao: u64,
     /// Posições dos dois últimos passos já na GPU: as partículas do `Sim` são desenhadas por elas,
     /// interpoladas no shader, e a CPU não reenvia o que só se moveu.
     pub posicoes: Option<PosicoesCena>,
@@ -844,6 +847,7 @@ impl Default for RenderScene {
             matrizes: Vec::new(),
             pesos: Vec::new(),
             indices_sim: Vec::new(),
+            sessao: 0,
             posicoes: None,
             sprites: Vec::new(),
             emissores: Vec::new(),

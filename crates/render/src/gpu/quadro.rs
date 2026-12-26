@@ -239,6 +239,7 @@ impl Renderer {
             self.agua.em_colunas(self.alturas.is_some());
         }
         self.agua.olhar_de(olho);
+        self.agua.na_sessao(scene.sessao);
         stats.surface_cached = !self
             .agua
             .atualizar(&p.gotas, &params, &scene.solidos, esperar);
