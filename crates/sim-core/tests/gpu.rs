@@ -407,6 +407,47 @@ fn colisor_movel_devolve_o_mesmo_nos_dois_motores() {
     assert!(e < 0.02, "CPU {a:?}\nGPU {b:?}");
 }
 
+/// Gota soterrada por um colisor que anda sai com a velocidade dele, e não com a da sobreposição desfeita.
+#[test]
+fn colisor_movel_nao_atira_o_liquido() {
+    if !ligar() {
+        return;
+    }
+    let mut c = scenes::empty(Dim::D3, 3);
+    let t = particle_of(&c.sim, c.mats.water, BodyId::NONE);
+    // uma gota de cada lado, sem se tocarem, 2 cm para dentro da esfera
+    for x in [-1.0f32, 1.0] {
+        c.sim.spawn_particle(ParticleDesc {
+            pos: Vec3::new(x * (0.28 + t.radius), 2.0, 0.0),
+            ..t
+        });
+    }
+    let v = 1.0;
+    let mut cpu = c.sim;
+    cpu.moveis = vec![ColisorMovel {
+        chave: 1,
+        shape: Collider::Sphere {
+            center: Vec3::Y * 2.0,
+            radius: 0.3,
+        },
+        material: cpu.particles.material[0],
+        centro: Vec3::Y * 2.0,
+        velocidade: Vec3::X * v,
+        angular: Vec3::ZERO,
+        campo: None,
+    }];
+    let mut gpu = na_gpu(cpu.clone());
+    cpu.definir_motor(Motor::Cpu);
+    cpu.step();
+    gpu.step();
+    let teto = v + cpu.config.gravity.length() * cpu.config.dt + 1e-3;
+    for i in 0..2 {
+        let (a, b) = (cpu.particles.vel[i], gpu.particles.vel[i]);
+        assert!(a.length() <= teto && b.length() <= teto, "{a} e {b}");
+        assert!((a - b).length() < 0.02, "CPU {a}, GPU {b}");
+    }
+}
+
 /// Um campo de distância dá o mesmo contato e a mesma reação nos dois motores.
 #[test]
 fn campo_de_distancia_igual_nos_dois_motores() {

@@ -81,7 +81,8 @@ use std::path::Path;
 pub const NAME: &str = "corpos";
 
 /// Versão do blob do snapshot (2: marcha animada no estado de cada corpo).
-const BLOB_VERSION: u32 = 2;
+/// 3: joelhos dobrados no pulo, no fim.
+const BLOB_VERSION: u32 = 3;
 
 /// Controlador de um corpo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -384,6 +385,18 @@ struct Estado {
     /// controlador do passo seguinte (calculada uma vez por passo; vai no snapshot para a
     /// retomada fazer exatamente as mesmas contas).
     cinematica: BTreeMap<String, BodyKinematics>,
+}
+
+impl Estado {
+    /// Corpos com os joelhos dobrados por um pulo.
+    fn joelhos(&self) -> BTreeMap<&str, bodies::Flexao> {
+        let f = |r: &BodyRuntime| r.locomocao.as_ref().map(|l| l.knees);
+        self.corpos
+            .iter()
+            .filter_map(|(id, r)| Some((id.as_str(), f(r)?)))
+            .filter(|(_, k)| *k != bodies::Flexao::default())
+            .collect()
+    }
 }
 
 /// Extensão de corpos articulados.
@@ -1730,7 +1743,8 @@ impl<G: SceneGame> WorldExtension<G> for BodiesExtension {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        postcard::to_allocvec(&(BLOB_VERSION, &self.estado)).map_err(|e| e.to_string())
+        postcard::to_allocvec(&(BLOB_VERSION, &self.estado, self.estado.joelhos()))
+            .map_err(|e| e.to_string())
     }
 
     fn capturar(&self) -> EstadoAdiado {
@@ -1745,18 +1759,34 @@ impl<G: SceneGame> WorldExtension<G> for BodiesExtension {
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (v, e): (u32, Estado) = postcard::from_bytes(bytes).map_err(|e| e.to_string())?;
-        if v != BLOB_VERSION {
+        let (v, resto): (u32, &[u8]) =
+            postcard::take_from_bytes(bytes).map_err(|e| e.to_string())?;
+        if !(2..=BLOB_VERSION).contains(&v) {
             return Err(format!(
                 "versão {v} do estado dos corpos não suportada (esta lê {BLOB_VERSION})"
             ));
+        }
+        let (mut e, resto): (Estado, &[u8]) =
+            postcard::take_from_bytes(resto).map_err(|e| e.to_string())?;
+        if v >= 3 {
+            let joelhos: BTreeMap<String, bodies::Flexao> =
+                postcard::from_bytes(resto).map_err(|e| e.to_string())?;
+            for (id, f) in joelhos {
+                if let Some(l) = e.corpos.get_mut(&id).and_then(|r| r.locomocao.as_mut()) {
+                    l.knees = f;
+                }
+            }
         }
         self.estado = e;
         Ok(())
     }
 
     fn state_hash(&self) -> Option<u64> {
-        let b = postcard::to_allocvec(&self.estado).unwrap_or_default();
+        let mut b = postcard::to_allocvec(&self.estado).unwrap_or_default();
+        let joelhos = self.estado.joelhos();
+        if !joelhos.is_empty() {
+            b.extend(postcard::to_allocvec(&joelhos).unwrap_or_default());
+        }
         Some(hash_bytes(&b))
     }
 }

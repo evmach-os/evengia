@@ -6,6 +6,7 @@
 //! largura, m), `comprimento` (m), `canal`, `forca` (0..1), `parte` e, no canal `extra`, `cor` (sRGB).
 
 use super::super::Estado;
+use super::super::passo::Pisada;
 use super::{Canal, Grupo, MapaSuperficie, Superficie};
 use crate::world::WorldEvent;
 use glam::Vec3;
@@ -20,8 +21,8 @@ const MINIMO: f32 = 0.15;
 const CURVA: f32 = 0.990_268;
 /// Sujeira a partir da qual marca, 0..1.
 pub(super) const MARCA: f32 = 0.08;
-/// Sola: metade da largura, comprimento e afastamento do meio do corpo, m.
-const SOLA: (f32, f32, f32) = (0.055, 0.28, 0.1);
+/// Sola: metade da largura e comprimento, m.
+const SOLA: (f32, f32) = (0.055, 0.28);
 
 /// Trecho de pneu em andamento.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,9 +38,9 @@ pub(in super::super) struct Trecho {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(in super::super) struct Rastro {
     rodas: Vec<Option<Trecho>>,
-    /// Metros desde a última pegada, e qual pé vem agora.
-    andou: f32,
-    direito: bool,
+    /// Sem uso desde que a pisada diz quando e onde: ficam para o estado salvo antigo abrir.
+    _andou: f32,
+    _direito: bool,
 }
 
 /// Uma roda no chão.
@@ -164,42 +165,23 @@ impl Rastro {
             }
         }
     }
+}
 
-    /// Um passo de quem anda: `sola` é o canal e a força do que há na sola.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn pegada(
-        &mut self,
-        id: &str,
-        alvo: &str,
-        pes: Vec3,
-        normal: Vec3,
-        velocidade: Vec3,
-        andou: f32,
-        sola: Option<(Canal, f32, [u8; 3])>,
-        sair: &mut Vec<WorldEvent>,
-    ) {
-        let rumo = Vec3::new(velocidade.x, 0.0, velocidade.z);
-        self.andou += andou;
-        let passada = if rumo.length() > 3.0 { 1.1 } else { 0.7 };
-        if self.andou < passada {
-            return;
-        }
-        self.andou = 0.0;
-        self.direito = !self.direito;
-        let (Some((canal, forca, cor)), Some(d)) = (sola, rumo.try_normalize()) else {
-            return;
-        };
-        let lado = d.cross(Vec3::Y) * if self.direito { SOLA.2 } else { -SOLA.2 };
-        sair.push(
-            evento(id, "pegada", alvo, canal, forca, cor)
-                .with("pos", pes + lado)
-                .with("normal", normal)
-                .with("direcao", d)
-                .with("raio", SOLA.0)
-                .with("comprimento", SOLA.1)
-                .with("parte", if self.direito { "direito" } else { "esquerdo" }),
-        );
-    }
+/// Marca de uma pisada, com o que há na sola: canal, força e cor.
+pub(super) fn pegada(
+    id: &str,
+    alvo: &str,
+    p: &Pisada,
+    normal: Vec3,
+    (canal, forca, cor): (Canal, f32, [u8; 3]),
+) -> WorldEvent {
+    evento(id, "pegada", alvo, canal, forca, cor)
+        .with("pos", p.pos)
+        .with("normal", normal)
+        .with("direcao", p.rumo)
+        .with("raio", SOLA.0)
+        .with("comprimento", SOLA.1)
+        .with("parte", if p.direito { "direito" } else { "esquerdo" })
 }
 
 fn cor_do_grupo(s: &Superficie, mapa: &MapaSuperficie, g: Grupo) -> [u8; 3] {

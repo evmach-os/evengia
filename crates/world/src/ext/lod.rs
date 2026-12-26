@@ -2079,9 +2079,17 @@ pub fn focus_points<G: SceneGame>(world: &World<G>, extras: &BTreeMap<String, Ve
     let mut v = Vec::new();
     if let Some(c) = world.active_camera()
         && let Some(p) = camera_focus(world, c)
+        && p.is_finite()
     {
         v.push(p);
     }
+    v.extend(sim_foci(world, extras));
+    v
+}
+
+/// Os focos que não dependem de onde se olha: jogadores e extras.
+fn sim_foci<G: SceneGame>(world: &World<G>, extras: &BTreeMap<String, Vec3>) -> Vec<Vec3> {
+    let mut v = Vec::new();
     for e in world.entities.values() {
         if e.vivo
             && e.tags.iter().any(|t| PLAYER_TAGS.contains(&t.as_str()))
@@ -3569,6 +3577,15 @@ impl<G: SceneGame> World<G> {
             .map(LodExtension::extra_foci)
             .unwrap_or_default();
         focus_points(self, &extras)
+    }
+
+    /// Os mesmos focos sem a câmera, para o que muda a simulação: jogadores e extras.
+    pub fn sim_foci(&self) -> Vec<Vec3> {
+        let extras = self
+            .lod_extension()
+            .map(LodExtension::extra_foci)
+            .unwrap_or_default();
+        sim_foci(self, &extras)
     }
 
     /// Valor de diagnóstico com as métricas (para a `api` e o MCP).

@@ -40,6 +40,8 @@ pub struct ParamsPersonagem {
     pub pulos_extras: u32,
     /// Tolerância para pular depois de sair do chão, s.
     pub tolerancia_pulo: f32,
+    /// Tempo no chão entre o pedido e o salto, s (0 = salta na hora). Já no ar, salta na hora.
+    pub preparo_pulo: f32,
     /// Multiplica a gravidade.
     pub gravidade: f32,
     /// Maior rampa, rad.
@@ -99,6 +101,9 @@ pub struct Personagem {
     pub normal: Vec3,
     pulos: u32,
     pulo_pedido_s: f32,
+    /// Há quanto tempo se prepara para saltar, s. Quem salva o personagem guarda à parte: os estados antigos não o têm.
+    #[serde(skip)]
+    pub preparo: Option<f32>,
 }
 
 fn capsula(p: &ParamsPersonagem, agachado: bool) -> (Forma, Vec3) {
@@ -170,6 +175,7 @@ impl Personagem {
             normal: Vec3::Y,
             pulos: 0,
             pulo_pedido_s: f32::INFINITY,
+            preparo: None,
         })
     }
 
@@ -189,6 +195,7 @@ impl Personagem {
         self.apoio = None;
         self.no_ar_s = f32::INFINITY;
         self.pulo_pedido_s = f32::INFINITY;
+        self.preparo = None;
     }
 
     fn agachar(&mut self, m: &mut MundoRigido, p: &ParamsPersonagem, quer: bool) -> Resultado<()> {
@@ -258,6 +265,7 @@ impl Personagem {
 
         let desejado = if self.nadando {
             self.pulos = 0;
+            self.preparo = None;
             let corrente = Vec3::new(e.correnteza.x, 0.0, e.correnteza.z);
             h = aproximar(h, dir * vmax * 0.6 + corrente, p.aceleracao * 0.3 * dt);
             // sem comando, boia até a linha de nado; perto da superfície, um pulo tira da água
@@ -283,9 +291,26 @@ impl Personagem {
             if era_chao || dir != Vec3::ZERO {
                 h = aproximar(h, dir * vmax, a * dt);
             }
-            let pediu = self.pulo_pedido_s <= PULO_ADIANTADO_S;
-            let do_chao = era_chao || (self.pulos == 0 && self.no_ar_s <= p.tolerancia_pulo);
-            if pediu && p.pulo > 0.0 && g > 0.0 && (do_chao || self.pulos <= p.pulos_extras) {
+            let pronto = match &mut self.preparo {
+                Some(t) => {
+                    *t += dt;
+                    *t >= p.preparo_pulo - 1e-4
+                }
+                None => false,
+            };
+            let do_chao =
+                pronto || era_chao || (self.pulos == 0 && self.no_ar_s <= p.tolerancia_pulo);
+            // preparando, outro pedido não conta
+            let pediu = self.preparo.is_none()
+                && self.pulo_pedido_s <= PULO_ADIANTADO_S
+                && (do_chao || self.pulos <= p.pulos_extras);
+            let pode = p.pulo > 0.0 && g > 0.0;
+            if pode && pediu && era_chao && p.preparo_pulo > 0.0 {
+                self.preparo = Some(0.0);
+            } else if !pode {
+                self.preparo = None;
+            } else if pronto || pediu {
+                self.preparo = None;
                 if let (true, Some(apoio), Some(s)) = (era_chao, self.apoio, m.estado(self.corpo)) {
                     // leva junto a velocidade da plataforma
                     let v = m.velocidade_no_ponto(apoio, s.posicao);

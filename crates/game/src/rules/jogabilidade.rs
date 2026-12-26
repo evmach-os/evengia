@@ -1245,7 +1245,7 @@ pub struct RegrasPasso {
     /// Quem deixa som de passo (vazio = jogador).
     #[serde(skip_serializing_if = "Filtro::is_empty")]
     pub quem: Filtro,
-    /// Distância entre passos, m (0 = 0,75).
+    /// Distância entre passos, m (0 = a que o personagem dá pela altura e pela velocidade).
     #[serde(skip_serializing_if = "eh_zero")]
     pub passada: f32,
     /// Som por material (`areia` → id de som); os outros usam a síntese do material.

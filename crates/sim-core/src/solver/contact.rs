@@ -1036,6 +1036,8 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     let de_grupo = cache.group_of.get(i).is_some_and(|&g| g != u32::MAX);
     let saindo = p.flags[i].0 >> ParticleFlags::SAINDO;
     let mut dentro = 0.0f32;
+    // maior velocidade do que anda e toca este líquido
+    let mut toque: Option<f32> = None;
     if ki & K_GRID != 0 {
         let mut tocar = |forma: &dyn Superficie, material: MaterialId, movel: Option<&ColPasso>| {
             if forma.fora_de_alcance(xi) {
@@ -1063,6 +1065,9 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                 return;
             }
             apoios += 1;
+            if liquid_i && movel.is_some() {
+                toque = Some(toque.unwrap_or(0.0).max(vs.length()));
+            }
             levada |= vs.length_squared() > 1e-8;
             // contato que se forma jogando não é saída: só conta quem foi posto dentro de um colisor parado, ou quem o
             // colisor que anda empurra
@@ -1168,6 +1173,11 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             v -= u * (teto.min(ul) / ul);
         }
         segura = segura.max(teto);
+    }
+    // quem anda dá ao líquido no máximo a própria velocidade: o que passa disso é a sobreposição desfeita, e a gota
+    // espremida sob um pé sairia como bala
+    if let Some(u) = toque {
+        v = v.clamp_length_max(vi_old.length().max(u) + cfg.gravity.length() * h);
     }
     let s = v.length();
     if s > cfg.max_velocity {

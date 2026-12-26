@@ -309,6 +309,8 @@ pub struct PersonagemDef {
     pub pulos_extras: u32,
     /// Tolerância para pular depois de sair do chão, s.
     pub tolerancia_pulo: f32,
+    /// Tempo dobrando os joelhos antes de saltar, s (0 = salta na hora). Segue andando; pedido já no ar salta na hora.
+    pub preparo_pulo: f32,
     /// Multiplica a gravidade.
     pub gravidade: f32,
     /// Maior rampa, graus.
@@ -319,6 +321,26 @@ pub struct PersonagemDef {
     pub gira_ao_andar: bool,
     /// Nada quando a água passa desta fração da altura.
     pub nada_acima: f32,
+    /// Medidas dos pés, para quem não tem as de uma pessoa da mesma altura.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pes: Option<PesDef>,
+}
+
+/// Pés de um personagem: o que toca o chão, a água rasa e a lama. O que falta sai da altura.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PesDef {
+    /// Comprimento e largura da sola, m.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sola: Option<(f32, f32)>,
+    /// Do meio do corpo até o pé, m.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abertura: Option<f32>,
+    /// De quatro patas: metade da distância entre as da frente e as de trás, m (0 = dois pés).
+    pub patas: f32,
+    /// Distância entre duas pisadas, m. A de `passos.passada` da cena vale mais.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passada: Option<f32>,
 }
 
 impl Default for PersonagemDef {
@@ -335,11 +357,13 @@ impl Default for PersonagemDef {
             pulo: 1.1,
             pulos_extras: 0,
             tolerancia_pulo: 0.1,
+            preparo_pulo: bodies::PREPARO_S,
             gravidade: 1.5,
             rampa_max: 48.0,
             degrau: 0.35,
             gira_ao_andar: true,
             nada_acima: 0.6,
+            pes: None,
         }
     }
 }

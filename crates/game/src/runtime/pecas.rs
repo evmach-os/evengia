@@ -4,10 +4,10 @@
 use super::GameRuntime;
 use super::combate::Ferimento;
 use super::exec::Ctx;
-use super::fisica::capsula;
+use super::fisica::{capsula, tem_pes};
 use super::jog::{Deslize, PedidoAtaque};
 use crate::regiao::{self, Regiao};
-use crate::rules::{Effect, GameRules, Medida, SensorParticulas};
+use crate::rules::{Effect, GameRules, Medida, RegrasPasso, SensorParticulas};
 use glam::Vec3;
 use sim_core::builders::particle_of;
 use sim_core::particle::ParticleDesc;
@@ -224,6 +224,21 @@ impl GameRuntime {
             .map(|e| e.id.clone())
             .filter(|id| !regiao::tem_corpo(w, id))
             .collect();
+        // quem tem pés avisa a pisada (`personagem.pisou`): o som sai no instante e no lugar dela
+        let (com_pes, quem): (Vec<String>, Vec<String>) =
+            quem.into_iter().partition(|id| tem_pes(w, id));
+        let pisadas: Vec<(String, Vec3)> = self
+            .eventos_passo
+            .iter()
+            .filter(|e| e.tipo == "personagem.pisou" && com_pes.contains(&e.origem))
+            .filter_map(|e| Some((e.origem.clone(), e.dados.get("pos")?.as_vec3()?)))
+            .collect();
+        for (k, (id, pos)) in pisadas.iter().enumerate() {
+            // quem cai bate todos os pés juntos: um som só
+            if k == 0 || pisadas[k - 1].0 != *id {
+                self.soar_passo(w, &regras, id, *pos);
+            }
+        }
         self.jog
             .passos
             .retain(|k, _| k.contains('|') || quem.contains(k));
@@ -243,20 +258,26 @@ impl GameRuntime {
             let mut soma = if andou > 2.0 { 0.0 } else { soma + andou };
             if soma >= passada {
                 soma = 0.0;
-                if let Some((m, escoa)) = self.pisa(w, &id, c.pes) {
-                    match regras.sons.get(&m) {
-                        Some(s) => self.tocar_som(w, s, &id, Some(c.pes), 0.6, 1.0),
-                        None => w.emit(
-                            WorldEvent::new("body.step", &id, "")
-                                .with("pos", c.pes)
-                                .with("material", m.as_str())
-                                .with("liquido", escoa)
-                                .with("massa", 70.0),
-                        ),
-                    }
-                }
+                self.soar_passo(w, &regras, &id, c.pes);
             }
             self.jog.passos.insert(id, (c.pes, soma));
+        }
+    }
+
+    /// Som de uma pisada em `pos`, pelo material que está ali.
+    fn soar_passo(&mut self, w: &mut World<GameRules>, regras: &RegrasPasso, id: &str, pos: Vec3) {
+        let Some((m, escoa)) = self.pisa(w, id, pos) else {
+            return;
+        };
+        match regras.sons.get(&m) {
+            Some(s) => self.tocar_som(w, s, id, Some(pos), 0.6, 1.0),
+            None => w.emit(
+                WorldEvent::new("body.step", id, "")
+                    .with("pos", pos)
+                    .with("material", m.as_str())
+                    .with("liquido", escoa)
+                    .with("massa", 70.0),
+            ),
         }
     }
 

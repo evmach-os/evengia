@@ -123,6 +123,15 @@ pub(crate) fn movida_pelo_rigido(w: &World<GameRules>, id: &str) -> bool {
     }
 }
 
+/// Tem pés próprios (`personagem.pisou`).
+pub(crate) fn tem_pes(w: &World<GameRules>, id: &str) -> bool {
+    match w.defs.get(id).map(|d| &d.kind) {
+        Some(EntityKind::Modelo(m)) => m.personagem.is_some(),
+        Some(EntityKind::Sprite(s)) => s.personagem.is_some(),
+        _ => false,
+    }
+}
+
 /// Corpo de acerto de uma entidade viva.
 pub(crate) fn capsula(
     w: &World<GameRules>,

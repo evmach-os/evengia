@@ -36,7 +36,7 @@
 //! `impulso` do passo e `forca` (N).
 //!
 //! **Eventos:** `contato.inicio`, `contato.mantido`, `contato.fim`, `modelo.trocou`, `sensor.entrou`, `sensor.saiu`, `animacao.fim`,
-//! `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `veiculo.desvirou`.
+//! `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `personagem.pisou` (`pe`, `pos`, `rumo`, `velocidade`), `veiculo.desvirou`.
 
 mod animacao;
 mod antigo;
@@ -45,10 +45,13 @@ mod cenario;
 mod consultas;
 mod formas;
 mod modelos;
+mod passo;
 mod rosto;
 pub mod superficies;
 #[cfg(test)]
 mod testes;
+#[cfg(test)]
+mod testes_passo;
 
 pub use animacao::{Animador, Tocando};
 pub use consultas::{
@@ -70,10 +73,12 @@ use crate::snapshot::EstadoAdiado;
 use crate::value::{Value, ValueMap};
 use crate::world::{ActionState, World, WorldEvent, WorldExtension};
 use animacao::{AvisoAnimacao, Clipes, clipe_do_papel, queda};
+use bodies::{Fase, Flexao};
 use campos::{Campos, Chave};
 use cenario::{ABRE_CAMINHO, Cenario, Perto};
 use glam::{Mat4, Quat, Vec3};
 use modelos::Modelos;
+use passo::{Medidas, Passo, Pisada};
 use rigid::{
     Camadas, CorpoDesc, CorpoId, EntradaPersonagem, EntradaVeiculo, EventoRigido, Forma, JuntaDesc,
     JuntaId, MotorJunta, Movimento, MundoRigido, ParamsPersonagem, ParamsRoda, ParamsVeiculo,
@@ -93,7 +98,8 @@ use superficies::{Nascente, Rastro, Superficie, nos_presentes, so_a_parte, suja_
 pub const NOME_EXTENSAO_RIGIDOS: &str = "rigidos";
 /// 2: listas de corpos mexidos e desligados no mundo rígido, juntas com a entidade em segundo. 3: embates, no fim.
 /// 4: o mesmo miolo da 3, com amassados, sujeira, partes soltas e rastros atrás dele ([`Extras`]).
-const BLOB_VERSION: u32 = 4;
+/// 5: pés e joelhos no pulo, no fim dos extras.
+const BLOB_VERSION: u32 = 5;
 
 /// Quanto dura a lembrança de um embate com a areia, s.
 const EMBATE_DURA: f32 = 0.5;
@@ -153,6 +159,12 @@ const ACOES: &[&str] = &[
     "virar",
     "voltar_a_pista",
 ];
+/// Maior transição para os clipes do pulo e do pouso, que duram pouco, s.
+const TRANSICAO_PULO: f32 = 0.04;
+/// Até esta velocidade quem pousa toca `aterrissar`; mais depressa, segue o passo, m/s.
+const POUSA_PARADO: f32 = 0.8;
+/// Mais longe que isto do foco da simulação o personagem toca as partículas com uma forma só, sem pés, m.
+const PES_LONGE: f32 = 40.0;
 /// Velocidade máxima que o peso de um corpo dá a uma partícula por passo, m/s.
 const REACAO_MAX: f32 = 1.5;
 
@@ -170,6 +182,9 @@ struct Jogavel {
     pulo_solto: bool,
     /// Altura dos olhos sobre os pés, m: acompanha o agachar sem dar salto.
     olhos: f32,
+    /// Joelhos no pulo e no pouso; o estado salvo os guarda em [`Estado::joelhos`].
+    #[serde(skip)]
+    joelhos: Flexao,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -255,6 +270,12 @@ struct Estado {
     /// Rastros em andamento, por quem os deixa.
     #[serde(skip)]
     rastros: BTreeMap<String, Rastro>,
+    /// Pés de cada personagem ([`passo`]).
+    #[serde(skip)]
+    passos: BTreeMap<String, Passo>,
+    /// [`Personagem::preparo`] e [`Jogavel::joelhos`] de quem está no meio de um pulo ou de um pouso.
+    #[serde(skip)]
+    joelhos: BTreeMap<String, (Option<f32>, Flexao)>,
     /// Ajustes do projeto, lidos ao montar; os da cena valem mais.
     projeto: RigidosConfig,
     /// Velocidade com que cada corpo bateu há pouco em grãos, m/s: some em [`EMBATE_DURA`]. É a que os grãos
@@ -272,6 +293,8 @@ struct Extras {
     refazer_colisor: BTreeSet<String>,
     pecas: BTreeMap<String, u64>,
     rastros: BTreeMap<String, Rastro>,
+    passos: BTreeMap<String, Passo>,
+    joelhos: BTreeMap<String, (Option<f32>, Flexao)>,
 }
 
 impl Estado {
@@ -287,6 +310,8 @@ impl Estado {
             refazer_colisor: self.refazer_colisor.clone(),
             pecas: self.pecas.clone(),
             rastros: self.rastros.clone(),
+            passos: self.passos.clone(),
+            joelhos: self.joelhos.clone(),
         }
     }
 
@@ -301,6 +326,13 @@ impl Estado {
         self.refazer_colisor = m.refazer_colisor;
         self.pecas = m.pecas;
         self.rastros = m.rastros;
+        self.passos = m.passos;
+        for (id, (preparo, joelhos)) in &m.joelhos {
+            if let Some(j) = self.entes.get_mut(id).and_then(|e| e.jogavel.as_mut()) {
+                (j.p.preparo, j.joelhos) = (*preparo, *joelhos);
+            }
+        }
+        self.joelhos = m.joelhos;
     }
 }
 
@@ -310,6 +342,8 @@ pub struct RigidosExtension {
     estado: Option<Estado>,
     modelos: Modelos,
     campos: Campos,
+    /// Quando o pé esquerdo pousa em cada clipe (modelo, clipe): sai do modelo, não vai no estado.
+    pisadas: BTreeMap<(String, String), Option<f32>>,
     /// Entidades lidas de um estado salvo antigo, até `on_restore` refazer os corpos.
     recuperados: BTreeMap<String, Ente>,
     /// Ações desconhecidas já avisadas, para o log dizer uma vez só.
@@ -377,6 +411,7 @@ fn params_personagem(d: &PersonagemDef) -> ParamsPersonagem {
         pulo: d.pulo,
         pulos_extras: d.pulos_extras,
         tolerancia_pulo: d.tolerancia_pulo,
+        preparo_pulo: d.preparo_pulo.max(0.0),
         gravidade: d.gravidade,
         rampa_max: d.rampa_max.clamp(0.0, 89.0).to_radians(),
         degrau: d.degrau.max(0.0),
@@ -543,6 +578,8 @@ impl RigidosExtension {
             pecas: BTreeMap::new(),
             rastros: BTreeMap::new(),
             embates: BTreeMap::new(),
+            passos: BTreeMap::new(),
+            joelhos: BTreeMap::new(),
             projeto: raiz.and_then(config_do_projeto).unwrap_or_default(),
         })
     }
@@ -718,6 +755,7 @@ impl RigidosExtension {
                         pulo_passo: None,
                         pulo_solto: true,
                         olhos: p.altura * FRACAO_OLHOS,
+                        joelhos: Flexao::default(),
                     });
                 }
                 Err(x) => avisos.push(format!("personagem sem corpo: {x}")),
@@ -948,6 +986,7 @@ impl Ente {
 
 impl Estado {
     fn largar(&mut self, id: &str) {
+        self.passos.remove(id);
         if let Some(e) = self.entes.remove(id)
             && let Some(c) = e.corpo
         {
@@ -1397,7 +1436,7 @@ impl Estado {
     /// Corpos que se movem, para o `Sim`.
     fn publicar_moveis(&self, sim: &mut sim_core::Sim, campos: &Campos) {
         sim.moveis.clear();
-        for e in self.entes.values() {
+        for (id, e) in &self.entes {
             // malha oca parada também entra: `sim.colliders` não tem campo de distância
             let entra = e.movel() || e.campo.is_some();
             if !entra || !e.particulas || e.suspenso || e.encaixe.is_some() {
@@ -1425,11 +1464,15 @@ impl Estado {
                     rotation: Quat::IDENTITY,
                 }
             });
-            for parte in caixa
+            // cada pé tem a velocidade dele
+            let passo = self.passos.get(id).filter(|_| e.jogavel.is_some());
+            for (k, parte) in caixa
                 .iter()
                 .chain(e.partes.iter().filter(|_| caixa.is_none()))
+                .enumerate()
             {
-                sim.moveis.push(ColisorMovel {
+                let propria = passo.and_then(|p| p.velocidades.get(k)).copied();
+                let mut m = ColisorMovel {
                     chave: c.0,
                     shape: formas::no_mundo(parte, &t),
                     material: e.material,
@@ -1438,10 +1481,25 @@ impl Estado {
                     } else {
                         s.posicao
                     },
-                    velocidade: if dinamico { s.velocidade } else { e.velocidade },
-                    angular: if dinamico { s.angular } else { e.angular },
+                    velocidade: if dinamico {
+                        s.velocidade
+                    } else {
+                        propria.map_or(e.velocidade, |p| p.0)
+                    },
+                    angular: if dinamico {
+                        s.angular
+                    } else {
+                        propria.map_or(e.angular, |p| p.1)
+                    },
                     campo: campo.clone(),
-                });
+                };
+                if k > 0 && propria.is_some() {
+                    // o pé muda de velocidade a cada passo: parte de onde o passo anterior o deixou e chega aonde está.
+                    // Adiantado pela velocidade, ele daria um tranco de até 5 cm, e a gota tocada sairia como bala
+                    m.shape = m.em(-sim.config.dt);
+                    m.centro -= m.velocidade * sim.config.dt;
+                }
+                sim.moveis.push(m);
             }
         }
     }
@@ -2022,6 +2080,21 @@ impl RigidosExtension {
                 };
                 match j.p.atualizar(&mut est.mundo, p, x, h) {
                     Ok(v) => {
+                        let (k, prepara) = (&mut j.joelhos, j.p.preparo.is_some());
+                        k.avancar(h);
+                        if v.pulou {
+                            k.entrar(if k.fase == Fase::Preparo {
+                                Fase::Saida
+                            } else {
+                                Fase::Parada
+                            });
+                        } else if prepara && k.fase != Fase::Preparo {
+                            k.entrar(Fase::Preparo);
+                        } else if !prepara && k.fase == Fase::Preparo {
+                            k.entrar(Fase::Parada);
+                        } else if let Some(q) = v.pousou.filter(|_| !prepara) {
+                            k.pousar(q);
+                        }
                         if v.pulou {
                             emitir.push(WorldEvent::new("personagem.pulou", id, ""));
                         }
@@ -2055,11 +2128,23 @@ impl RigidosExtension {
             }
         }
         reagir(est, &mut w.sim, &antes, dt);
+        est.joelhos = est
+            .entes
+            .iter()
+            .filter_map(|(id, e)| {
+                let j = e.jogavel.as_ref()?;
+                let x = (j.p.preparo, j.joelhos);
+                (x != (None, Flexao::default())).then(|| (id.clone(), x))
+            })
+            .collect();
 
         // poses
         let d2 = w.sim.config.dim == Dim::D2;
         let fundo = w.sim.config.bounds.map_or(-1000.0, |b| b.min.y) - FUNDO;
         let mut perdidos = Vec::new();
+        let focos = w.sim_foci();
+        let passada = w.game.passada();
+        let mut pisadas: BTreeMap<String, Vec<Pisada>> = BTreeMap::new();
         for (id, e) in &mut est.entes {
             let Some(c) = e.corpo.filter(|_| e.encaixe.is_none() && !e.suspenso) else {
                 continue;
@@ -2103,12 +2188,6 @@ impl RigidosExtension {
                 let def = w.defs.get(id).and_then(|d| Def::de(&d.kind));
                 let p = def.and_then(|d| d.personagem);
                 if let Some(p) = p {
-                    e.partes = vec![capsula_do_sim(
-                        &params_personagem(p),
-                        j.p.altura(&params_personagem(p)),
-                    )];
-                }
-                if let Some(p) = p {
                     let alvo = j.p.altura(&params_personagem(p)) * FRACAO_OLHOS;
                     j.olhos += (alvo - j.olhos) * (1.0 - 1.0 / (1.0 + 14.0 * dt));
                 }
@@ -2147,6 +2226,64 @@ impl RigidosExtension {
                         };
                     }
                 }
+                if let Some(p) = p {
+                    let params = params_personagem(p);
+                    let altura = j.p.altura(&params);
+                    let inteiro = capsula_do_sim(&params, altura);
+                    let perto =
+                        focos.is_empty() || focos.iter().any(|f| f.distance(s.posicao) < PES_LONGE);
+                    if !viva.vivo || j.p.nadando || !perto {
+                        e.partes = vec![inteiro];
+                        est.passos.remove(id);
+                    } else {
+                        let chao =
+                            j.p.apoio
+                                .and_then(|a| est.mundo.estado(a))
+                                .map_or(Vec3::ZERO, |a| {
+                                    a.velocidade + a.angular.cross(s.posicao - a.centro_de_massa)
+                                });
+                        let corpo = passo::Corpo {
+                            pos: s.posicao,
+                            vel: real - chao,
+                            chao,
+                            frente: if d2 {
+                                Vec3::X * if e.espelhado { -1.0 } else { 1.0 }
+                            } else {
+                                (e.pose.rotation * Vec3::NEG_Z)
+                                    .with_y(0.0)
+                                    .normalize_or(Vec3::NEG_Z)
+                            },
+                            normal: j.p.normal,
+                            no_chao: j.p.no_chao,
+                            plano: d2,
+                        };
+                        let m = Medidas::da_cena(altura, p.pes.as_ref(), passada);
+                        let passo = est.passos.entry(id.clone()).or_default();
+                        let v = passo.ciclo.avancar(&m, &corpo, dt);
+                        for x in &v {
+                            emitir.push(
+                                WorldEvent::new("personagem.pisou", id, "")
+                                    .with("pe", x.pe as i64)
+                                    .with("pos", x.pos)
+                                    .with("rumo", corpo.frente)
+                                    .with("velocidade", x.vel),
+                            );
+                        }
+                        if !v.is_empty() {
+                            pisadas.insert(id.clone(), v);
+                        }
+                        let baixo = altura * passo::JOELHO + params.raio;
+                        let tronco = Collider::Capsule {
+                            a: Vec3::Y * baixo.min(altura - params.raio),
+                            b: Vec3::Y * (altura - params.raio),
+                            radius: params.raio,
+                        };
+                        (e.partes, passo.velocidades) =
+                            std::iter::once((tronco, (real, Vec3::ZERO)))
+                                .chain(passo.ciclo.formas(&m, &corpo))
+                                .unzip();
+                    }
+                }
             } else {
                 e.pose.translation = s.posicao;
                 e.pose.rotation = s.rotacao;
@@ -2174,7 +2311,7 @@ impl RigidosExtension {
         est.raspar(w, h, &mut emitir);
         self.bater(w, &choques);
         self.refazer_colisores(w);
-        self.trocar_por_contato(w, dt);
+        self.trocar_por_contato(w, dt, &pisadas);
         self.cuidar_das_pecas(w);
         self.animar(w, dt, &mut emitir);
         self.encaixar_todos(w);
@@ -2221,10 +2358,62 @@ impl RigidosExtension {
                     a.tocar(&c, base, false, transicao, true);
                 }
             } else if let (Some(j), Some(p), false) = (&e.jogavel, d.personagem, a.em_comando()) {
-                let (papel, ritmo) = papel_do_personagem(&j.p, p);
+                let (mut papel, ritmo) = papel_do_personagem(&j.p, p);
+                let tem = |papel| clipe_do_papel(papel, d.animacao, clipes).is_some();
+                let devagar = j.p.velocidade.with_y(0.0).length() < POUSA_PARADO;
+                match j.joelhos.fase {
+                    Fase::Preparo if tem("preparar_pulo") => papel = "preparar_pulo",
+                    Fase::Saida if tem("preparar_pulo") => papel = "pular",
+                    Fase::Pouso(_) if devagar && tem("aterrissar") => papel = "aterrissar",
+                    _ => {}
+                }
+                if papel == "andar" {
+                    let trote = clipe_do_papel("trotar", d.animacao, clipes);
+                    let trotando = trote.is_some_and(|c| a.tocando(&c));
+                    let v = j.p.velocidade.with_y(0.0).length();
+                    if Medidas::de(p.altura).trota(v, trotando) {
+                        papel = "trotar";
+                    }
+                }
                 if let Some(c) = clipe_do_papel(papel, d.animacao, clipes) {
-                    let laco = !matches!(papel, "pular" | "cair");
-                    a.tocar(&c, base * ritmo, laco, transicao, false);
+                    let curto = matches!(papel, "preparar_pulo" | "aterrissar")
+                        || papel == "pular" && tem("preparar_pulo");
+                    let laco = !matches!(papel, "preparar_pulo" | "pular" | "cair" | "aterrissar");
+                    let transicao = if curto {
+                        transicao.min(TRANSICAO_PULO)
+                    } else {
+                        transicao
+                    };
+                    let ritmo = match (papel, clipes.achar(&c)) {
+                        // o clipe cabe no preparo
+                        ("preparar_pulo", Some((_, dur))) => dur / p.preparo_pulo.max(1e-3),
+                        ("pular" | "aterrissar", _) => base,
+                        _ => base * ritmo,
+                    };
+                    a.tocar(&c, ritmo, laco, transicao, false);
+                    if let (true, Some(m), Some(passo)) = (
+                        matches!(papel, "andar" | "trotar" | "correr"),
+                        modelo.as_ref(),
+                        est.passos.get(id),
+                    ) {
+                        let nome = d.modelo.map_or("", |m| m.caminho.as_str());
+                        let pisa = *self
+                            .pisadas
+                            .entry((nome.to_string(), c.clone()))
+                            .or_insert_with(|| {
+                                let v = animacao::pisada_do_clipe(m, &c, d.animacao);
+                                if v.is_none() {
+                                    tracing::warn!(
+                                        "rigidos: '{nome}': o clipe '{c}' não diz quando o pé pisa (marca `passo`, ou \
+                                         ossos de pé esquerdo e direito): ele toca sem acompanhar os passos"
+                                    );
+                                }
+                                v
+                            });
+                        if let (Some(pisa), Some((_, dur))) = (pisa, clipes.achar(&c)) {
+                            a.acompanhar(pisa, passo.ciclo.fase, passo.ciclo.ritmo, dur);
+                        }
+                    }
                 }
             }
             for aviso in a.avancar(dt, clipes, d.animacao) {
@@ -2351,6 +2540,18 @@ impl Ente {
             Some(a) => a.pose(m),
             None => visual::PoseLocal::repouso(m),
         };
+        if let (Some(j), Some(p)) = (&self.jogavel, d.personagem) {
+            let clipe = |papel| clipe_do_papel(papel, d.animacao, m);
+            // o clipe do papel, se há, já dobra os joelhos
+            let no_clipe = match j.joelhos.fase {
+                Fase::Pouso(_) => clipe("aterrissar")
+                    .is_some_and(|c| self.animador.as_ref().is_some_and(|a| a.tocando(&c))),
+                _ => clipe("preparar_pulo").is_some(),
+            };
+            if !no_clipe {
+                animacao::dobrar_joelhos(m, &mut pose, j.joelhos.fundo(p.preparo_pulo));
+            }
+        }
         if let Some(r) = &self.rosto {
             r.aplicar(m, &mut pose);
         }
@@ -2986,7 +3187,10 @@ impl<G: SceneGame> WorldExtension<G> for RigidosExtension {
             postcard::take_from_bytes(da_2.as_deref().unwrap_or(resto))
                 .map_err(|e| e.to_string())?;
         if v >= 4 {
-            let extras: Option<Extras> = postcard::from_bytes(fim).map_err(|e| e.to_string())?;
+            // a 4 não tem os pés nem os joelhos do fim dos extras
+            let da_4 = (v == 4 && fim != [0]).then(|| [fim, &[0; 2]].concat());
+            let extras: Option<Extras> =
+                postcard::from_bytes(da_4.as_deref().unwrap_or(fim)).map_err(|e| e.to_string())?;
             if let (Some(e), Some(m)) = (&mut estado, extras) {
                 e.repor(m);
             }
@@ -2999,8 +3203,8 @@ impl<G: SceneGame> WorldExtension<G> for RigidosExtension {
         let e = self.estado.as_ref()?;
         let mut b = Vec::new();
         e.mundo.bytes_de_estado(&mut b);
-        b.extend(postcard::to_allocvec(&(&e.entes, &e.embates)).ok()?);
-        // só quem tem marca muda o hash: o de um mundo limpo é o de antes
+        b.extend(postcard::to_allocvec(&(&e.entes, &e.embates, &e.passos, &e.joelhos)).ok()?);
+        // só quem tem marca entra na conta das marcas
         let m = e.extras();
         if !m.superficies.is_empty() {
             b.extend(postcard::to_allocvec(&m.superficies).ok()?);

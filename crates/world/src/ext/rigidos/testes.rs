@@ -5,7 +5,7 @@ use crate::scene::{PersonagemDef, RodaDef, Scene};
 use crate::world::WorldOptions;
 use sim_core::{ParticleDesc, Phase};
 
-fn chao() -> SceneEntity {
+pub(super) fn chao() -> SceneEntity {
     modelo(
         "chao",
         ModeloDef {
@@ -19,7 +19,7 @@ fn chao() -> SceneEntity {
     )
 }
 
-fn modelo(id: &str, m: ModeloDef, p: Vec3, escala: Vec3) -> SceneEntity {
+pub(super) fn modelo(id: &str, m: ModeloDef, p: Vec3, escala: Vec3) -> SceneEntity {
     SceneEntity::new(id, EntityKind::Modelo(Box::new(m))).with_transform(Transform {
         translation: p,
         scale: escala,
@@ -27,7 +27,7 @@ fn modelo(id: &str, m: ModeloDef, p: Vec3, escala: Vec3) -> SceneEntity {
     })
 }
 
-fn caixa(id: &str, p: Vec3) -> SceneEntity {
+pub(super) fn caixa(id: &str, p: Vec3) -> SceneEntity {
     modelo(
         id,
         ModeloDef {
@@ -43,7 +43,7 @@ fn caixa(id: &str, p: Vec3) -> SceneEntity {
     )
 }
 
-fn heroi(p: Vec3) -> SceneEntity {
+pub(super) fn heroi(p: Vec3) -> SceneEntity {
     modelo(
         "heroi",
         ModeloDef {
@@ -57,7 +57,7 @@ fn heroi(p: Vec3) -> SceneEntity {
     .with_tags(&["jogador"])
 }
 
-fn mundo(dim: Dim, entidades: Vec<SceneEntity>) -> World {
+pub(super) fn mundo(dim: Dim, entidades: Vec<SceneEntity>) -> World {
     let mut s: Scene = Scene::new("teste", dim);
     s.sim.dt = 1.0 / 60.0;
     s.sim.substeps = 4;
@@ -65,11 +65,11 @@ fn mundo(dim: Dim, entidades: Vec<SceneEntity>) -> World {
     World::from_scene(s, WorldOptions::default()).expect("mundo")
 }
 
-fn pos(w: &World, id: &str) -> Vec3 {
+pub(super) fn pos(w: &World, id: &str) -> Vec3 {
     w.entity(id).expect("entidade").transform.translation
 }
 
-fn agir(w: &mut World, acao: &str, valor: f32, eixo: glam::Vec2, params: ValueMap) {
+pub(super) fn agir(w: &mut World, acao: &str, valor: f32, eixo: glam::Vec2, params: ValueMap) {
     w.apply_input(&InputEvent::Acao {
         entidade: "heroi".into(),
         acao: acao.into(),
@@ -81,7 +81,7 @@ fn agir(w: &mut World, acao: &str, valor: f32, eixo: glam::Vec2, params: ValueMa
 }
 
 /// Passos dados e tipos de evento vistos.
-fn rodar(w: &mut World, n: u32) -> Vec<WorldEvent> {
+pub(super) fn rodar(w: &mut World, n: u32) -> Vec<WorldEvent> {
     let mut v = Vec::new();
     for _ in 0..n {
         v.extend(w.step().iter().cloned());
@@ -95,7 +95,7 @@ fn tem(v: &[WorldEvent], tipo: &str, origem: &str, alvo: &str) -> bool {
 }
 
 /// Partículas de um material numa grade a partir do canto.
-fn encher(w: &mut World, material: &str, canto: Vec3, n: [u32; 3], raio: f32) {
+pub(super) fn encher(w: &mut World, material: &str, canto: Vec3, n: [u32; 3], raio: f32) {
     let m = w.materiais.id(material);
     let phase: Phase = w.sim.materials.get(m).default_phase;
     for y in 0..n[1] {
@@ -258,7 +258,52 @@ fn personagem_anda_corre_pula_e_avisa() {
     }
     // `Engine::jump` nunca solta o botão: outro pedido depois vale
     agir(&mut w, "pular", 1.0, glam::Vec2::ZERO, ValueMap::new());
-    assert!(tem(&rodar(&mut w, 5), "personagem.pulou", "heroi", ""));
+    // sai do chão depois do preparo de 0,1 s
+    assert!(tem(&rodar(&mut w, 10), "personagem.pulou", "heroi", ""));
+}
+
+/// Dobra os joelhos no passo do pedido, salta 0,1 s depois e, salvo no meio disso, segue igual.
+#[test]
+fn preparo_do_pulo_vai_no_save_nos_dois_ritmos() {
+    for hz in [60.0, 120.0] {
+        let mut s: Scene = Scene::new("teste", Dim::D3);
+        (s.sim.dt, s.sim.substeps) = (1.0 / hz, 4);
+        s.entidades = vec![chao(), heroi(Vec3::ZERO)];
+        let mut w = World::from_scene(s, WorldOptions::default()).expect("mundo");
+        rodar(&mut w, 30);
+        let preparo = |w: &World| {
+            let r = w.extension::<RigidosExtension>().expect("extensão");
+            let j = &r.estado.as_ref().expect("estado").entes["heroi"].jogavel;
+            let j = j.as_ref().expect("personagem");
+            (j.p.preparo, j.joelhos)
+        };
+        agir(&mut w, "pular", 1.0, glam::Vec2::ZERO, ValueMap::new());
+        rodar(&mut w, 1);
+        assert!(preparo(&w).0.is_some() && w.no_chao("heroi") == Some(true));
+        rodar(&mut w, 2);
+        let (meio, foto) = (preparo(&w), w.snapshot("meio").expect("snapshot"));
+        assert!(meio.0.expect("preparo") > 0.0);
+        let seguir = |w: &mut World| -> Vec<(Vec3, bool)> {
+            (0..hz as u32)
+                .map(|_| {
+                    let pulou = w.step().iter().any(|e| e.tipo == "personagem.pulou");
+                    (pos(w, "heroi"), pulou)
+                })
+                .collect()
+        };
+        let a = seguir(&mut w);
+        w.restore(&foto).expect("restaurar");
+        assert_eq!(preparo(&w), meio);
+        let b = seguir(&mut w);
+        assert_eq!(a, b, "a {hz} Hz");
+        let salto = a.iter().position(|x| x.1).expect("pulou") as f32;
+        assert!(
+            ((salto + 3.0) / hz - 0.1).abs() < 1.5 / hz,
+            "a {hz} Hz: {salto}"
+        );
+        let alto = a.iter().map(|x| x.0.y).fold(0.0, f32::max);
+        assert!((alto - 1.1).abs() < 0.02, "a {hz} Hz o pulo sobe {alto}");
+    }
 }
 
 #[test]
@@ -2768,6 +2813,21 @@ fn estado_da_versao_3_guarda_os_embates() {
     WorldExtension::<()>::load_state(&mut x, &velho).expect("versão 3");
     let embates = &x.estado.as_ref().expect("estado").embates;
     assert_eq!(embates, &estado.embates);
+}
+
+/// Um estado gravado com as marcas (versão 4), antes dos pés e do preparo do pulo, abre igual.
+#[test]
+fn estado_da_versao_4_abre_sem_os_pes() {
+    let mut w = mundo(Dim::D3, vec![chao(), caixa("caixa", Vec3::Y * 2.0)]);
+    rodar(&mut w, 20);
+    let e = w.extension::<RigidosExtension>().expect("extensão");
+    let agora = WorldExtension::<()>::save_state(e).expect("estado");
+    let (v, resto): (u32, &[u8]) = postcard::take_from_bytes(&agora).expect("versão");
+    assert_eq!(v, BLOB_VERSION);
+    let antes = resto.strip_suffix(&[0, 0]).expect("pés e joelhos vazios");
+    let mut x = RigidosExtension::default();
+    WorldExtension::<()>::load_state(&mut x, &[&[4u8][..], antes].concat()).expect("versão 4");
+    assert_eq!(WorldExtension::<()>::save_state(&x).expect("estado"), agora);
 }
 
 /// Sem areia de fora, grão na folga, areia embaixo e apoio de verdade: a carga pesa uma vez só em todos.

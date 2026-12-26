@@ -114,7 +114,7 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
-  (`CampoPosto` sobre um `CampoDistancia`).
+  (`CampoPosto` sobre um `CampoDistancia`). O que eles tocam de líquido sai no máximo com a velocidade deles.
 
 **Quem nasce enterrado sai sem ganhar velocidade.** A partícula de um corpo criada, editada ou despertada ganha a marca
 `ParticleFlags::POSTA`. Se está dentro de um colisor parado, ele a põe para fora sem lhe dar velocidade nem giro, e o
@@ -382,7 +382,8 @@ A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas
 - **Ações** de personagem: `mover`, `olhar`, `pular`, `correr`, `agachar`, `subir`; de veículo:
   `acelerar`, `virar`, `frear` ou `freio_mao`, `desvirar`.
 - **Eventos**: `contato.inicio`, `contato.fim`, `sensor.entrou`, `sensor.saiu`, `animacao.fim`,
-  `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `veiculo.desvirou`, `entity.lost`.
+  `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `personagem.pisou` (`pe`, `pos`, `rumo`,
+  `velocidade`: som, pegada e animação saem dele), `veiculo.desvirou`, `entity.lost`.
 - Longe dos focos (`distancia_suspensao`, 45 m por padrão) e fora das regiões ativas, o corpo fica suspenso; a etiqueta ou
   propriedade viva `sempre_ativo` o mantém.
 
