@@ -1,4 +1,5 @@
 # CI da Evengia. Tudo roda em windows-latest: a engine é desenvolvida e testada no Windows.
+# O Rust é fixo, para uma versão nova não quebrar a CI: ao trocar, mude aqui e em versao.yml.
 # Os nomes dos jobs são os testes obrigatórios da main: ao mudar um, mude também a regra no GitHub.
 name: CI
 
@@ -32,7 +33,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
       - uses: actions/setup-dotnet@v5
@@ -52,7 +53,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -64,7 +65,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-dotnet@v5
         with:
