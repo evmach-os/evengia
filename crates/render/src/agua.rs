@@ -9,7 +9,8 @@
 
 use crate::campo::colunas::{Colunas, GotaDeColuna, Mapa};
 use crate::campo::{
-    Amostra, ESPALHA, FOLGA_BEIRA, Vistas, campo_do_liquido, campo_do_monte, onde_mudou,
+    Amostra, ESPALHA, FOLGA_BEIRA, Vistas, campo_do_liquido, campo_do_monte, malha_da_gota,
+    onde_mudou,
 };
 use crate::scene::{Solidos, SurfaceVertex};
 use crate::surface::SurfaceParams;
@@ -451,6 +452,16 @@ fn refazer<P: Ponto>(
     e.vistas.de_sempre = !e.em_colunas;
     e.vistas.virar();
     let mut sujos: BTreeSet<[i32; 3]> = BTreeSet::new();
+    // por onde andaram gotas, quando a superfície sai por coluna
+    let mut mexeu: Vec<Vec3> = Vec::new();
+    let em_colunas = e.em_colunas;
+    let mut sujar = |g: &P| {
+        if em_colunas {
+            mexeu.push(g.pos());
+        } else {
+            sujos.extend(alcance::<P>(g, h, cell));
+        }
+    };
     // as duas listas estão em ordem de identidade: anda nas duas juntas. Quem morre ou nasce suja
     // só os blocos dele, sem deslocar os outros
     let velhos = std::mem::take(&mut e.desenhados);
@@ -459,27 +470,27 @@ fn refazer<P: Ponto>(
     novos.clear();
     for g in &e.entrada {
         while let Some(d) = v.next_if(|d| d.id() < g.id()) {
-            sujos.extend(alcance::<P>(d, h, cell));
+            sujar(d);
         }
         match v.next_if(|d| d.id() == g.id()) {
             Some(d) => {
                 let lim = FOLGA * g.raio();
                 if d.pos().distance_squared(g.pos()) > lim * lim || g.mudou(d) {
-                    sujos.extend(alcance::<P>(d, h, cell));
-                    sujos.extend(alcance::<P>(g, h, cell));
+                    sujar(d);
+                    sujar(g);
                     novos.push(*g);
                 } else {
                     novos.push(*d);
                 }
             }
             None => {
-                sujos.extend(alcance::<P>(g, h, cell));
+                sujar(g);
                 novos.push(*g);
             }
         }
     }
     for d in v {
-        sujos.extend(alcance::<P>(d, h, cell));
+        sujar(d);
     }
     e.desenhados = novos;
     e.folga = velhos;
@@ -504,32 +515,41 @@ fn refazer<P: Ponto>(
     }
     let por_coluna = e.em_colunas;
     let mut planas = Vec::new();
-    if por_coluna && !sujos.is_empty() {
+    if por_coluna && !(sujos.is_empty() && mexeu.is_empty()) {
         let gotas: Vec<GotaDeColuna> = e.desenhados.iter().filter_map(P::de_coluna).collect();
         let antes: BTreeMap<(i32, i32), u64> = e.colunas.com_campo().collect();
         planas = e.colunas.montar(&gotas, params, &e.solidos.lista, e.olho);
-        let novo: BTreeSet<(i32, i32)> = (e.colunas.com_campo())
-            .filter(|(b, m)| antes.get(b) != Some(m))
-            .map(|(b, _)| b)
-            .collect();
-        if !novo.is_empty() {
-            for d in &e.desenhados {
-                sujos.extend(alcance::<P>(d, h, cell).filter(|b| novo.contains(&(b[0], b[2]))));
-            }
-        }
         let colunas = &e.colunas;
-        sujos.retain(|b| colunas.tem_campo(b[0], b[2]));
-        e.blocos.retain(|b, _| {
-            if b[1] == PLANA {
-                colunas.tem_ladrilho(b[0], b[2])
-            } else {
-                colunas.tem_campo(b[0], b[2])
-            }
+        // refaz o ladrilho com outra máscara, e aquele em que alguma gota andou ao alcance da parte 3D
+        let mut refaz: BTreeSet<(i32, i32)> = (sujos.iter().map(|b| (b[0], b[2])))
+            .chain(
+                (colunas.com_campo())
+                    .filter(|(b, m)| antes.get(b) != Some(m))
+                    .map(|(b, _)| b),
+            )
+            .filter(|(x, z)| colunas.tem_campo(*x, *z))
+            .collect();
+        let maior = e.desenhados.iter().map(P::raio).fold(0.0, f32::max);
+        let perto = h.max(ESPALHA * maior) / cell + 4.0;
+        refaz.extend(colunas.ao_alcance(&mexeu, perto, cell));
+        sujos.clear();
+        sujos.extend((e.blocos.keys()).filter(|b| b[1] > PINGOS && refaz.contains(&(b[0], b[2]))));
+        for d in &e.desenhados {
+            sujos.extend(alcance::<P>(d, h, cell).filter(|b| refaz.contains(&(b[0], b[2]))));
+        }
+        e.blocos.retain(|b, _| match b[1] {
+            PINGOS => false,
+            PLANA => colunas.tem_ladrilho(b[0], b[2]),
+            _ => colunas.tem_campo(b[0], b[2]),
         });
     }
     let mut listas: BTreeMap<[i32; 3], Vec<u32>> = sujos.iter().map(|b| (*b, Vec::new())).collect();
     if !listas.is_empty() {
+        let pingos: &[u32] = if por_coluna { e.colunas.pingos() } else { &[] };
         for (k, d) in e.desenhados.iter().enumerate() {
+            if pingos.binary_search(&(k as u32)).is_ok() {
+                continue;
+            }
             for b in alcance::<P>(d, h, cell) {
                 if let Some(l) = listas.get_mut(&b) {
                     l.push(k as u32);
@@ -543,6 +563,11 @@ fn refazer<P: Ponto>(
         .into_par_iter()
         .map(|((x, z), v, t)| ([x, PLANA, z], P::malha_plana(v, t)))
         .collect();
+    let pingos = if por_coluna {
+        malhas_dos_pingos(desenhados, e.colunas.pingos(), params)
+    } else {
+        Vec::new()
+    };
     let feitos: Vec<([i32; 3], Option<Arc<P::Malha>>)> =
         agrupar::<P>(&listas, desenhados, h, cell, por_coluna)
             .into_par_iter()
@@ -552,10 +577,11 @@ fn refazer<P: Ponto>(
                 )
             })
             .chain(planas)
+            .chain(pingos)
             .collect();
     if let Some(f) = ao_montar {
         feitos
-            .iter()
+            .par_iter()
             .filter_map(|(_, m)| m.as_ref())
             .for_each(|m| f(m));
     }
@@ -578,6 +604,45 @@ type Grupo = Vec<[i32; 3]>;
 
 /// Altura de bloco reservada às malhas por coluna.
 const PLANA: i32 = i32::MIN;
+
+/// E às gotas que caem longe das outras.
+const PINGOS: i32 = PLANA + 1;
+
+/// As gotas isoladas no ar, juntas por ladrilho.
+fn malhas_dos_pingos<P: Ponto>(
+    pontos: &[P],
+    ids: &[u32],
+    params: &SurfaceParams,
+) -> Vec<([i32; 3], Option<Arc<P::Malha>>)> {
+    let lado = params.cell_size.max(1e-4) * P::BLOCO as f32;
+    let mut por_ladrilho: BTreeMap<[i32; 3], Vec<u32>> = BTreeMap::new();
+    for i in ids {
+        let p = pontos[*i as usize].pos() / lado;
+        let k = [p.x.floor() as i32, PINGOS, p.z.floor() as i32];
+        por_ladrilho.entry(k).or_default().push(*i);
+    }
+    por_ladrilho
+        .into_par_iter()
+        .map(|(k, ids)| {
+            let (mut v, mut t) = (Vec::new(), Vec::new());
+            for i in &ids {
+                let g = &pontos[*i as usize];
+                let a = Amostra {
+                    p: g.pos(),
+                    r: g.raio(),
+                    fio: g.fio(),
+                    seca: false,
+                    rala: g.ralo(),
+                };
+                let (w, u) = malha_da_gota(&a, params);
+                let n = v.len() as u32;
+                v.extend(w);
+                t.extend(u.into_iter().map(|i| i + n));
+            }
+            (k, P::malha(v, t, pontos, &ids, params, &[], None))
+        })
+        .collect()
+}
 
 /// Maior campo montado de uma vez, em pontos.
 const CAMPO_UNIDO: f32 = 300_000.0;
@@ -624,10 +689,12 @@ fn agrupar<P: Ponto>(
     let mut grupos: BTreeMap<[i32; 3], Grupo> = BTreeMap::new();
     for (k, _) in cheios() {
         let par = if P::BLOCO > 32 { 1 } else { 2 };
-        grupos
-            .entry(k.map(|x| x.div_euclid(par)))
-            .or_default()
-            .push(*k);
+        let mut g = k.map(|x| x.div_euclid(par));
+        if por_coluna {
+            // a parte 3D é rasa: um andar só, sem repetir a folga em cada um
+            g[1] = 0;
+        }
+        grupos.entry(g).or_default().push(*k);
     }
     vazios().chain(grupos.into_values()).collect()
 }
@@ -909,12 +976,26 @@ fn tingir(v: &[SurfaceVertex], ids: &[u32], gotas: &[Gota], h: f32) -> Vec<Verti
         .fold(0.0, f32::max);
     let lado = h.max(VIZINHA * maior).max(ESPALHA * maior);
     let chave = |p: Vec3| (p / lado).floor().as_ivec3();
-    let mut grade: HashMap<IVec3, Vec<u32>> = HashMap::new();
+    if v.is_empty() {
+        return Vec::new();
+    }
+    // grade direta: são 27 consultas por vértice
+    let (mut a, mut b) = (IVec3::MAX, IVec3::MIN);
+    for v in v {
+        let k = chave(Vec3::from_array(v.position));
+        (a, b) = (a.min(k - 1), b.max(k + 2));
+    }
+    let n = (b - a).max(IVec3::ZERO);
+    let em = |k: IVec3| {
+        let k = k - a;
+        (k.cmpge(IVec3::ZERO).all() && k.cmplt(n).all())
+            .then(|| ((k.z * n.y + k.y) * n.x + k.x) as usize)
+    };
+    let mut grade: Vec<Vec<u32>> = vec![Vec::new(); n.element_product().max(0) as usize];
     for &i in ids {
-        grade
-            .entry(chave(gotas[i as usize].pos))
-            .or_default()
-            .push(i);
+        if let Some(k) = em(chave(gotas[i as usize].pos)) {
+            grade[k].push(i);
+        }
     }
     v.iter()
         .map(|v| {
@@ -928,7 +1009,7 @@ fn tingir(v: &[SurfaceVertex], ids: &[u32], gotas: &[Gota], h: f32) -> Vec<Verti
             for dz in -1..=1 {
                 for dy in -1..=1 {
                     for dx in -1..=1 {
-                        let Some(l) = grade.get(&(c + IVec3::new(dx, dy, dz))) else {
+                        let Some(l) = em(c + IVec3::new(dx, dy, dz)).map(|k| &grade[k]) else {
                             continue;
                         };
                         for &i in l {
@@ -1132,6 +1213,50 @@ mod tests {
             }
         }
         assert!(iguais > 100, "{iguais}");
+    }
+
+    /// Um pingo longe de tudo tem a mesma forma de quando ia no campo, e a água embaixo dele continua por colunas.
+    #[test]
+    fn pingo_isolado_nao_leva_o_lago_para_o_campo() {
+        let lago = tanque(60, 8, 60);
+        let mut com = lago.clone();
+        let mut pingo = gota(lago.len() as u32, Vec3::new(3.02, 1.7, 3.01));
+        pingo.fio = Vec3::Y * 0.6 * R;
+        com.push(pingo);
+        let monta = |g: &[Gota], colunas: bool| {
+            let mut a = AguaBlocos::default();
+            a.em_colunas(colunas);
+            a.atualizar(g, &params(), &piso_plano(), true);
+            a
+        };
+        let no_campo = |a: &AguaBlocos| -> Vec<[i32; 3]> {
+            let e = a.estado.as_ref().expect("parada");
+            e.blocos.keys().filter(|b| b[1] > PINGOS).copied().collect()
+        };
+        let no_ar = |a: &AguaBlocos| -> Vec<Vec3> {
+            (a.blocos().iter().flat_map(|b| &b.vertices))
+                .map(|v| Vec3::from_array(v.position))
+                .filter(|p| p.y > 1.2)
+                .collect()
+        };
+        let (sem, colunas, campo) = (monta(&lago, true), monta(&com, true), monta(&com, false));
+        assert_eq!(no_campo(&colunas), no_campo(&sem));
+        let (x, y) = (no_ar(&colunas), no_ar(&campo));
+        assert!(
+            x.len() > 20 && x.len() == y.len(),
+            "{} e {}",
+            x.len(),
+            y.len()
+        );
+        let longe = (x.iter())
+            .map(|p| y.iter().map(|q| p.distance(*q)).fold(f32::MAX, f32::min))
+            .fold(0.0, f32::max);
+        println!(
+            "{} vértices, diferença máxima {:.4} mm",
+            x.len(),
+            longe * 1000.0
+        );
+        assert!(longe < 1e-4, "{longe} m");
     }
 
     /// Poça de até 40 m² fica inteira na malha de sempre; a que já é poça só deixa de ser bem acima disso.

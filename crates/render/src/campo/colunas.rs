@@ -122,6 +122,8 @@ pub(crate) struct Colunas {
     ate_barata: Vec<Vec<[i8; 2]>>,
     /// Colunas que estavam numa poça rasa na última tarefa.
     em_poca: HashMap<(i32, i32), Vec<bool>>,
+    /// Gotas no ar, longe de todas as outras, em ordem: têm malha própria e não levam a água de baixo para o campo 3D.
+    pingos: Vec<u32>,
     mapa: Option<Arc<Mapa>>,
 }
 
@@ -268,6 +270,40 @@ impl Colunas {
     /// Caixa `[x0, z0, x1, z1]`, em células, do que o campo tem de cobrir no bloco.
     pub(crate) fn caixa(&self, x: i32, z: i32) -> Option<[i32; 4]> {
         self.campo.get(&(x, z)).copied()
+    }
+
+    /// Junta os ladrilhos cuja parte 3D está a até `perto` colunas de algum dos pontos.
+    pub(crate) fn ao_alcance(
+        &self,
+        pontos: &[Vec3],
+        perto: f32,
+        cell: f32,
+    ) -> std::collections::BTreeSet<(i32, i32)> {
+        // por pedaços de poucas colunas: são milhares de gotas para dezenas de ladrilhos
+        const PEDACO: i32 = 4;
+        let folga = perto.ceil() as i32 + PEDACO;
+        let onde: std::collections::BTreeSet<(i32, i32)> = (pontos.iter())
+            .map(|p| (p / (cell * PEDACO as f32)).floor())
+            .map(|p| (p.x as i32 * PEDACO, p.z as i32 * PEDACO))
+            .collect();
+        (self.campo.iter())
+            .filter(|(_, b)| {
+                (onde.range((b[0] - folga, i32::MIN)..=(b[2] + folga, i32::MAX)))
+                    .any(|(_, z)| *z >= b[1] - folga && *z <= b[3] + folga)
+            })
+            .map(|(c, _)| *c)
+            .collect()
+    }
+
+    pub(crate) fn pingos(&self) -> &[u32] {
+        &self.pingos
+    }
+
+    /// Que colunas da janela são do campo 3D.
+    pub(super) fn do_campo(&self, x0: i32, z0: i32, nx: usize, nz: usize) -> Vec<bool> {
+        (0..nx * nz)
+            .map(|i| self.coluna(x0 + (i % nx) as i32, z0 + (i / nx) as i32).tipo == Tipo::Campo)
+            .collect()
     }
 
     fn coluna(&self, x: i32, z: i32) -> Feita {
@@ -437,6 +473,18 @@ impl Colunas {
                 (p, !a.rala || (alto > 2.6 && abaixo < 0.2))
             })
             .collect();
+        // solta e sem ninguém no alcance do núcleo: a soma no centro dela é só dela
+        self.pingos = (gotas.par_iter().zip(&pousos).enumerate())
+            .filter(|(_, (g, (q, solta)))| {
+                let so_ela = 8.0 * g.r * g.r * g.r * wnorm;
+                *solta && g.rala && q.is_none() && g.p.is_finite() && soma_em(g.p) < 1.001 * so_ela
+            })
+            .map(|(i, _)| i as u32)
+            .collect();
+        // em ordem crescente, como as listas
+        for l in listas.values_mut() {
+            l.retain(|i| self.pingos.binary_search(i).is_err());
+        }
         // ---- cada coluna
         let mut velhas = std::mem::take(&mut self.memorias);
         let memorias: Vec<Memoria> = (chaves.iter())
@@ -672,29 +720,28 @@ impl Colunas {
             },
             maior,
         );
+        // A malha 3D velha continua casada com as colunas enquanto a máscara dela for a mesma: a placa soma o que elas
+        // subiram. Fora da janela da placa a altura também conta
+        let na_janela = |c: &(i32, i32)| {
+            self.mapa.as_ref().is_some_and(|m| {
+                [(c.0, 0), (c.1, 1)].iter().all(|(c, e)| {
+                    let a = c * T - m.de[*e];
+                    a >= T && a + 2 * T <= m.n[*e] as i32
+                })
+            })
+        };
         self.marca = (self.campo.keys())
             .map(|c| {
                 let m = moldura(*c, &onde, &feitas, VAZIA);
-                let ate = moldura(*c, &onde, &self.ate_barata, LONGE);
-                let h = m
-                    .iter()
-                    .zip(&ate)
-                    .enumerate()
-                    .fold(SEMENTE, |h, (i, (f, d))| {
-                        let h = misto(misto(h, f.tipo as u32), f.topo.to_bits());
-                        if f.tipo != Tipo::Campo || *d == LONGE {
-                            return h;
-                        }
-                        // a coluna em que a emenda se amarra pode estar fora daqui
-                        let x = c.0 * T + (i % W) as i32 - 1 + i32::from(d[0]);
-                        let z = c.1 * T + (i / W) as i32 - 1 + i32::from(d[1]);
-                        onde.get(&(x.div_euclid(T), z.div_euclid(T)))
-                            .map_or(h, |k| {
-                                let f =
-                                    &feitas[*k][(z.rem_euclid(T) * T + x.rem_euclid(T)) as usize];
-                                misto(h, f.topo.to_bits())
-                            })
-                    });
+                let alturas = !na_janela(c);
+                let h = m.iter().fold(SEMENTE, |h, f| {
+                    let h = misto(h, f.tipo as u32);
+                    if alturas {
+                        misto(h, f.topo.to_bits())
+                    } else {
+                        h
+                    }
+                });
                 (*c, h)
             })
             .collect();
@@ -1469,12 +1516,12 @@ impl Ladrilho<'_> {
                         let (a, b) = (k as usize % FINOS, (k as usize + 1) % FINOS);
                         let (a, b) = (fino(a), fino(b));
                         let meio = a + (b - a) * k.fract();
-                        let chega =
-                            if !redondas || (a - b).abs() > cell || (meio - l).abs() < 0.3 * cell {
-                                livre(-d.with_y(0.0) / l, l)
-                            } else {
-                                meio
-                            };
+                        // na tela a altura vem da placa: contra terreno, a direção entre duas olhadas basta
+                        let chega = if redondas {
+                            meio
+                        } else {
+                            livre(-d.with_y(0.0) / l, l)
+                        };
                         peso = 1.0 - ((l - chega) / (SOME * q.r)).clamp(0.0, 1.0);
                         if peso <= 0.0 {
                             continue;
