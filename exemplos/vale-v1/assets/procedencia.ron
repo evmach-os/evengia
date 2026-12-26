@@ -15,5 +15,8 @@
         "assets/pessoas/tex/visitante_pele.jpg": (origem: "importado", licenca: "CC0-1.0", pedido: "MakeHuman system assets (via MPFB), peça visitante_pele, recolorida por templates/ferramentas/gente", data: "2026-12-25T00:00:00Z"),
         "assets/pessoas/visitante.bin": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/gente, pessoa visitante: corpo e peças do MakeHuman/MPFB (CC0), modeladas, reduzidas e animadas pelo roteiro", data: "2026-12-25T00:00:00Z"),
         "assets/pessoas/visitante.gltf": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/gente, pessoa visitante: corpo e peças do MakeHuman/MPFB (CC0), modeladas, reduzidas e animadas pelo roteiro", data: "2026-12-25T00:00:00Z"),
+        "assets/rocha_a.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/vestir_cenas.py", data: "2026-12-23T00:00:00Z"),
+        "assets/rocha_b.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/vestir_cenas.py", data: "2026-12-23T00:00:00Z"),
+        "assets/rocha_c.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/vestir_cenas.py", data: "2026-12-23T00:00:00Z"),
     },
 )
