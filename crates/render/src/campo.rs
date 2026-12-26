@@ -11,6 +11,11 @@ use crate::surface::{SurfaceParams, mc_field_range};
 use glam::Vec3;
 use rayon::prelude::*;
 use sim_core::{Aabb, Collider, StaticCollider};
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
+pub(crate) mod colunas;
+use colunas::Colunas;
 
 /// Um ponto do material.
 #[derive(Clone, Copy, Debug)]
@@ -546,6 +551,8 @@ pub(crate) struct Campo {
     g: Grade,
     dens: Vec<f32>,
     folga: [usize; 3],
+    /// Células do campo quando o resto sai por coluna.
+    so: Option<Vec<bool>>,
 }
 
 impl Campo {
@@ -565,7 +572,170 @@ impl Campo {
         if faixa.iter().any(|(a, b)| a >= b) {
             return (Vec::new(), Vec::new());
         }
-        mc_field_range(&self.dens, g.n, g.origem, g.cell, params.iso, faixa)
+        mc_field_range(
+            &self.dens,
+            g.n,
+            g.origem,
+            g.cell,
+            params.iso,
+            faixa,
+            self.so.as_deref(),
+        )
+    }
+}
+
+/// Onde a forma dos sólidos mudou de uma lista para a outra; `None` = em toda parte.
+pub(crate) fn onde_mudou(velha: &[StaticCollider], nova: &[StaticCollider]) -> Option<Vec<Aabb>> {
+    /// Lado do pedaço de mapa de alturas, em células: uma pegada não junta a margem inteira.
+    const PEDACO: usize = 8;
+    const MAIS: usize = 256;
+    let igual = |a: &StaticCollider, b: &StaticCollider| a.shape == b.shape;
+    let ini = (velha.iter().zip(nova))
+        .take_while(|(a, b)| igual(a, b))
+        .count();
+    let (velha, nova) = (&velha[ini..], &nova[ini..]);
+    let fim = (velha.iter().rev().zip(nova.iter().rev()))
+        .take_while(|(a, b)| igual(a, b))
+        .count();
+    let (velha, nova) = (&velha[..velha.len() - fim], &nova[..nova.len() - fim]);
+    let mut caixas = Vec::new();
+    let mut por = |c: &Collider| -> Option<()> {
+        if matches!(c, Collider::Plane { .. }) {
+            return None;
+        }
+        caixas.push(c.aabb());
+        Some(())
+    };
+    let pares = velha.len() == nova.len();
+    let mut pedacos = Vec::new();
+    for (i, a) in velha.iter().enumerate() {
+        let b = nova.get(i).filter(|_| pares);
+        if b.is_some_and(|b| igual(a, b)) {
+            continue;
+        }
+        if let (Collider::Heightfield(p), Some(Collider::Heightfield(q))) =
+            (&a.shape, b.map(|b| &b.shape))
+            && (p.origin, p.cell, p.nx, p.nz) == (q.origin, q.cell, q.nx, q.nz)
+            && p.heights.len() == q.heights.len()
+            && p.nx > 0
+        {
+            let nx = p.nx as usize;
+            let mut meus: std::collections::BTreeMap<(usize, usize), Aabb> = Default::default();
+            for (k, _) in
+                (p.heights.iter().zip(&q.heights).enumerate()).filter(|(_, (a, b))| a != b)
+            {
+                let (x, z) = (k % nx, k / nx);
+                let o = p.origin + Vec3::new(x as f32, 0.0, z as f32) * p.cell;
+                // a altura vale até a amostra vizinha, e a normal olha meia célula além
+                let m = Vec3::splat(1.6 * p.cell).with_y(f32::MAX);
+                let c = meus.entry((z / PEDACO, x / PEDACO)).or_insert(Aabb::EMPTY);
+                c.grow(o.with_y(0.0) - m);
+                c.grow(o.with_y(0.0) + m);
+            }
+            pedacos.extend(meus.into_values());
+            continue;
+        }
+        por(&a.shape)?;
+        if let Some(b) = b {
+            por(&b.shape)?;
+        }
+    }
+    if !pares {
+        nova.iter().try_for_each(|b| por(&b.shape))?;
+    }
+    caixas.append(&mut pedacos);
+    (caixas.len() <= MAIS).then_some(caixas)
+}
+
+/// Direções em que se olha até a parede: as da volta, e entre elas as das gotas.
+const FINOS: usize = 48;
+
+/// Até onde se vai pelo chão em volta de uma coluna.
+#[derive(Clone)]
+struct Vista {
+    /// Altura do piso e raio da água, nos passos em que são arredondados.
+    piso: i32,
+    raio: i32,
+    /// Por direção, m; `NAN` = ainda não olhada.
+    ate: [f32; FINOS],
+    vez: u32,
+}
+
+/// As vistas das colunas, de uma tarefa para a outra: o chão não muda, e marchar nele é o que mais custa na água
+/// rasa sobre terreno. O valor depende só da coluna, nunca de quando foi olhada: blocos vizinhos leem o mesmo.
+#[derive(Default)]
+pub(crate) struct Vistas {
+    faixas: [Mutex<HashMap<(i32, i32), Vista>>; 32],
+    vez: u32,
+    /// Sem memória nem arredondamento, uma marcha por gota: a conta de referência.
+    #[cfg(test)]
+    exata: bool,
+    /// A película como ela é sem as colunas: nada guardado, e a gota atrás de uma lombada sai de uma vez.
+    pub(crate) de_sempre: bool,
+}
+
+impl Vistas {
+    /// Colunas guardadas (uns 25 MB).
+    const MAIOR: usize = 120_000;
+    /// Tarefas sem uso até uma coluna ser largada: a água saiu dali ou saiu de vista.
+    const IDADE: u32 = 256;
+
+    fn guarda(&self) -> bool {
+        #[cfg(test)]
+        if self.exata {
+            return false;
+        }
+        !self.de_sempre
+    }
+
+    fn faixa(&self, k: (i32, i32)) -> std::sync::MutexGuard<'_, HashMap<(i32, i32), Vista>> {
+        let i = (k.1 as u32 ^ (k.0 as u32 >> 3)) as usize % self.faixas.len();
+        self.faixas[i]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// O chão ou o tamanho da célula mudou.
+    pub(crate) fn esquecer(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Antes de cada tarefa: larga o que não se usa há [`Vistas::IDADE`] tarefas e, passando do limite, tudo o que
+    /// a última não usou.
+    pub(crate) fn virar(&mut self) {
+        let vez = self.vez;
+        self.vez = vez.wrapping_add(1);
+        let cheia = self.guardadas() > Self::MAIOR;
+        if !cheia && !vez.is_multiple_of(64) {
+            return;
+        }
+        let idade = if cheia { 0 } else { Self::IDADE };
+        for m in &mut self.faixas {
+            let m = m.get_mut().unwrap_or_else(PoisonError::into_inner);
+            m.retain(|_, v| vez.wrapping_sub(v.vez) <= idade);
+        }
+    }
+
+    /// O chão mudou só dentro destas caixas: saem as colunas de onde se enxerga alguma.
+    pub(crate) fn esquecer_em(&mut self, caixas: &[Aabb], cell: f32) {
+        for m in &mut self.faixas {
+            let m = m.get_mut().unwrap_or_else(PoisonError::into_inner);
+            m.retain(|(x, z), v| {
+                let (x, z) = (*x as f32 * cell, *z as f32 * cell);
+                let l = (ESPALHA * 0.01 * v.raio as f32 + 1.0) * cell;
+                !(caixas.iter()).any(|b| {
+                    x + l >= b.min.x && x - l <= b.max.x && z + l >= b.min.z && z - l <= b.max.z
+                })
+            });
+        }
+    }
+
+    /// Quantas colunas estão guardadas.
+    pub(crate) fn guardadas(&mut self) -> usize {
+        self.faixas
+            .iter_mut()
+            .map(|m| m.get_mut().unwrap_or_else(PoisonError::into_inner).len())
+            .sum()
     }
 }
 
@@ -577,6 +747,8 @@ pub(crate) fn campo_do_liquido(
     min: Vec3,
     max: Vec3,
     solidos: &[StaticCollider],
+    vistas: &Vistas,
+    colunas: Option<&Colunas>,
 ) -> Option<Campo> {
     let h = params.kernel_radius.max(1e-4);
     // na vertical, o piso da camada rasa tem de caber na grade
@@ -595,13 +767,17 @@ pub(crate) fn campo_do_liquido(
     if !vizinhos.is_empty() {
         let lama = colunas_de_lama(&g, pontos, h);
         rasar(&g, &mut dens, &vizinhos, params.iso, &lama);
-        espalhar(&g, &mut dens, &soma, pontos, &vizinhos, params.iso);
+        espalhar(&g, &mut dens, &soma, pontos, &vizinhos, params.iso, vistas);
     }
-    Some(Campo { g, dens, folga })
+    let so = colunas.map(|c| c.deitar_no_campo(&g, &mut dens, params.iso));
+    Some(Campo { g, dens, folga, so })
 }
 
 /// Raio em que a água rasa de uma partícula se espalha no piso, em raios dela.
 pub(crate) const ESPALHA: f32 = 6.0;
+
+/// Quanto, em raios da gota, o chão pode tapar do caminho até ela antes de ela deixar de contar.
+const SOME: f32 = 0.6;
 
 /// Partícula de água perto do piso.
 struct Pousada {
@@ -642,6 +818,7 @@ fn espalhar(
     pontos: &[Amostra],
     solidos: &[Perto<'_>],
     iso: f32,
+    vistas: &Vistas,
 ) {
     let [nx, ny, nz] = g.n;
     let passo = 0.5 * g.cell;
@@ -735,8 +912,8 @@ fn espalhar(
         min: f32::MAX,
         max: f32::MIN,
     };
-    let juntar = |s: &mut Soma, q: &Pousada, d: Vec3| {
-        let e = q.espessura(d.x * d.x + d.z * d.z);
+    let juntar = |s: &mut Soma, q: &Pousada, d: Vec3, peso: f32| {
+        let e = q.espessura(d.x * d.x + d.z * d.z) * peso;
         if e > 0.0 {
             let y = q.piso_em(d);
             s.esp += e;
@@ -755,7 +932,23 @@ fn espalhar(
         };
         for z in faixa(q.p.z, g.origem.z, nz) {
             for x in faixa(q.p.x, g.origem.x, nx) {
-                juntar(&mut somas[z * nx + x], q, g.ponto(x, 0, z) - q.p);
+                juntar(&mut somas[z * nx + x], q, g.ponto(x, 0, z) - q.p, 1.0);
+            }
+        }
+    }
+    // quais alcançam cada pedaço de 8 x 8 colunas, na ordem de sempre: a soma não muda
+    const PEDACO: usize = 8;
+    let pedacos_x = nx.div_ceil(PEDACO);
+    let mut por_pedaco: Vec<Vec<u32>> = vec![Vec::new(); pedacos_x * nz.div_ceil(PEDACO)];
+    for (k, q) in pousadas.iter().enumerate() {
+        let alcance = ESPALHA * q.r + g.cell;
+        let faixa = |c: f32, o: f32, m: usize| {
+            let v = |d: f32| ((c + d - o) / g.cell).clamp(0.0, m as f32 - 1.0) as usize / PEDACO;
+            v(-alcance)..=v(alcance)
+        };
+        for z in faixa(q.p.z, g.origem.z, nz) {
+            for x in faixa(q.p.x, g.origem.x, nx) {
+                por_pedaco[z * pedacos_x + x].push(k as u32);
             }
         }
     }
@@ -790,6 +983,31 @@ fn espalhar(
             // contra caixa a conta é direta; contra o resto, marcha
             let caixa = |s: &Perto<'_>| matches!(s.forma, Collider::Box { .. });
             let redondas = !paredes.iter().all(|s| caixa(s));
+            // na marcha, a altura e o raio são arredondados: a mesma coluna dá sempre a mesma vista
+            let (alto, largo) = (0.02 * g.cell, 0.01 * g.cell);
+            let (k_piso, k_raio) = ((chao / alto).round(), (raio / largo).round().max(1.0));
+            let guarda = redondas && vistas.guarda();
+            let (em_pe, raio, alcance) = if guarda {
+                let r = k_raio * largo;
+                (c.with_y(k_piso * alto + 0.5 * r), r, ESPALHA * r)
+            } else {
+                (em_pe, raio, alcance)
+            };
+            let chave = (g.primeira[0] + x as i32, g.primeira[2] + z as i32);
+            let mut vista = Vista {
+                piso: k_piso as i32,
+                raio: k_raio as i32,
+                ate: [f32::NAN; FINOS],
+                vez: vistas.vez,
+            };
+            let mut nova = false;
+            if guarda
+                && let Some(v) = vistas.faixa(chave).get_mut(&chave)
+                && (v.piso, v.raio) == (vista.piso, vista.raio)
+            {
+                v.vez = vistas.vez;
+                vista.ate = v.ate;
+            }
             let ate_parede = |q: Vec3| {
                 (paredes.iter())
                     .filter(|s| !caixa(s))
@@ -819,9 +1037,23 @@ fn espalhar(
                     t = (t + (0.7 * d).max(0.1 * raio)).min(ate);
                 }
             };
-            let ate: [f32; RAIOS] = std::array::from_fn(|k| {
-                let (a, b) = (k as f32 / RAIOS as f32 * std::f32::consts::TAU).sin_cos();
+            let rumo = |k: usize, n: usize| {
+                let (a, b) = (k as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
                 livre(Vec3::new(b, 0.0, a), alcance)
+            };
+            let mut fino = |k: usize| {
+                if vista.ate[k].is_nan() {
+                    vista.ate[k] = rumo(k, FINOS);
+                    nova = true;
+                }
+                vista.ate[k]
+            };
+            let ate: [f32; RAIOS] = std::array::from_fn(|k| {
+                if guarda {
+                    fino(k * (FINOS / RAIOS))
+                } else {
+                    rumo(k, RAIOS)
+                }
             });
             let menor = ate.iter().copied().fold(f32::MAX, f32::min);
             let volta = ate
@@ -830,22 +1062,53 @@ fn espalhar(
                 .sum::<f32>()
                 / RAIOS as f32;
             let mut perto = NADA;
-            for q in &pousadas {
+            for k in &por_pedaco[z / PEDACO * pedacos_x + x / PEDACO] {
+                let q = &pousadas[*k as usize];
                 let d = c - q.p;
                 let l = d.x * d.x + d.z * d.z;
                 if l >= (ESPALHA * q.r).powi(2) || (q.piso_em(d) - chao).abs() > folga {
                     continue;
                 }
                 let l = l.sqrt();
+                let mut peso = 1.0;
                 if l > menor {
                     let k = (-d.z).atan2(-d.x) / std::f32::consts::TAU * RAIOS as f32;
                     let k = k.rem_euclid(RAIOS as f32);
                     let (a, b) = (k as usize % RAIOS, (k as usize + 1) % RAIOS);
-                    if l > ate[a].min(ate[b]) && livre(-d.with_y(0.0) / l, l) < l {
-                        continue;
+                    if l > ate[a].min(ate[b]) {
+                        let chega = if guarda {
+                            let k = k * (FINOS / RAIOS) as f32;
+                            let (a, b) = (k as usize % FINOS, (k as usize + 1) % FINOS);
+                            let (a, b) = (fino(a), fino(b));
+                            let meio = a + (b - a) * k.fract();
+                            // junto de uma quina, ou por pouco: a conta certa
+                            if (a - b).abs() > g.cell || (meio - l).abs() < 0.3 * g.cell {
+                                livre(-d.with_y(0.0) / l, l)
+                            } else {
+                                meio
+                            }
+                        } else {
+                            livre(-d.with_y(0.0) / l, l)
+                        };
+                        if vistas.de_sempre {
+                            if chega < l {
+                                continue;
+                            }
+                            juntar(&mut perto, q, d, 1.0);
+                            continue;
+                        }
+                        // a que some atrás de uma lombada sai aos poucos: contar ou não contar faria a beira pular.
+                        // O meio dela nunca está tão perto do outro lado de uma parede
+                        peso = 1.0 - ((l - chega) / (SOME * q.r)).clamp(0.0, 1.0);
+                        if peso <= 0.0 {
+                            continue;
+                        }
                     }
                 }
-                juntar(&mut perto, q, d);
+                juntar(&mut perto, q, d, peso);
+            }
+            if nova {
+                vistas.faixa(chave).insert(chave, vista);
             }
             s = perto;
             let volta = volta.max(0.2);
@@ -1504,7 +1767,12 @@ pub(crate) fn campo_do_monte(
         }
         dens.iter_mut().zip(d).for_each(|(a, b)| *a = a.max(b));
     }
-    Some(Campo { g, dens, folga: f })
+    Some(Campo {
+        g,
+        dens,
+        folga: f,
+        so: None,
+    })
 }
 
 /// Pontos logo abaixo da face de um sólido repetem o valor de fora.
@@ -1553,7 +1821,7 @@ mod tests {
         max: Vec3,
         s: &[StaticCollider],
     ) -> (Vec<SurfaceVertex>, Vec<u32>) {
-        campo_do_liquido(p, q, min, max, s)
+        campo_do_liquido(p, q, min, max, s, &Vistas::default(), None)
             .map_or_else(Default::default, |c| c.malha(TUDO.0, TUDO.1, q))
     }
 
@@ -1613,6 +1881,319 @@ mod tests {
             caixa(Vec3::new(0.5, 0.5, 1.0 + m), Vec3::new(0.5 + e, 0.5, m)),
         ];
         (v, s)
+    }
+
+    /// Água rasa num vale de terreno: com as vistas guardadas o campo é o mesmo, e a emenda entre duas caixas também.
+    #[test]
+    fn vista_guardada_nao_muda_a_pelicula_no_terreno() {
+        let (nx, nz) = (13, 13);
+        let s = [StaticCollider {
+            shape: Collider::Heightfield(sim_core::Heightfield {
+                origin: Vec3::new(-1.5, 0.0, -1.5),
+                cell: 0.25,
+                nx,
+                nz,
+                heights: (0..nx * nz)
+                    .map(|i| 0.45 * ((i % nx) as f32 * 0.25 - 1.5).abs())
+                    .collect(),
+            }),
+            material: MaterialId::default(),
+        }];
+        let mut p = Vec::new();
+        for i in 0..14 {
+            for k in 0..20 {
+                let (x, z) = (i as f32 * 0.1 - 0.65, k as f32 * 0.1 - 0.95);
+                p.push(Amostra {
+                    p: Vec3::new(x, 0.45 * x.abs() + R, z),
+                    r: R,
+                    fio: Vec3::ZERO,
+                    seca: false,
+                    rala: true,
+                });
+            }
+        }
+        let q = params();
+        let lado = Vec3::splat(1.6);
+        let guardadas = Vistas::default();
+        let campo = |v: &Vistas| campo_do_liquido(&p, &q, -lado, lado, &s, v, None).expect("campo");
+        let (a, b, c) = (
+            campo(&Vistas::default()),
+            campo(&guardadas),
+            campo(&guardadas),
+        );
+        assert!(
+            guardadas
+                .faixas
+                .iter()
+                .any(|m| !m.lock().expect("faixa").is_empty()),
+            "nada foi guardado"
+        );
+        assert_eq!(a.dens, b.dens);
+        assert_eq!(b.dens, c.dens);
+        // metade da caixa, com vistas de outra ordem
+        let cell = q.cell_size;
+        let meio = campo_do_liquido(&p, &q, -lado, lado.with_x(cell * 0.5), &s, &guardadas, None)
+            .expect("campo");
+        let (mut n, mut pior) = (0, 0f32);
+        for z in FOLGA_BEIRA..meio.g.n[2] - FOLGA_BEIRA {
+            for y in FOLGA_BEIRA..meio.g.n[1] - FOLGA_BEIRA {
+                for x in FOLGA_BEIRA..meio.g.n[0] - FOLGA_BEIRA {
+                    let o = |e: usize, i: usize| {
+                        (meio.g.primeira[e] + i as i32 - a.g.primeira[e]) as usize
+                    };
+                    let d =
+                        meio.dens[meio.g.em(x, y, z)] - a.dens[a.g.em(o(0, x), o(1, y), o(2, z))];
+                    pior = pior.max(d.abs());
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 1000 && pior < 1e-4, "emenda: {pior} em {n} pontos");
+    }
+
+    /// Quanto a superfície à vista (fora dos sólidos) anda de um campo para o outro, mm.
+    #[derive(Debug)]
+    struct Reguas {
+        /// Ao longo da normal, o pior ponto e a média.
+        normal: f32,
+        media: f32,
+        pontos: usize,
+        /// Quantos andam mais de 1 e de 5 mm, e o pior lugar.
+        acima: [usize; 2],
+        onde: Vec3,
+        /// Até onde a água passa do chão em cada linha, e quantas linhas têm outro número de beiras.
+        beira: f32,
+        outras: usize,
+        linhas: usize,
+    }
+
+    impl Reguas {
+        fn medir(
+            (a, sa): &(Campo, Vec<StaticCollider>),
+            (b, sb): &(Campo, Vec<StaticCollider>),
+            iso: f32,
+        ) -> Self {
+            let g = &a.g;
+            let [nx, ny, nz] = g.n;
+            // pela célula global: as grades podem começar em lugares diferentes
+            let ler = |c: &Campo, x: usize, y: usize, z: usize| {
+                let i = [x, y, z].map(|v| v as i32);
+                let k: [i32; 3] = std::array::from_fn(|e| i[e] + g.primeira[e] - c.g.primeira[e]);
+                let dentro = (0..3).all(|e| (0..c.g.n[e] as i32).contains(&k[e]));
+                if dentro {
+                    c.dens[c.g.em(k[0] as usize, k[1] as usize, k[2] as usize)]
+                } else {
+                    0.0
+                }
+            };
+            let dist = |s: &[StaticCollider], q: Vec3| {
+                (s.iter())
+                    .map(|s| s.shape.signed_distance(q).0)
+                    .fold(f32::MAX, f32::min)
+            };
+            // quanto a água passa do chão na coluna: o topo dela até o sólido; seca = -1 célula
+            let passa = |c: &Campo, s: &[StaticCollider], x: usize, z: usize| {
+                (0..ny - 1)
+                    .filter_map(|y| {
+                        let (v, w) = (ler(c, x, y, z), ler(c, x, y + 1, z));
+                        (v >= iso && w < iso).then(|| {
+                            let t = (v - iso) / (v - w);
+                            dist(s, g.ponto(x, y, z) + Vec3::Y * t * g.cell)
+                        })
+                    })
+                    .fold(-g.cell, f32::max)
+            };
+            let beiras = |c: &Campo, s: &[StaticCollider], z: usize| -> Vec<f32> {
+                let v: Vec<f32> = (FOLGA_BEIRA..nx - FOLGA_BEIRA)
+                    .map(|x| passa(c, s, x, z))
+                    .collect();
+                // mais fina que um décimo de milímetro não é água à vista
+                let v: Vec<f32> = v.iter().map(|v| v - 1e-4).collect();
+                (1..v.len())
+                    .filter(|x| (v[*x] > 0.0) != (v[x - 1] > 0.0))
+                    .map(|x| g.cell * (x as f32 + v[x - 1] / (v[x - 1] - v[x])))
+                    .collect()
+            };
+            let mut r = Self {
+                normal: 0.0,
+                media: 0.0,
+                pontos: 0,
+                acima: [0; 2],
+                onde: Vec3::ZERO,
+                beira: 0.0,
+                outras: 0,
+                linhas: 0,
+            };
+            for z in FOLGA_BEIRA..nz - FOLGA_BEIRA {
+                for y in FOLGA_BEIRA..ny - FOLGA_BEIRA {
+                    for x in FOLGA_BEIRA..nx - FOLGA_BEIRA {
+                        let v = ler(a, x, y, z);
+                        let viz = [
+                            ler(a, x + 1, y, z),
+                            ler(a, x, y + 1, z),
+                            ler(a, x, y, z + 1),
+                        ];
+                        let Some(e) = (0..3).find(|e| (viz[*e] >= iso) != (v >= iso)) else {
+                            continue;
+                        };
+                        let t = (iso - v) / (viz[e] - v);
+                        let q = g.ponto(x, y, z) + Vec3::AXES[e] * t * g.cell;
+                        if dist(sa, q) < 0.0 {
+                            continue;
+                        }
+                        let grad = (Vec3::from_array(viz) - Vec3::splat(v)).length() / g.cell;
+                        let mm = (ler(b, x, y, z) - v).abs() / grad.max(1e-6) * 1e3;
+                        if mm > r.normal {
+                            (r.normal, r.onde) = (mm, q);
+                        }
+                        r.acima[0] += usize::from(mm > 1.0);
+                        r.acima[1] += usize::from(mm > 5.0);
+                        r.media += mm;
+                        r.pontos += 1;
+                    }
+                }
+                let (p, q) = (beiras(a, sa, z), beiras(b, sb, z));
+                r.linhas += usize::from(!p.is_empty());
+                if p.len() == q.len() {
+                    r.beira =
+                        (p.iter().zip(&q)).fold(r.beira, |m, (p, q)| m.max((p - q).abs() * 1e3));
+                } else {
+                    r.outras += 1;
+                }
+            }
+            r.media /= r.pontos.max(1) as f32;
+            r
+        }
+    }
+
+    /// Contra a conta de referência, linha por linha: a margem não anda, em terreno, com parede e em caixas.
+    #[test]
+    fn vista_guardada_deixa_a_margem_no_lugar() {
+        let terreno = |f: &dyn Fn(f32, f32) -> f32| StaticCollider {
+            shape: Collider::Heightfield(sim_core::Heightfield {
+                origin: Vec3::new(-1.6, 0.0, -1.6),
+                cell: 0.2,
+                nx: 17,
+                nz: 17,
+                heights: (0..17 * 17)
+                    .map(|i| f((i % 17) as f32 * 0.2 - 1.6, (i / 17) as f32 * 0.2 - 1.6))
+                    .collect(),
+            }),
+            material: MaterialId::default(),
+        };
+        let parede = caixa(Vec3::new(0.22, 0.5, 0.0), Vec3::new(0.02, 0.5, 0.6));
+        let chao = caixa(Vec3::new(0.0, -0.2, 0.0), Vec3::new(3.0, 0.2, 3.0));
+        let casos = [
+            ("margem de 10 graus", vec![terreno(&|x, _| 0.176 * x.abs())]),
+            ("margem de 25 graus", vec![terreno(&|x, _| 0.466 * x.abs())]),
+            ("margem de 40 graus", vec![terreno(&|x, _| 0.839 * x.abs())]),
+            (
+                "margem ondulada",
+                vec![terreno(&|x, z| 0.4 * x.abs() + 0.08 * (4.0 * z).sin())],
+            ),
+            (
+                "terreno com parede",
+                vec![terreno(&|x, _| 0.4 * x.abs()), parede.clone()],
+            ),
+            ("caixas", vec![chao, parede]),
+        ];
+        let q = params();
+        let lado = Vec3::splat(1.6);
+        let (mut ruins, mut saltos) = (Vec::new(), Vec::new());
+        for (nome, s) in casos {
+            let mut p = Vec::new();
+            for i in 0..13 {
+                for k in 0..18 {
+                    let t = |m: f32| {
+                        (((i * 31 + k * 7) as f32 * m).sin() * 43758.547).fract() * 0.5 * R
+                    };
+                    let (x, z) = (
+                        i as f32 * 0.1 - 0.62 + t(12.99),
+                        k as f32 * 0.1 - 0.85 + t(78.23),
+                    );
+                    let y = (-20..60)
+                        .map(|k| k as f32 * 0.02)
+                        .find(|y| s[0].shape.signed_distance(Vec3::new(x, *y, z)).0 >= R)
+                        .expect("acima do chão");
+                    let a = Vec3::new(x, y, z);
+                    if s.iter().all(|s| s.shape.signed_distance(a).0 >= 0.8 * R) {
+                        p.push(Amostra {
+                            p: a,
+                            r: R,
+                            fio: Vec3::ZERO,
+                            seca: false,
+                            rala: true,
+                        });
+                    }
+                }
+            }
+            // o campo e os sólidos dele, andados juntos
+            let campo = |anda: Vec3, agua: Vec3, exata: bool| {
+                let p: Vec<Amostra> = (p.iter())
+                    .map(|a| Amostra {
+                        p: a.p + anda + agua,
+                        ..*a
+                    })
+                    .collect();
+                let mut s = s.clone();
+                for s in &mut s {
+                    match &mut s.shape {
+                        Collider::Heightfield(h) => h.origin += anda,
+                        Collider::Box { center, .. } => *center += anda,
+                        _ => unreachable!(),
+                    }
+                }
+                let v = Vistas {
+                    exata,
+                    ..Vistas::default()
+                };
+                let c = campo_do_liquido(&p, &q, -lado, lado, &s, &v, None).expect("campo");
+                (c, s)
+            };
+            let certo = campo(Vec3::ZERO, Vec3::ZERO, true);
+            let m = Reguas::medir(&certo, &campo(Vec3::ZERO, Vec3::ZERO, false), q.iso);
+            println!("{nome}, com a memória: {m:.2?}");
+            assert!(m.pontos > 100, "{nome}: sem água");
+            ruins.extend((m.normal > 5.0 || m.beira > 5.0 || m.outras > 0).then_some(nome));
+            // nem a conta certa pode saltar quando a água anda dois décimos de milímetro
+            for d in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let m = Reguas::medir(&certo, &campo(Vec3::ZERO, d * 2e-4, true), q.iso);
+                println!("{nome}, água andando 0,2 mm para {d}: {m:.2?}");
+                // junto de parede e em rampa forte ainda há outra conta que liga e desliga
+                saltos.extend((nome == "margem ondulada" && m.acima[1] > 0).then_some(nome));
+            }
+            // as réguas enxergam 6 mm: a da normal para cima, a da beira para o lado
+            let cima = Reguas::medir(&certo, &campo(Vec3::Y * 0.006, Vec3::ZERO, true), q.iso);
+            let lado = Reguas::medir(&certo, &campo(Vec3::X * 0.006, Vec3::ZERO, true), q.iso);
+            println!("{nome}, 6 mm para cima: {cima:.2?}\n{nome}, 6 mm para o lado: {lado:.2?}");
+            assert!(cima.normal > 5.0, "{nome}: a régua da normal não vê 6 mm");
+            assert!(lado.beira > 5.0, "{nome}: a régua da beira não vê 6 mm");
+        }
+        assert!(ruins.is_empty(), "a margem andou: {ruins:?}");
+        assert!(saltos.is_empty(), "a conta salta: {saltos:?}");
+    }
+
+    /// O que a água não usa mais sai da memória, e ela tem teto.
+    #[test]
+    fn vistas_velhas_saem() {
+        let vista = |vez| Vista {
+            piso: 0,
+            raio: 1,
+            ate: [0.0; FINOS],
+            vez,
+        };
+        let mut v = Vistas::default();
+        v.faixa((1, 1)).insert((1, 1), vista(0));
+        for k in 1..=Vistas::IDADE + 128 {
+            v.virar();
+            v.faixa((2, 2)).insert((2, 2), vista(k));
+        }
+        assert_eq!(v.guardadas(), 1, "a que ninguém olhou ficou");
+        for x in 0..Vistas::MAIOR as i32 + 10 {
+            v.faixa((x, 9)).insert((x, 9), vista(0));
+        }
+        v.virar();
+        assert!(v.guardadas() <= Vistas::MAIOR);
     }
 
     #[test]
@@ -2104,6 +2685,7 @@ mod tests {
         ];
         let h = q.kernel_radius;
         let lado = 24.0 * q.cell_size;
+        let vistas = Vistas::default();
         let mut ms = [0f64; 8];
         let voltas = 20;
         for _ in 0..voltas {
@@ -2129,10 +2711,15 @@ mod tests {
             marca(&mut ms, 3);
             rasar(&g, &mut d, &v, q.iso, &vec![false; g.n[0] * g.n[2]]);
             marca(&mut ms, 4);
-            espalhar(&g, &mut d, &soma, &p, &v, q.iso);
+            espalhar(&g, &mut d, &soma, &p, &v, q.iso, &vistas);
             marca(&mut ms, 7);
             ms[6] += g.n.iter().product::<usize>() as f64 * 1e-6;
-            let c = Campo { g, dens: d, folga };
+            let c = Campo {
+                g,
+                dens: d,
+                folga,
+                so: None,
+            };
             std::hint::black_box(c.malha(TUDO.0, TUDO.1, &q));
             marca(&mut ms, 5);
         }

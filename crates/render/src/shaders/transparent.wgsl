@@ -27,7 +27,37 @@ struct WIn {
     @location(2) tint: vec4<f32>,
     // x 0 água limpa, 1 lama; y água batida; z 1/espessura da gota solta, 1/m (0 = volume)
     @location(3) extra: vec3<f32>,
+    // coluna que o vértice acompanha: x e z no mundo, altura dela na malha, quanto
+    @location(4) amarra: vec4<f32>,
 };
+
+// as colunas que a placa refaz entre uma malha e outra
+struct Colunas {
+    origem: vec2<f32>,
+    celula: f32,
+    // 0 = não há: vale a malha
+    ligado: f32,
+    n: vec2<u32>,
+    folga: vec2<u32>,
+};
+@group(2) @binding(0) var<uniform> colunas: Colunas;
+// altura, espuma, 1 = achada agora
+@group(2) @binding(1) var<storage, read> alturas: array<vec4<f32>>;
+
+const SEM_ALTURA: f32 = -1e8;
+
+fn coluna(c: vec2<i32>) -> vec4<f32> {
+    if (any(c < vec2<i32>(0)) || any(c >= vec2<i32>(colunas.n))) {
+        return vec4<f32>(-1e9, 0.0, 0.0, 0.0);
+    }
+    return alturas[u32(c.y) * colunas.n.x + u32(c.x)];
+}
+
+fn normal_da_coluna(c: vec2<i32>, y: f32) -> vec3<f32> {
+    let v = vec4<f32>(coluna(c - vec2<i32>(1, 0)).x, coluna(c + vec2<i32>(1, 0)).x, coluna(c - vec2<i32>(0, 1)).x, coluna(c + vec2<i32>(0, 1)).x);
+    let h = select(v, vec4<f32>(y), v < vec4<f32>(SEM_ALTURA));
+    return normalize(vec3<f32>(h.x - h.y, 2.0 * colunas.celula, h.z - h.w));
+}
 
 struct WOut {
     @builtin(position) clip: vec4<f32>,
@@ -42,12 +72,31 @@ struct WOut {
 @vertex
 fn vs_water(inp: WIn) -> WOut {
     var out: WOut;
-    out.clip = frame.view_proj * vec4<f32>(inp.position, 1.0);
-    out.world = inp.position;
+    var p = inp.position;
     out.normal = inp.normal;
+    out.espuma = inp.extra.y;
+    if (inp.amarra.w > 0.0 && colunas.ligado > 0.5) {
+        // numa coluna, ou na aresta entre duas
+        let g = (inp.amarra.xy - colunas.origem) / colunas.celula;
+        let perto = abs(g - round(g)) < vec2<f32>(0.01);
+        let i = select(floor(g), round(g), perto);
+        let f = select(g - i, vec2<f32>(0.0), perto);
+        let c = vec2<i32>(i);
+        let d = c + vec2<i32>(f > vec2<f32>(0.0));
+        let a = coluna(c);
+        let b = coluna(d);
+        if (a.x > SEM_ALTURA && b.x > SEM_ALTURA) {
+            let k = max(f.x, f.y);
+            p.y = p.y + inp.amarra.w * (mix(a.x, b.x, k) - inp.amarra.z);
+            let n = mix(normal_da_coluna(c, a.x), normal_da_coluna(d, b.x), k);
+            out.normal = mix(inp.normal, n, inp.amarra.w);
+            out.espuma = mix(out.espuma, mix(a.y, b.y, k), inp.amarra.w * min(a.z, b.z));
+        }
+    }
+    out.clip = frame.view_proj * vec4<f32>(p, 1.0);
+    out.world = p;
     out.tint = inp.tint;
     out.densidade = inp.extra.x;
-    out.espuma = inp.extra.y;
     out.finura = inp.extra.z;
     return out;
 }

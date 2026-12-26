@@ -233,12 +233,30 @@ impl Renderer {
             ((m / 0.0025).round() * 0.0025).max(0.0025)
         };
         let params = SurfaceParams::for_radius(raio, settings);
+        if !dim3 {
+            self.agua.em_colunas(false);
+        } else {
+            self.agua.em_colunas(self.alturas.is_some());
+        }
+        self.agua.olhar_de(olho);
         stats.surface_cached = !self
             .agua
             .atualizar(&p.gotas, &params, &scene.solidos, esperar);
         let medidas = self.agua.medidas();
         stats.surface_ms = medidas.ms;
         stats.surface_blocks = medidas.refeitos;
+        if let Some(a) = &mut self.alturas {
+            let mapa = self.agua.mapa();
+            a.preparar(
+                &self.device,
+                &self.queue,
+                &self.layouts,
+                mapa,
+                &p.gotas,
+                esperar,
+            );
+            stats.surface_heights = a.vezes();
+        }
 
         r.itens.clear();
         let mut blocos: Vec<Arc<MalhaAgua>> = Vec::new();
@@ -1258,6 +1276,10 @@ impl Renderer {
     /// Grava os mapas de sombra.
     fn gravar_sombras(&self, encoder: &mut wgpu::CommandEncoder, q: &Quadro) {
         self.carimbar(encoder, 0);
+        if let Some(a) = &self.alturas {
+            a.gravar(encoder);
+        }
+        self.carimbar(encoder, 1);
         if let (Some(l), Some(v), Some(alvo)) =
             (&q.teto, &self.vista_teto, self.shadow.camadas.last())
         {
@@ -1279,7 +1301,7 @@ impl Renderer {
                 self.gravar_sombra(encoder, alvo, vista, l);
             }
         }
-        self.carimbar(encoder, 1);
+        self.carimbar(encoder, 2);
     }
 
     /// Grava os passes da cena.
@@ -1340,7 +1362,7 @@ impl Renderer {
             pass.set_pipeline(&pl.sky);
             pass.draw(0..3, 0..1);
         }
-        self.carimbar(encoder, 2);
+        self.carimbar(encoder, 3);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("render: cena transparente"),
@@ -1373,6 +1395,8 @@ impl Renderer {
                     Transparente::Agua(rev) => {
                         pass.set_pipeline(&pl.water);
                         pass.set_bind_group(1, &tg.scene_depth, &[]);
+                        let alturas = self.alturas.as_ref().map(Alturas::para_o_desenho);
+                        pass.set_bind_group(2, alturas.unwrap_or(&self.sem_alturas), &[]);
                         self.agua_gpu.desenhar(&mut pass, *rev);
                     }
                     Transparente::Gas(faixa) => {
@@ -1411,7 +1435,7 @@ impl Renderer {
                 pass.draw(0..6, 0..q.chuva);
             }
         }
-        self.carimbar(encoder, 3);
+        self.carimbar(encoder, 4);
     }
 
     /// Grava contorno, camadas, bloom e composição.
@@ -1429,7 +1453,7 @@ impl Renderer {
         if let Some(lado) = q.temporal {
             tg.acumular(encoder, &pl.temporal, lado);
         }
-        self.carimbar(encoder, 4);
+        self.carimbar(encoder, 5);
         if let Some(c) = &q.contorno {
             self.gravar_contorno(encoder, &tg.mascara, c);
         }
@@ -1467,9 +1491,9 @@ impl Renderer {
                 pass.draw(0..6, 0..q.icones);
             }
         }
-        self.carimbar(encoder, 5);
-        self.gravar_bloom(encoder, tg, q.bloom);
         self.carimbar(encoder, 6);
+        self.gravar_bloom(encoder, tg, q.bloom);
+        self.carimbar(encoder, 7);
         fullscreen_pass(
             encoder,
             "render: composição",
@@ -1478,7 +1502,7 @@ impl Renderer {
             &tg.composite,
             true,
         );
-        self.carimbar(encoder, 7);
+        self.carimbar(encoder, 8);
     }
 
     fn gravar_contorno(
@@ -1626,6 +1650,7 @@ fn superficie_liquida(m: &SurfaceMesh) -> Option<Arc<MalhaAgua>> {
             densidade: 0.0,
             espuma: 0.0,
             finura: 0.0,
+            amarra: [0.0; 4],
         })
         .collect();
     MalhaAgua::nova(v, prepare::indices_de(m))

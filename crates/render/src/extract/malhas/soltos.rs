@@ -9,6 +9,7 @@
 
 use super::{Ctx, MalhaGrupo, Oficina, Saida, ajustar, fnv, mais_perto, malha_de_grupo};
 use crate::agua::{Blocos, Ponto};
+use crate::campo::colunas::Colunas;
 use crate::scene::{
     Finish, MaterialState, ParticleKind, Pose, RenderParticle, SurfaceVertex, VisualMaterial,
     VisualMesh, VisualMeshKind, VisualVertex,
@@ -312,6 +313,7 @@ impl Ponto for Grao {
         ids: &[u32],
         params: &SurfaceParams,
         graos: &[(u32, u32)],
+        _colunas: Option<&Colunas>,
     ) -> Option<Arc<VisualMesh>> {
         let ps: Vec<Vec3> = ids.iter().map(|&i| pontos[i as usize].pos).collect();
         let vs: Vec<Vec3> = v.iter().map(|x| Vec3::from_array(x.position)).collect();

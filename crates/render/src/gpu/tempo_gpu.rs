@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 /// Tempo de GPU por etapa, ms.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TempoEtapas {
+    /// Alturas da água, nos quadros em que a placa as refaz.
+    pub agua: f64,
     /// Mapas de sombra do sol e das luzes.
     pub sombras: f64,
     /// Cena opaca e céu.
@@ -28,7 +30,8 @@ pub struct TempoEtapas {
 impl TempoEtapas {
     /// Soma das etapas.
     pub fn total(&self) -> f64 {
-        self.sombras
+        self.agua
+            + self.sombras
             + self.opaca
             + self.transparente
             + self.temporal
@@ -43,19 +46,20 @@ impl TempoEtapas {
         }
         let ms = |k: usize| (t[k + 1] - t[k]) as f64 * periodo_ns / 1.0e6;
         Some(Self {
-            sombras: ms(0),
-            opaca: ms(1),
-            transparente: ms(2),
-            temporal: ms(3),
-            camadas: ms(4),
-            bloom: ms(5),
-            composicao: ms(6),
+            agua: ms(0),
+            sombras: ms(1),
+            opaca: ms(2),
+            transparente: ms(3),
+            temporal: ms(4),
+            camadas: ms(5),
+            bloom: ms(6),
+            composicao: ms(7),
         })
     }
 }
 
 /// Um carimbo no começo e um no fim de cada etapa.
-const CARIMBOS: usize = 8;
+const CARIMBOS: usize = 9;
 const BYTES: u64 = CARIMBOS as u64 * 8;
 
 /// Estados do buffer de leitura.
@@ -174,13 +178,14 @@ mod tests {
     #[test]
     fn etapas_pelos_carimbos() {
         let t = [
-            0, 1_000_000, 3_000_000, 3_000_000, 3_500_000, 4_000_000, 6_000_000, 7_000_000,
+            0, 500_000, 1_500_000, 3_500_000, 3_500_000, 4_000_000, 4_500_000, 6_500_000, 7_500_000,
         ];
         let e = TempoEtapas::de(&t, 1.0).expect("crescentes");
+        assert_eq!(e.agua, 0.5);
         assert_eq!((e.sombras, e.opaca, e.transparente), (1.0, 2.0, 0.0));
         assert_eq!((e.temporal, e.camadas), (0.5, 0.5));
         assert_eq!((e.bloom, e.composicao), (2.0, 1.0));
-        assert!((e.total() - 7.0).abs() < 1e-9);
-        assert!(TempoEtapas::de(&[5, 4, 6, 7, 8, 9, 10, 11], 1.0).is_none());
+        assert!((e.total() - 7.5).abs() < 1e-9);
+        assert!(TempoEtapas::de(&[5, 4, 6, 7, 8, 9, 10, 11, 12], 1.0).is_none());
     }
 }

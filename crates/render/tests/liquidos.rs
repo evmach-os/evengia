@@ -202,3 +202,70 @@ fn vento_que_vira_nao_faz_a_agua_saltar() {
     println!("ondas 5 s adiante: {n} pixels mudaram");
     assert!(n > 1000, "{n} pixels");
 }
+
+/// Lago com gotas caindo nele: com as alturas na placa a imagem é a da malha da CPU, sem fresta na emenda, e a
+/// superfície anda antes de a malha seguinte ficar pronta.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn alturas_na_placa_dao_a_mesma_agua_e_nao_esperam_a_malha() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let lago = |onda: f32| {
+        let mut v = Vec::new();
+        for z in -30..30 {
+            for y in 0..8 {
+                for x in -30..30 {
+                    let sobe = onda * (x as f32 * 0.2).sin() * y as f32 / 7.0;
+                    let p = Vec3::new(x as f32, y as f32, z as f32) * 0.1 + Vec3::splat(0.05);
+                    v.push(agua(p + Vec3::Y * sobe, 0.05, Vec3::ZERO));
+                }
+            }
+        }
+        for k in 0..20 {
+            let p = Vec3::new(0.1 * (k % 5) as f32, 1.0 + 0.08 * k as f32, 0.4);
+            v.push(agua(p, 0.05, Vec3::NEG_Y * 2.0));
+        }
+        cena(v)
+    };
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 2.4, 3.4),
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    for onda in [0.0, 0.08] {
+        let c = lago(onda);
+        r.set_agua_na_placa(false);
+        let cpu = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        assert_eq!(r.last_stats().surface_heights, 0);
+        r.set_agua_na_placa(true);
+        let placa = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        assert_eq!(r.last_stats().surface_heights, 1);
+        let longe = (cpu.pixels().zip(placa.pixels()))
+            .filter(|(p, q)| (0..3).any(|i| p.0[i].abs_diff(q.0[i]) > 8))
+            .count() as f32
+            / (L * A) as f32;
+        println!("onda {onda}: {:.2}% dos pixels diferentes", longe * 100.0);
+        assert!(longe < 0.03, "onda {onda}: {:.2}%", longe * 100.0);
+    }
+    // a malha seguinte leva um tempo; a altura, não
+    let alvo = r.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: L,
+            height: A,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: r.output_format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let vista = alvo.create_view(&wgpu::TextureViewDescriptor::default());
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    r.render(&lago(0.03), &cam, &vista, L, A).expect("quadro");
+    let s = r.last_stats();
+    assert!(s.surface_cached, "a malha não podia estar pronta");
+    assert_eq!(s.surface_heights, 2);
+}

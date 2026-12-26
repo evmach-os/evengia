@@ -7,6 +7,9 @@
 //! perfil_quadro <projeto> --prints <pasta> [--passos 90] [--horas 12,22] [--visao jogo|livre|geral]
 //! ```
 //!
+//! Nos três modos, `--camera x,y,z,alvo_x,alvo_y,alvo_z` fixa a câmera e `--agua-na-placa` liga as alturas da água na
+//! placa. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
+//!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
 
@@ -65,6 +68,19 @@ fn linha(nome: &str, v: &[f64]) {
     );
     let pior = piores(v, 0.01).map_or_else(|| "—".into(), |x| format!("{x:.2}"));
     println!("  {nome:<22} {media:7.2} {a:7.2} {b:7.2} {pior:>7}");
+}
+
+/// Câmera fixa pedida em `--camera`.
+fn camera_fixa(p: &CameraPose) -> Option<CameraPose> {
+    let v: Vec<f32> = arg("--camera")?
+        .split(',')
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    let [a, b, c, d, e, f] = v[..] else {
+        return None;
+    };
+    let (olho, alvo) = (Vec3::new(a, b, c), Vec3::new(d, e, f));
+    Some(CameraPose::look_at(olho, alvo, Vec3::Y, p.projection))
 }
 
 struct Banca {
@@ -176,6 +192,7 @@ fn rodar(projeto: &Path, origem: &Path) -> Result<(), Erro> {
     let mut renderer = Renderer::novo(&ctx, wgpu::TextureFormat::Rgba8UnormSrgb);
     let q = arg("--qualidade").unwrap_or_else(|| "alta".into());
     renderer.set_quality(QualityPreset::por_nome(&q).ok_or("qualidade desconhecida")?);
+    renderer.set_agua_na_placa(tem("--agua-na-placa"));
     let banca = Banca {
         renderer,
         cache: ExtractCache::new(),
@@ -264,6 +281,7 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
     let par = publicador.vitrine().par();
     let do_jogo = b.camera(&par, 1.0, 1.0 / 60.0);
     let (base, dentro) = Banca::da_partida(&par, 1.0).unwrap_or((do_jogo, None));
+    let (base, dentro) = camera_fixa(&base).map_or((base, dentro), |c| (c, None));
     // monta tudo antes de medir
     drop(b.extrair(&par, 1.0, &base, true, dentro.as_deref()));
     // como na tela, com o acúmulo no tempo
@@ -415,6 +433,7 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
         do_jogo = b.camera(&par, alpha, 1.0 / 60.0);
     }
     let (na_partida, dentro) = Banca::da_partida(&par, alpha).unwrap_or((do_jogo, None));
+    let (na_partida, dentro) = camera_fixa(&na_partida).map_or((na_partida, dentro), |c| (c, None));
     let visoes = arg("--visao").unwrap_or_else(|| "jogo,livre".into());
     let horas = arg("--horas").unwrap_or_default();
     for v in visoes.split(',') {
@@ -482,14 +501,21 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let vista = alvo.create_view(&wgpu::TextureViewDescriptor::default());
     let quadro = Duration::from_secs_f64(1.0 / 60.0);
+    let tira = arg("--tira");
+    let cada: usize = (arg("--cada").and_then(|v| v.parse().ok()))
+        .unwrap_or(3)
+        .max(1);
+    let (mut fotos, mut espera) = (Vec::new(), 0);
+    // malhas da água trocadas, e desde quando (e de que conta da placa) se mede
+    let (mut malhas_novas, mut desde) = (0, None);
     let mut m: [Vec<f64>; 8] = Default::default();
     let mut malhas: [Vec<f64>; 6] = Default::default();
-    let mut gpu: [Vec<f64>; 8] = Default::default();
+    let mut gpu: [Vec<f64>; 9] = Default::default();
     let mut primeiro = 0.0;
     let mut relogio = world::RelogioExibicao::default();
     let ini = Instant::now();
@@ -514,8 +540,10 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
                 encher_de_marcas(&mut b, n, &pose, par.atual.tempo_s);
             }
         }
+        let fixa = camera_fixa(&pose);
+        pose = fixa.unwrap_or(pose);
         // a câmera varre a cena devagar: o descarte e as sombras mudam a cada quadro
-        if par.atual.dim == sim_core::Dim::D3 {
+        if fixa.is_none() && par.atual.dim == sim_core::Dim::D3 {
             pose.rotation = Quat::from_rotation_y((ini.elapsed().as_secs_f32() * 0.8).sin() * 0.5)
                 * pose.rotation;
         }
@@ -525,7 +553,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
             alpha,
             &pose,
             false,
-            render::entidade_em_primeira_pessoa(&par.atual),
+            render::entidade_em_primeira_pessoa(&par.atual).filter(|_| fixa.is_none()),
         );
         let t_extracao = t0.elapsed() - t_camera;
         na_cena = na_cena.max(cena.marcas.len());
@@ -540,6 +568,10 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         let st = *b.renderer.last_stats();
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         n += 1;
+        if ini.elapsed().as_secs_f32() > 2.0f32.min(segundos * 0.3) {
+            desde.get_or_insert((Instant::now(), st.surface_heights));
+            malhas_novas += usize::from(!st.surface_cached);
+        }
         if n == 1 {
             primeiro = ms(t_cpu);
         }
@@ -571,6 +603,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
             }
             if let Some(e) = st.etapas {
                 let TempoEtapas {
+                    agua,
                     sombras,
                     opaca,
                     transparente,
@@ -580,6 +613,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
                     composicao,
                 } = e;
                 for (v, x) in gpu.iter_mut().zip([
+                    agua,
                     sombras,
                     opaca,
                     transparente,
@@ -598,6 +632,27 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
             }
         }
         b.cache.recycle(cena);
+        // a cópia para a CPU atrasa um pouco o quadro seguinte: com `--tira` os tempos não valem
+        if let Some(p) = tira.as_deref()
+            && ini.elapsed().as_secs_f32() > segundos * 0.6
+            && fotos.len() < 6
+        {
+            if espera == 0 {
+                let mut c = render::CapturaQuadro::default();
+                c.pedir(&device, &queue, &alvo)?;
+                let img = c.pegar(&device, true).ok_or("sem captura")??;
+                fotos.push((img, st.surface_heights, malhas_novas));
+                espera = cada;
+                if fotos.len() == 6 {
+                    std::fs::create_dir_all(p)?;
+                    for (k, (img, vezes, malhas)) in fotos.iter().enumerate() {
+                        img.save(Path::new(p).join(format!("tira{k}.png")))?;
+                        println!("  tira {k}: {vezes} alturas na placa, {malhas} malhas");
+                    }
+                }
+            }
+            espera -= 1;
+        }
         if let Some(r) = quadro.checked_sub(t0.elapsed()) {
             std::thread::sleep(r);
         }
@@ -643,6 +698,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         linha(nome, v);
     }
     for (nome, v) in [
+        "GPU alturas da água",
         "GPU sombras",
         "GPU opaca",
         "GPU transparente",
@@ -669,6 +725,14 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         st.lights,
         st.uploaded_pose_bytes / 1024
     );
+    if let Some((t, antes)) = desde {
+        let s = t.elapsed().as_secs_f64();
+        println!(
+            "  água por segundo: {:.1} malhas, {:.1} alturas na placa",
+            malhas_novas as f64 / s,
+            (st.surface_heights - antes) as f64 / s
+        );
+    }
     if marcar.is_some() {
         println!("  {na_cena} marcas na cena");
     }
