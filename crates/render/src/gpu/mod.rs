@@ -461,7 +461,7 @@ impl Renderer {
             },
         );
         let sem_alturas = alturas::grupo_vazio(&device, &layouts);
-        Self {
+        let mut r = Self {
             alturas: None,
             sem_alturas,
             fixos,
@@ -530,7 +530,9 @@ impl Renderer {
             quadro: 0,
             stats: FrameStats::default(),
             tempo_gpu,
-        }
+        };
+        r.set_agua_na_placa(true);
+        r
     }
 
     /// O solver usa o dispositivo deste renderer: os buffers dele podem ser lidos aqui.
@@ -622,7 +624,7 @@ impl Renderer {
         self.visual_mode = mode;
     }
 
-    /// Liga ou desliga as alturas da água na placa (nasce desligado). Ligadas, a água de rio e lago anda entre uma
+    /// Liga ou desliga as alturas da água na placa (nascem ligadas). Com elas, a água de rio e lago anda entre uma
     /// malha da CPU e a seguinte. A beira ainda não: a água que avança na margem espera a malha.
     pub fn set_agua_na_placa(&mut self, sim: bool) {
         if !sim {

@@ -7,8 +7,8 @@
 //! perfil_quadro <projeto> --prints <pasta> [--passos 90] [--horas 12,22] [--visao jogo|livre|geral]
 //! ```
 //!
-//! Nos três modos, `--camera x,y,z,alvo_x,alvo_y,alvo_z` fixa a câmera e `--agua-na-placa` liga as alturas da água na
-//! placa. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
+//! Nos três modos, `--camera x,y,z,alvo_x,alvo_y,alvo_z` fixa a câmera e `--sem-agua-na-placa` desliga as alturas da água
+//! na placa. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
 //!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
@@ -192,7 +192,7 @@ fn rodar(projeto: &Path, origem: &Path) -> Result<(), Erro> {
     let mut renderer = Renderer::novo(&ctx, wgpu::TextureFormat::Rgba8UnormSrgb);
     let q = arg("--qualidade").unwrap_or_else(|| "alta".into());
     renderer.set_quality(QualityPreset::por_nome(&q).ok_or("qualidade desconhecida")?);
-    renderer.set_agua_na_placa(tem("--agua-na-placa"));
+    renderer.set_agua_na_placa(!tem("--sem-agua-na-placa"));
     let banca = Banca {
         renderer,
         cache: ExtractCache::new(),
