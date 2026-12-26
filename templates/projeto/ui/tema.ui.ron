@@ -29,6 +29,9 @@
             // vazio = "Novo jogo" abre a `cena_inicial` de `projeto.evengia.ron`; preencha se ela for só o fundo do menu
             "cena_inicial": "",
             "moeda": "ouro",
+            // tela de carregamento: imagem de fundo (dentro de `ui/`) e dicas separadas por `|`; vazio = o padrão
+            "carregamento_imagem": "",
+            "carregamento_dicas": "",
         },
         tamanho_fonte: 30,
         area_segura: Some(0.04),

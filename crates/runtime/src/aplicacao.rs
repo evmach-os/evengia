@@ -8,7 +8,7 @@ use crate::args::Args;
 use crate::atendimento::{
     Atendimento, DestinoDeQuadros, EntradaQuadro, JogoControlado, PrintEmCurso,
 };
-use crate::carregamento;
+use crate::carregamento::{self, Arte};
 use crate::exportado::JogoExportado;
 use crate::janela::{Ajuste, Passo, planejar};
 use crate::placa::Escolha;
@@ -54,6 +54,8 @@ pub struct Aplicacao {
     relogio: Instant,
     /// Tamanho exato da janela, até acertar.
     ajuste: Option<Ajuste>,
+    /// Imagem e dicas da tela de carregamento, depois de lidas.
+    arte: Option<Arte>,
 }
 
 impl std::fmt::Debug for Aplicacao {
@@ -101,6 +103,7 @@ impl Aplicacao {
             quadro: 0,
             relogio: Instant::now(),
             ajuste,
+            arte: None,
         })
     }
 
@@ -117,6 +120,7 @@ impl Aplicacao {
             quadro: 0,
             relogio: Instant::now(),
             ajuste,
+            arte: None,
         }
     }
 
@@ -195,7 +199,12 @@ impl Aplicacao {
         let app = r.and_then(|aberto| {
             let gpu = self.gpu.as_ref().ok_or("sem contexto de vídeo")?;
             tracing::info!("jogo aberto em {:.1} s", a.segundos());
-            App::new(gpu, &self.inicio, aberto, ctx).map_err(|e| format!("{e:#}"))
+            let arte = self
+                .arte
+                .take()
+                .unwrap_or_else(|| Arte::nova(ctx, &a.andamento().arte));
+            let coberta = (arte, a.inicio());
+            App::new(gpu, &self.inicio, aberto, ctx, coberta).map_err(|e| format!("{e:#}"))
         });
         match app {
             Ok(app) => self.fase = Fase::Jogo(Box::new(app)),
@@ -305,8 +314,23 @@ impl eframe::App for Aplicacao {
         let situacao = match &self.fase {
             Fase::Abrindo(a) => {
                 let x = a.andamento();
-                carregamento::desenhar(ui, &self.inicio.nome, x.fracao, &x.etapa, a.segundos());
-                Ok((x.fracao, x.etapa))
+                if self.arte.is_none() && x.fracao > 0.15 {
+                    self.arte = Some(Arte::nova(&ctx, &x.arte));
+                }
+                carregamento::desenhar(
+                    ui.painter(),
+                    self.arte.as_ref().unwrap_or(&Arte::default()),
+                    &carregamento::Andamento {
+                        nome: &self.inicio.nome,
+                        // o resto da barra é a imagem da fase
+                        fracao: x.fracao * 0.7,
+                        etapa: &x.etapa,
+                        segundos: a.segundos() as f32,
+                        opacidade: 1.0,
+                        texto: true,
+                    },
+                );
+                Ok((x.fracao * 0.7, x.etapa))
             }
             Fase::Falhou(e) => {
                 carregamento::desenhar_erro(ui, &self.inicio.nome, e);

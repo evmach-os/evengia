@@ -3,6 +3,7 @@
 
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 fn pool(nome: &'static str, threads: usize) -> Option<ThreadPool> {
@@ -54,6 +55,14 @@ impl Espera {
     }
 }
 
+/// Uma tela cobre o mundo: as montagens usam também o pool da simulação, que está parada.
+static TAPADO: AtomicBool = AtomicBool::new(false);
+
+/// Ver [`crate::ExtractOptions::tapado`].
+pub(crate) fn tapar(sim: bool) {
+    TAPADO.store(sim, Ordering::Relaxed);
+}
+
 /// Roda à parte, no pool das montagens (malhas, água, texturas, leitura de arquivos). Os laços
 /// paralelos de dentro ficam no mesmo pool.
 pub(crate) fn montar(f: impl FnOnce() + Send + 'static) {
@@ -76,6 +85,10 @@ pub(crate) fn montar_na_vez(vez: Vez, f: impl FnOnce() + Send + 'static) {
             t();
         }
     };
+    if TAPADO.load(Ordering::Relaxed) {
+        // quem chegar primeiro pega a tarefa; o outro chamado não acha nada
+        rayon::spawn(roda);
+    }
     match P.get_or_init(|| pool("render-montagem", tamanhos(nucleos()).0)) {
         Some(p) => p.spawn(roda),
         None => rayon::spawn(roda),

@@ -45,7 +45,9 @@ impl App {
                 .map(|d| format!("{}({},{}): {}", d.arquivo, d.linha, d.coluna, d.mensagem))
                 .collect();
         }
-        if let Some(a) = &self.adiado {
+        if self.cobertura.is_some() {
+            // a tela de carregamento diz isso
+        } else if let Some(a) = &self.adiado {
             info.carregando = Some(a.texto().to_string());
         } else if self.troca.is_some() {
             info.carregando = Some("Carregando…".into());

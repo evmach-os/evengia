@@ -606,7 +606,8 @@ impl Grama {
         }
     }
 
-    /// Acrescenta os canteiros em volta da câmera. `densidade` = tufos por m²; `alcance` em m.
+    /// Acrescenta os canteiros em volta da câmera. `densidade` = tufos por m²; `alcance` em m; `toda` pede
+    /// todos de uma vez.
     pub(super) fn extrair(
         &mut self,
         q: &QuadroMundo,
@@ -616,6 +617,7 @@ impl Grama {
         densidade: f32,
         alcance: f32,
         esperar: bool,
+        toda: bool,
         cena: &mut RenderScene,
     ) {
         if self.chave != chave {
@@ -659,7 +661,11 @@ impl Grama {
         self.canteiros
             .retain(|c, _| (c.0 - aqui.0).abs() <= raio + 2 && (c.1 - aqui.1).abs() <= raio + 2);
         self.velhos.retain(|c| self.canteiros.contains_key(c));
-        let teto = if esperar { usize::MAX } else { EM_ANDAMENTO };
+        let teto = if esperar || toda {
+            usize::MAX
+        } else {
+            EM_ANDAMENTO
+        };
         let mut obstaculos = None;
         self.na_fila = 0;
         for (k, (_, c)) in perto.iter().enumerate() {

@@ -160,6 +160,9 @@ pub struct ExtractOptions<'a> {
     /// Espera a leitura dos arquivos e a montagem das malhas (prints). `false` = o que falta
     /// aparece nos quadros seguintes.
     pub esperar: bool,
+    /// Uma tela cobre o mundo: monta tudo o que falta de uma vez, sem dosar por quadro. Muda só quando as
+    /// malhas ficam prontas, nunca o que sai delas.
+    pub tapado: bool,
     /// Entidade vista por dentro ([`entidade_em_primeira_pessoa`]): o modelo dela não aparece,
     /// só a sombra.
     pub primeira_pessoa: Option<&'a str>,
@@ -219,6 +222,7 @@ impl Default for ExtractOptions<'_> {
             outside_max_builds: 0,
             projeto: None,
             esperar: false,
+            tapado: false,
             primeira_pessoa: None,
             some_perto: false,
             horizonte: true,
@@ -707,6 +711,7 @@ pub fn extract_quadro_into(
     cena: &mut RenderScene,
 ) {
     let t0 = Instant::now();
+    crate::tarefas::tapar(opts.tapado);
     let mut stats = ExtractStats::default();
     let q = &*par.atual;
     let p = &q.particulas;
@@ -912,6 +917,9 @@ pub fn extract_quadro_into(
         let mats = q.materiais.clone();
         let visuais = &cache.mats;
         let chave = q.terreno.revisao ^ q.materiais.revisao.rotate_left(20);
+        // cada casa que chega refaz a grama em volta: toda de uma vez, só quando o resto já chegou
+        let antes = cache.faltam.agora;
+        let toda = opts.tapado && antes.total > 0 && antes.o_que >= OQueFalta::Grama;
         cache.grama.extrair(
             q,
             chave,
@@ -927,6 +935,7 @@ pub fn extract_quadro_into(
             opts.grama,
             opts.grama_alcance,
             opts.esperar,
+            toda,
             cena,
         );
     }

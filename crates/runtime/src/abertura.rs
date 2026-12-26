@@ -3,6 +3,7 @@
 
 use crate::args::Args;
 use crate::captura::CapturaRuntime;
+use crate::carregamento::ArteLida;
 use crate::exportado::JogoExportado;
 use crate::leitura::DadosFase;
 use crate::observador::{Lote, Observador};
@@ -22,6 +23,8 @@ pub struct Andamento {
     pub fracao: f32,
     /// O que está fazendo.
     pub etapa: String,
+    /// Imagem e dicas do projeto, para a tela; vale a partir de "Montando o mundo".
+    pub arte: ArteLida,
 }
 
 /// Jogo aberto.
@@ -42,6 +45,8 @@ pub struct Aberto {
     pub sons: Receiver<Lote>,
     /// Estado da cena inicial.
     pub fase: DadosFase,
+    /// Render, já com os programas da placa prontos.
+    pub renderer: Box<render::Renderer>,
 }
 
 /// Abertura em andamento.
@@ -75,6 +80,7 @@ impl Abertura {
         let andamento = Arc::new(Mutex::new(Andamento::default()));
         let cancelar = Arc::new(AtomicBool::new(false));
         let (a, c, tx_erro) = (andamento.clone(), cancelar.clone(), tx.clone());
+        let inicio = Instant::now();
         let r = std::thread::Builder::new()
             .name("evengia-abertura".into())
             .spawn(move || {
@@ -85,17 +91,21 @@ impl Abertura {
                     }
                     if let Ok(mut g) = a.lock() {
                         if g.etapa != etapa {
-                            tracing::info!("abertura: {etapa}");
+                            let s = inicio.elapsed().as_secs_f32();
+                            tracing::info!("abertura: {etapa} (aos {s:.1} s)");
                         }
-                        *g = Andamento {
-                            fracao,
-                            etapa: etapa.into(),
-                        };
+                        g.fracao = fracao;
+                        g.etapa = etapa.into();
                     }
                     Ok(())
                 };
                 let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    abrir(&args, exportado.as_ref(), gpu, &c, &etapa)
+                    let arte = |lida| {
+                        if let Ok(mut g) = a.lock() {
+                            g.arte = lida;
+                        }
+                    };
+                    abrir(&args, exportado.as_ref(), gpu, &c, &etapa, &arte)
                 }))
                 .unwrap_or_else(|p| Err(texto_do_panico(&*p)));
                 // cancelada depois de aberta: `Aberto` cai aqui e fecha a engine
@@ -110,13 +120,18 @@ impl Abertura {
             rx,
             andamento,
             cancelar,
-            inicio: Instant::now(),
+            inicio,
         }
     }
 
     /// Andamento.
     pub fn andamento(&self) -> Andamento {
         self.andamento.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// Quando começou a abrir.
+    pub fn inicio(&self) -> Instant {
+        self.inicio
     }
 
     /// Há quanto tempo está abrindo, s.
@@ -302,7 +317,19 @@ fn abrir(
     gpu: Arc<Contexto>,
     cancelar: &AtomicBool,
     etapa: &(dyn Fn(f32, &str) -> Result<(), String> + Sync),
+    arte: &dyn Fn(ArteLida),
 ) -> Result<Aberto, String> {
+    // os programas da placa levam segundos e não dependem do projeto
+    let g = gpu.clone();
+    let render = std::thread::Builder::new()
+        .name("evengia-render".into())
+        .spawn(move || {
+            let t = Instant::now();
+            let r = Box::new(crate::visao::Visao::renderer(&g));
+            tracing::info!("render pronto em {:.1} s", t.elapsed().as_secs_f32());
+            r
+        })
+        .map_err(|e| format!("thread do render: {e}"))?;
     let raiz: PathBuf = match exportado {
         Some(j) => {
             etapa(0.02, "Conferindo os dados do jogo")?;
@@ -352,6 +379,7 @@ fn abrir(
     } else {
         ScriptHostMode::Auto
     };
+    arte(ArteLida::do_projeto(&raiz));
     etapa(0.2, "Montando o mundo")?;
     let handle = EngineHandle::open(cfg).map_err(|e| format!("abrir a engine: {e}"))?;
     if let Some(r) = handle.with(|e| agents::politicas::resumo(e.world())) {
@@ -395,7 +423,9 @@ fn abrir(
     };
     etapa(0.95, "Preparando a interface")?;
     let fase = handle.with(DadosFase::ler);
+    let renderer = render.join().map_err(|p| texto_do_panico(&*p))?;
     Ok(Aberto {
+        renderer,
         handle,
         servidor,
         modbridge,

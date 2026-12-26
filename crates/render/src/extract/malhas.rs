@@ -201,6 +201,7 @@ pub(super) struct Pedido {
     camera: Option<Vec3>,
     /// Espera as montagens (prints).
     esperar: bool,
+    tapado: bool,
     max_montagens: usize,
     fora_da_area: bool,
 }
@@ -210,6 +211,7 @@ impl Pedido {
         Self {
             camera: o.camera_position,
             esperar: o.esperar,
+            tapado: o.tapado,
             max_montagens: o.outside_max_builds,
             fora_da_area: o.outside_active_area,
         }
@@ -224,6 +226,7 @@ struct Ctx<'a> {
     camera: Option<Vec3>,
     /// Espera as montagens (prints).
     esperar: bool,
+    tapado: bool,
     max_montagens: usize,
     mats: &'a [MatVisual],
     acab: &'a [Finish],
@@ -436,6 +439,7 @@ pub(super) fn extrair(
         alpha,
         camera: pedido.camera,
         esperar: pedido.esperar,
+        tapado: pedido.tapado,
         max_montagens: pedido.max_montagens,
         mats: &cache.mats,
         acab: &cache.acab,

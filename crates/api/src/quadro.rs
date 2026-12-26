@@ -104,6 +104,9 @@ pub type Rosto = (BTreeMap<String, f32>, String);
 pub struct QuadroJogo {
     /// Muda quando qualquer parte muda.
     pub revisao: u64,
+    /// Vezes que o jogador voltou a um checkpoint nesta partida. Muda no próprio quadro em que o mundo
+    /// voltou; o evento `respawn` só sai no passo seguinte.
+    pub voltas: u32,
     /// Variáveis de jogo.
     pub vars: Arc<ValueMap>,
     /// Objetivos, inventários, diálogo, interações.
@@ -159,7 +162,10 @@ impl QuadroJogo {
                     .iter()
                     .any(|p| x.tipo.starts_with(p))
         });
-        if tudo || aconteceu || w.sim.step_index.is_multiple_of(CONFERIR_A_CADA) {
+        let voltas = w.game_runtime().map_or(0, |r| r.respawns());
+        let voltou = std::mem::replace(&mut q.voltas, voltas) != voltas;
+        mudou |= voltou;
+        if tudo || aconteceu || voltou || w.sim.step_index.is_multiple_of(CONFERIR_A_CADA) {
             mudou |= trocar(&mut q.situacao, SituacaoJogo::ler(e));
         }
         let rt = w.game_runtime();

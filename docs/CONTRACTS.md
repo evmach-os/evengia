@@ -180,6 +180,9 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   (`jogo`, `api`, `nav`) e as extras.
 - `world::Tarefa`: trabalho fora do passo. O passo em que o resultado entra é marcado na hora do
   pedido, nunca "quando ficar pronto".
+  Quem espera numa thread do rayon ajuda nos outros trabalhos dele até o resultado sair. Por isso: não
+  espere uma `Tarefa` segurando uma trava que outro trabalho do rayon possa pedir, e não compartilhe a
+  mesma `Tarefa` entre mundos. Nos dois casos, a espera pode nunca acabar.
 - Projeto portátil: manifesto `projeto.evengia.ron`; caminhos relativos à pasta do projeto; pacote
   `*.evpack` (zip sem `.evengia/`, caches e temporários).
 
