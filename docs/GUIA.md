@@ -394,6 +394,13 @@ runtime usa ids padrão (`menu_principal`, `hud`, `pausa`, `opcoes`, `inventario
 `carregar_save`, `salvar_jogo` e `restaurar_controles`; telas que o projeto não define vêm de um
 conjunto padrão. Os exemplos `ui_*` do crate `ui` renderizam telas fora da tela em PNG.
 
+**Tela de carregamento.** Cobre a abertura do jogo e toda troca de fase, até a imagem estar completa. Enquanto cobre, a
+simulação fica parada: vida, relógio e roteiro só começam quando ela abre. Mostra o nome da fase (`nome` da cena), a barra
+e, se o tema tiver, uma imagem e dicas: em `textos`, `"carregamento_imagem": "fundo.png"` (arquivo dentro de `ui/`) e
+`"carregamento_dicas": "Corra com Shift.|A lama segura o passo."` (separadas por `|`). Uma troca de menos de um terço de
+segundo só escurece e clareia. A volta a um checkpoint só ganha a tela quando demora ou quando falta montar a imagem do lugar. O que o jogador aperta durante a carga não vale depois. Se a imagem não terminar em 20 s, a
+fase abre assim mesmo, com um aviso no log. Com roteiro automático ou `--passo-fixo` não há tela.
+
 ## 12. Áudio: sons, música e falas
 
 O áudio só lê o mundo:

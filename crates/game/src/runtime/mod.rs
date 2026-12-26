@@ -602,6 +602,11 @@ impl GameRuntime {
         self.persistente.mortes
     }
 
+    /// Vezes que o jogador voltou a um checkpoint ou ao ponto de nascimento nesta partida.
+    pub fn respawns(&self) -> u32 {
+        self.persistente.respawns
+    }
+
     /// Roteiros em andamento (id, tempo na linha do tempo).
     pub fn running_scripts(&self) -> Vec<(String, f64)> {
         self.estado

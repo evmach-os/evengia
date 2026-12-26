@@ -149,6 +149,8 @@ pub const WATER_FRACTION: f32 = 0.2;
 /// Velocidade máxima de separação que desfazer uma sobreposição pode deixar, m/s. A posição é corrigida
 /// por inteiro; o limite vale na fase de velocidades.
 pub const DEPENETRATION_SPEED: f32 = 1.0;
+/// Sobreposição com um colisor parado, em raios, abaixo da qual quem foi posto dentro dele já saiu.
+pub const SAIU: f32 = 0.01;
 /// Fração por segundo com que o que não escoa sai da sobreposição que já tinha com um colisor parado: inteira a cada
 /// subpasso até 240 por segundo (4 a 60 Hz) e, com subpassos mais curtos, no mesmo ritmo. Inteira também neles, ela
 /// viraria uma velocidade tanto maior quanto mais curto o subpasso, e um muro parado pularia ao subir de subpassos.
@@ -260,6 +262,7 @@ pub fn wgsl_constants() -> String {
         ("BODY_MARGIN", BODY_MARGIN),
         ("COMPLIANCE_OFF", COMPLIANCE_OFF),
         ("DEPENETRATION_SPEED", DEPENETRATION_SPEED),
+        ("SAIU", SAIU),
         ("DEPENETRATION_RATE", DEPENETRATION_RATE),
         ("REST_FACTOR", REST_FACTOR),
         ("CAMPO_PASSO", CAMPO_PASSO),

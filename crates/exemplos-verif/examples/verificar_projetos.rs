@@ -129,11 +129,21 @@ fn main() {
                     "\n  conferências de {nome} ({:.1} s de parede):",
                     t0.elapsed().as_secs_f64()
                 );
-                for c in &checagens {
-                    println!("    [{}] {}", if c.ok { "ok" } else { "FALHOU" }, c.texto);
+                for c in checagens.iter().filter(|c| c.ok) {
+                    println!("    [ok] {}", c.texto);
                 }
                 if !ruins.is_empty() {
-                    falhas.push(format!("{nome}: {} conferência(s) falharam", ruins.len()));
+                    println!("  reprovadas:");
+                }
+                // o motivo vai também para o resumo, que é o que se lê no fim
+                for c in &ruins {
+                    println!("    [FALHOU] {}", c.texto);
+                    falhas.push(format!(
+                        "{nome}: {} ({} de {} conferências passaram)",
+                        c.texto,
+                        checagens.len() - ruins.len(),
+                        checagens.len()
+                    ));
                 }
             }
             Err(e) => {

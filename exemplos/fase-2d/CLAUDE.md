@@ -38,7 +38,8 @@ entra no desfazer do editor com o autor `claude`.
   `audio/musica.rules.ron`). Falas citam arquivos em `audio/falas/`.
 - Em 2D tudo fica em `z = 0`; `andar` é o eixo (x = direita). A Lia, o Tomé e a Nina
   são personagens híbridos (`Modelo` com `personagem` e `animacao`): origem nos pés, gravidade, pulo e
-  colisão. Barracão, farol e barco são só visuais, em `z < 0`.
+  colisão. Barracão, farol, barco, árvores, morros, mar e a frente do chão são só visuais (`assets/cenario/`),
+  feitos por `templates/ferramentas/cenario_enseada.py` no repositório da engine; quem colide são as caixas do gerador.
 - O Tomé e a Nina não colidem com personagens (`fisica.colide_com` sem a camada 2): em 2D ninguém dá a
   volta, e eles fechariam o caminho.
 - Pular é Espaço, W, seta para cima e botão sul. W e seta para cima não podem voltar para `andar`: correndo,

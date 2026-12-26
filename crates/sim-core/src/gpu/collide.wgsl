@@ -33,10 +33,11 @@ fn colidir(i: u32, x0: vec3<f32>, mu_i: f32) -> vec3<f32> {
     let pv = prev[i].xyz;
     let r = pd[i].radius;
     let sai = select(DEPENETRATION_RATE * h, 1.0, (ki & (K_LIQUID | K_GRANULAR)) != 0u);
+    let posta = (pd[i].flags & F_POSTA) != 0u;
     for (var k = 0u; k < P.n_colliders; k = k + 1u) {
         let c = cols[k];
         if (col_longe(c, pv, x, r)) { continue; }
-        x = resolver(c, x, pv, r, pair_friction(mu_i, mat_of(c.material).friction, liquid), sai);
+        x = resolver(c, x, pv, r, pair_friction(mu_i, mat_of(c.material).friction, liquid), sai, posta);
     }
     for (var m = 0u; m < P.extra.x; m = m + 1u) {
         let c0 = cols[P.n_colliders + m];
@@ -46,7 +47,7 @@ fn colidir(i: u32, x0: vec3<f32>, mu_i: f32) -> vec3<f32> {
         let pc = c0.centro.xyz + c0.vel.xyz * t1
             + quat_rotate(giro(c0.ang.xyz, h), pv - (c0.centro.xyz + c0.vel.xyz * ctrl.t));
         let antes = x;
-        x = resolver(c, x, pc, r, pair_friction(mu_i, mat_of(c.material).friction, liquid), 1.0);
+        x = resolver(c, x, pc, r, pair_friction(mu_i, mat_of(c.material).friction, liquid), 1.0, false);
         // a troca com líquidos vem da pressão e do arrasto (solver/flutuacao.rs, na CPU)
         if (!liquid && any(x != antes)) {
             acumular(m, c0, t1, x, (x - antes) * (-1.0 / (pd[i].inv_mass * h)), 1u);

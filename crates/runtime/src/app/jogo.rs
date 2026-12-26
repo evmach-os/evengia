@@ -7,7 +7,7 @@ use crate::saves::Pedido;
 use crate::sobreposicao::Nivel;
 use crate::visao::ControleCamera;
 use api::acoes::{AoInteragir, ao_interagir};
-use game::{ActionMap, InputState, ValorAcao};
+use game::{ActionMap, InputState, TipoAcao, ValorAcao};
 use glam::{Quat, Vec2, Vec3};
 use runtime::acoes::{mudou, segue_apertada};
 use runtime::controle::CameraNaTela;
@@ -238,7 +238,18 @@ impl App {
             if self.controles.contexto(&v.acao).as_deref() != Some("jogo") {
                 continue;
             }
-            let (mut valor, mut eixo) = if bloqueia {
+            // a tecla que fechou uma tela ou fala não vira ação do jogo, e o que foi apertado durante uma
+            // carga também não: só valem de novo depois de soltas
+            let da_tela = bloqueia
+                && (v.pressionou && v.tipo == TipoAcao::Botao
+                    || self.carregando() && v.ativo && v.acao != "olhar");
+            if da_tela {
+                self.presas.insert(v.acao.clone());
+            } else if !v.ativo {
+                self.presas.remove(&v.acao);
+            }
+            let presa = !bloqueia && self.presas.contains(&v.acao);
+            let (mut valor, mut eixo) = if bloqueia || presa {
                 (0.0, Vec2::ZERO)
             } else {
                 (api::acoes::valor_da_acao(&v.acao, v.valor), v.eixo)
@@ -449,6 +460,7 @@ impl App {
                 }
                 "respawn" => {
                     self.fala = None;
+                    self.conferir_volta = super::fluxo::QUADROS_DA_VOLTA;
                     // o mundo voltou com as teclas de quando o checkpoint foi gravado
                     self.enviados.retain(|acao, e| segue_apertada(acao, *e));
                     // sem checkpoint, ele nasce de novo, com a câmera atrás

@@ -772,7 +772,7 @@ impl Fora {
         let vistas: BTreeSet<&str> = lista.iter().map(|(_, e, _)| e.id.as_str()).collect();
         self.ents.retain(|k, _| vistas.contains(k.as_str()));
 
-        let teto = if c.esperar {
+        let teto = if c.esperar || c.tapado {
             usize::MAX
         } else {
             match c.max_montagens {

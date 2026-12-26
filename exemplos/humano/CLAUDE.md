@@ -37,4 +37,4 @@ evengia validar
 
 ou, no repositório da engine,
 `cargo run -p exemplos-verif --release --example verificar_projetos -- humano`
-(valida tudo e roda a cena sem janela, conferindo que o corpo tem os músculos do OpenSim e medindo quanto anda pela política — hoje essa conferência falha: locomoção em alpha).
+(valida tudo e roda a cena sem janela, conferindo que o corpo tem os músculos do OpenSim e medindo quanto anda pela política antes de tombar; hoje essa conferência falha, 0,7 m de 1 m: locomoção em alpha).

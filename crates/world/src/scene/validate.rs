@@ -423,6 +423,39 @@ fn check_entity<G: SceneGame>(
             format!("rotação de '{}' não está normalizada", e.id),
         );
     }
+    // personagem: `colocacao` mede a queda até o que está embaixo; instância de prefab não se assenta
+    let folga = e.transform.translation.y;
+    let assenta = match &e.kind {
+        EntityKind::Gerador { .. }
+        | EntityKind::Sdf { .. }
+        | EntityKind::Asset { .. }
+        | EntityKind::Corpo { .. } => true,
+        EntityKind::Modelo(m) => m.personagem.is_none(),
+        _ => false,
+    };
+    // árvore e construção têm a origem no pé, e a rocha no meio: qualquer folga aparece
+    let limite = match &e.kind {
+        EntityKind::Gerador { tipo, params } => match tipo.as_str() {
+            "arvore" | "construcao" | "construção" => 0.1,
+            "rocha" => {
+                let p: generators::RockParams = params.deserialize_into().unwrap_or_default();
+                0.5 * p.tamanho.y + 0.1 + 1e-3
+            }
+            _ => super::colocacao::QUEDA,
+        },
+        _ => super::colocacao::QUEDA,
+    };
+    if assenta && folga > limite && e.tags.iter().any(|t| t == crate::world::TAG_NO_CHAO) {
+        c.aviso(
+            pos,
+            "no-chao-alto",
+            format!(
+                "'{}' fica {folga:.2} m acima do chão: com a etiqueta `no_chao`, a altura é a folga \
+                 sobre o chão, não a altura no mundo",
+                e.id
+            ),
+        );
+    }
     if cena.dim == Dim::D2
         && (e.transform.translation.z - cena.sim.plane_z).abs() > 1e-4
         && !matches!(e.kind, EntityKind::Camera(_) | EntityKind::Luz(_))

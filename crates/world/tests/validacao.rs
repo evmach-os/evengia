@@ -5,7 +5,7 @@ use world::scene::{
     FisicaDef, FormaColisor, JuntaModeloDef, ModeloDef, PersonagemDef, RigidosConfig, TipoCorpo,
     TipoJuntaDef, ValidationContext, VeiculoDef, validate_scene,
 };
-use world::{EntityKind, Scene, SceneEntity};
+use world::{EntityKind, Scene, SceneEntity, Value};
 
 fn erros(m: ModeloDef, rigidos: Option<RigidosConfig>) -> Vec<String> {
     let mut c: Scene = Scene::new("v", Dim::D3);
@@ -85,4 +85,55 @@ fn cada_erro_e_acusado() {
         distancia_suspensao: -1.0,
     };
     assert_eq!(erros(caixa(), Some(r)), ["rigidos"]);
+}
+
+/// Com `no_chao` a altura é a folga sobre o chão: a altura do mundo posta ali por engano é avisada.
+#[test]
+fn folga_grande_no_chao_e_avisada() {
+    let avisa = |kind: EntityKind, y: f32, tags: &[&str]| {
+        let mut c: Scene = Scene::new("v", Dim::D3);
+        c.entidades.push(
+            SceneEntity::new("m", kind)
+                .at(glam::Vec3::new(0.0, y, 0.0))
+                .with_tags(tags),
+        );
+        let texto = c.to_ron_string().expect("ron");
+        validate_scene(&c, Some(&texto), &mut ValidationContext::new("v.scene.ron"))
+            .iter()
+            .filter(|d| d.codigo == "no-chao-alto")
+            .count()
+    };
+    let avisos = |y: f32, tags: &[&str]| avisa(EntityKind::Modelo(Box::new(caixa())), y, tags);
+    assert_eq!(avisos(61.9, &["no_chao"]), 1);
+    assert_eq!(avisos(2.5, &["no_chao"]), 0);
+    assert_eq!(avisos(61.9, &[]), 0);
+    // o que tem raiz ou alicerce não flutua nem um palmo; a origem da rocha é o meio dela
+    let gerador = |tipo: &str, y: f32| {
+        let params = Value::Map(
+            [(
+                "tamanho".to_string(),
+                Value::Vec3(glam::Vec3::new(1.0, 0.8, 1.0)),
+            )]
+            .into(),
+        );
+        let params = if tipo == "rocha" {
+            params
+        } else {
+            Value::Map(Default::default())
+        };
+        let kind = EntityKind::Gerador {
+            tipo: tipo.into(),
+            params,
+        };
+        avisa(kind, y, &["no_chao"])
+    };
+    for (tipo, y, n) in [
+        ("arvore", 0.0, 0),
+        ("arvore", 0.85, 1),
+        ("construcao", 0.3, 1),
+        ("rocha", 0.5, 0),
+        ("rocha", 0.9, 1),
+    ] {
+        assert_eq!(gerador(tipo, y), n, "{tipo} a {y} m");
+    }
 }

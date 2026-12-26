@@ -130,29 +130,29 @@
             kind: Fonte(Nuvem(umidade: 0.9, altitude: 9.0, area: (8.0, 8.0), taxa: 30.0, deriva: true)),
         ),
         // ---------------------------------------------------------------- vegetação
-        (id: "pinheiro_1", nome: "Pinheiro", transform: (translation: (-16.0, 1.0, 5.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 31, "folhas": true, "folhas_por_ponta": 1})),
-        (id: "carvalho_1", nome: "Carvalho", transform: (translation: (-7.0, 1.0, 9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 5.0, "seed": 32, "folhas": true, "folhas_por_ponta": 1})),
-        (id: "pinheiro_2", nome: "Pinheiro", transform: (translation: (13.0, 1.4, -9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 34, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "pinheiro_1", nome: "Pinheiro", transform: (translation: (-16.0, 0.0, 5.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 31, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "carvalho_1", nome: "Carvalho", transform: (translation: (-7.0, 0.0, 9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 5.0, "seed": 32, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "pinheiro_2", nome: "Pinheiro", transform: (translation: (13.0, 0.0, -9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 34, "folhas": true, "folhas_por_ponta": 1})),
         (
             id: "muda_1",
             nome: "Muda plantada",
-            transform: (translation: (-12.8, 0.85, -4.0)),
+            transform: (translation: (-12.8, 0.0, -4.0)),
             tags: ["no_chao", "muda"],
             kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 1.0, "seed": 41, "folhas": true, "folhas_por_ponta": 1}),
         ),
         (
             id: "muda_2",
             nome: "Muda plantada",
-            transform: (translation: (-12.0, 0.85, -4.0)),
+            transform: (translation: (-12.0, 0.0, -4.0)),
             tags: ["no_chao", "muda"],
             kind: Gerador(tipo: "arvore", params: {"especie": "Betula", "idade_anos": 1.0, "seed": 42, "folhas": true, "folhas_por_ponta": 1}),
         ),
         (
             id: "muda_3",
             nome: "Muda plantada",
-            transform: (translation: (-11.2, 0.85, -4.0)),
+            transform: (translation: (-11.2, 0.0, -4.0)),
             tags: ["no_chao", "muda"],
-            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 1.0, "seed": 43, "folhas": true, "folhas_por_ponta": 1}),
+            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 3.0, "seed": 43, "folhas": true, "folhas_por_ponta": 1}),
         ),
         // ---------------------------------------------------------------- personagens
         (

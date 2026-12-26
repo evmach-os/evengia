@@ -225,3 +225,52 @@ fn agua_que_congela_vira_uma_peca() {
     println!("congelou em {passos} passos com {n} ligações");
     assert!(n > ids.len() / 2, "o gelo ficou solto: {n} ligações");
 }
+
+/// Quem acende pelo calor de outra chama, com o combustível com que nasce numa cena (a massa toda, com a
+/// água), acaba de queimar: folha e capim em segundos, madeira, tecido e corda em minutos. Seco ou úmido, a
+/// massa que sai vai para o ar.
+#[test]
+fn aceso_pelo_calor_acaba_de_queimar() {
+    let nomes = [
+        "folha", "grama", "tecido", "corda", "madeira", "carvalho", "pinho", "casca",
+    ];
+    for umidade in [0.0, 0.05, 0.14] {
+        let mut c = cena();
+        let mut ids = Vec::new();
+        for (k, n) in nomes.iter().enumerate() {
+            let mut d = particle_of(&c.sim, c.lib.registry().id(n), BodyId(k as u32 + 1));
+            d.radius = 0.03;
+            d.pos = Vec3::new(k as f32 * 8.0, 0.03, 0.0);
+            d.temperature = 600.0;
+            d.moisture = umidade;
+            let i = c.sim.spawn_particle(d) as usize;
+            c.sim.particles.fuel[i] = 1.0 / c.sim.particles.inv_mass[i];
+            ids.push(i);
+        }
+        let m0 = c.massa(&ids);
+        let mut fim = vec![None; ids.len()];
+        for passo in 1..=420 * 60 {
+            c.passo();
+            for (k, &i) in ids.iter().enumerate() {
+                if fim[k].is_none() && c.sim.particles.material[i] != c.lib.registry().id(nomes[k])
+                {
+                    fim[k] = Some(passo as f32 / 60.0);
+                }
+            }
+        }
+        for (k, n) in nomes.iter().enumerate() {
+            let limite = if k < 2 { 30.0 } else { 400.0 };
+            println!("{n}, umidade {umidade}: acabou em {:?} s", fim[k]);
+            assert!(
+                fim[k].is_some_and(|t| t < limite),
+                "{n}, umidade {umidade}: {:?}",
+                fim[k]
+            );
+        }
+        let t = &c.regras.total;
+        let saiu = t.gas_to_air_kg + t.emitted_kg + t.evaporated_kg;
+        let resta = c.massa(&ids);
+        println!("massa: {m0:.4} kg = {resta:.4} + {saiu:.4} no ar");
+        assert!((m0 - resta - saiu).abs() < 0.02 * m0);
+    }
+}

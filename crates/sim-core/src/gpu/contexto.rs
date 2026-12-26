@@ -40,6 +40,8 @@ pub struct Contexto {
 }
 
 static COMPARTILHADO: Mutex<Option<Arc<Contexto>>> = Mutex::new(None);
+/// O contexto do processo foi entregue por quem desenha.
+static DO_DESENHO: AtomicBool = AtomicBool::new(false);
 
 impl Contexto {
     /// Instância sem a validação de despacho indireto do wgpu (uma passada extra por despacho): os
@@ -150,6 +152,12 @@ impl Contexto {
     /// foram criados; chame antes de [`super::enable_shared`].
     pub fn definir_compartilhado(ctx: Arc<Self>) {
         *COMPARTILHADO.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
+        DO_DESENHO.store(true, Ordering::SeqCst);
+    }
+
+    /// A placa do processo também desenha: quem desenha entregou o contexto.
+    pub fn do_desenho() -> bool {
+        DO_DESENHO.load(Ordering::SeqCst)
     }
 
     /// Contexto do processo, criado com as opções padrão se ainda não houver (ou se o anterior

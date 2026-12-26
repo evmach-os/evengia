@@ -92,7 +92,9 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - `Sim::state_hash()` compara execuções bit a bit. `Sim` é `Serialize`/`Deserialize`.
 - **Motor** (`sim.motor`): CPU ou GPU é **estado** da simulação. `Sim::escolher_motor` mede as duas em
   cópias da cena ao abrir (abaixo de 1500 partículas vivas, CPU) e grava a escolha no snapshot e no
-  replay, e os dois voltam nele, sem medir de novo; `definir_motor` a impõe. Em jogo só muda por erro
+  replay, e os dois voltam nele, sem medir de novo; `definir_motor` a impõe. Quando a placa também
+  desenha, a GPU só vence com folga (`FOLGA_DIVIDIDA`), e o `api` guarda a medida no cache da máquina: a
+  mesma cena abre sempre com o mesmo motor (`usar_medida`). Em jogo só muda por erro
   da GPU, com registro no log e o evento `simulacao.motor_trocado`. CPU e GPU não dão o mesmo
   resultado bit a bit: replay gravado na GPU e aberto sem ela roda na CPU e diz isso
   (`ReplayReport::outro_motor`).
@@ -113,6 +115,25 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
   (`CampoPosto` sobre um `CampoDistancia`).
+
+**Quem nasce enterrado sai sem ganhar velocidade.** A partícula de um corpo criada, editada ou despertada ganha a marca
+`ParticleFlags::POSTA`. Se está dentro de um colisor parado, ele a põe para fora sem lhe dar velocidade nem giro, e o
+atrito dela vale só pelo que o peso e as pancadas apertam. Num corpo rígido a marca é do corpo inteiro: acaba quando
+ninguém está mais que 1% do raio para dentro, ou em 1 s, contado em subpassos só enquanto ele está acordado. Vai no save;
+save antigo, sem ela, abre como antes. Colisor que anda segue a mesma regra enquanto se move, sem marca.
+
+Limites conhecidos, medidos em 25/12/2026:
+
+- um colisor criado em cima de um corpo que já existia não marca o corpo;
+- entre dois corpos a sobreposição ainda vira velocidade: um bloco de 50 kg que cai a 8 m/s em cima de quem está saindo
+  volta a 4,3 a 9,5 m/s (sem a marca, 14 a 20);
+- as partículas de um corpo rígido se encostam, e o arredondamento decide quais contam como contato. Com o atrito do chão
+  isso leva o corpo para o lado enquanto sai: num bloco de 5 m de altura, até 9,8 mm no caminho e 4,5 mm no fim, no
+  mesmo rumo que sem a marca (8,9 mm no fim). Sem contato entre partículas do mesmo corpo é zero, e sem atrito não
+  passa de 0,1 mm;
+- num subpasso, pelo mesmo motivo, CPU e GPU podem diferir 0,96 m/s numa partícula e 0,0008 m/s no giro do corpo, dentro
+  do que a CPU difere dela mesma (3 e 0,006 m/s); a velocidade média difere menos de 0,0001;
+- parado numa rampa de 20 graus com atrito 1, um corpo desce 126 mm em 3 s com 4 subpassos e 23 com 24, com ou sem marca.
 
 **Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
 raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
@@ -180,6 +201,9 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   (`jogo`, `api`, `nav`) e as extras.
 - `world::Tarefa`: trabalho fora do passo. O passo em que o resultado entra é marcado na hora do
   pedido, nunca "quando ficar pronto".
+  Quem espera numa thread do rayon ajuda nos outros trabalhos dele até o resultado sair. Por isso: não
+  espere uma `Tarefa` segurando uma trava que outro trabalho do rayon possa pedir, e não compartilhe a
+  mesma `Tarefa` entre mundos. Nos dois casos, a espera pode nunca acabar.
 - Projeto portátil: manifesto `projeto.evengia.ron`; caminhos relativos à pasta do projeto; pacote
   `*.evpack` (zip sem `.evengia/`, caches e temporários).
 

@@ -149,6 +149,29 @@ fn snapshot_com_caminho_em_calculo_continua_igual() {
     });
 }
 
+/// Retomar um save ou um replay volta ao motor da gravação, qualquer que seja o escolhido ao abrir.
+#[test]
+fn save_e_replay_voltam_no_motor_gravado() {
+    use sim_core::Motor;
+    let (_p, h) = abrir("motor-gravado");
+    h.with_mut(|e| {
+        for (gravado, aberto) in [(Motor::Gpu, Motor::Cpu), (Motor::Cpu, Motor::Gpu)] {
+            e.definir_motor(gravado);
+            e.save_snapshot("motor").expect("salvar");
+            e.definir_motor(aberto);
+            e.load_snapshot("motor").expect("carregar");
+            assert_eq!(e.world().sim.motor.motor, gravado);
+        }
+        e.start_replay_recording("motor").expect("gravar");
+        e.step(5);
+        e.stop_replay_recording().expect("parar");
+        e.definir_motor(Motor::Gpu);
+        let r = e.play_replay("motor").expect("tocar");
+        assert!(r.relatorio.ok(), "{r:?}");
+        assert_eq!(e.world().sim.motor.motor, Motor::Cpu);
+    });
+}
+
 #[test]
 fn governador_nao_desce_de_60_passos_sem_pedido() {
     let folgado = |g: &mut RateGovernor| {

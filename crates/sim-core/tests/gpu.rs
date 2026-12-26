@@ -2,10 +2,10 @@
 //! edições entre passos. Sem placa compatível, os testes avisam e passam.
 #![cfg(feature = "gpu")]
 
-use glam::Vec3;
-use sim_core::builders::{particle_of, spawn_lattice};
+use glam::{DMat3, DVec3, Vec3};
+use sim_core::builders::{particle_of, spawn_lattice, spawn_rigid_block};
 use sim_core::gpu::{self, GpuSolver};
-use sim_core::particle::{BodyId, ParticleDesc};
+use sim_core::particle::{BodyId, ParticleDesc, ParticleFlags};
 use sim_core::sim::Dim;
 use sim_core::{
     CampoDistancia, CampoPosto, ColisorMovel, Collider, Motor, OrigemMotor, Quat, Sim,
@@ -106,6 +106,175 @@ fn um_passo_bate_por_particula() {
     let (a, b) = (cpu.metrics(), gpu.metrics());
     assert_eq!(a.substeps, b.substeps);
     assert_eq!(a.estouro_vizinhos, b.estouro_vizinhos);
+}
+
+/// O que as velocidades `v` fazem do corpo, tudo em m/s: a média, o giro (momento angular em torno do centro, por quilo,
+/// dividido pelo raio de giração), a energia (a velocidade que a daria) e o que sobra sem a média e o giro: a vibração.
+fn movimento(pos: &[Vec3], v: &[Vec3]) -> (Vec3, Vec3, f32, f32) {
+    let n = v.len() as f64;
+    let (c, m) = (
+        pos.iter().map(|p| p.as_dvec3()).sum::<DVec3>() / n,
+        v.iter().map(|v| v.as_dvec3()).sum::<DVec3>() / n,
+    );
+    let (mut l, mut inercia, mut r2, mut e) = (DVec3::ZERO, DMat3::ZERO, 0.0, 0.0);
+    for (p, v) in pos.iter().zip(v) {
+        let (r, v) = (p.as_dvec3() - c, v.as_dvec3());
+        l += r.cross(v - m) / n;
+        let rr = DMat3::from_cols(r * r.x, r * r.y, r * r.z);
+        inercia += (DMat3::from_diagonal(DVec3::splat(r.length_squared())) - rr) * (1.0 / n);
+        r2 += r.length_squared() / n;
+        e += v.length_squared() / n;
+    }
+    let w = inercia.inverse() * l;
+    let sobra = |(p, v): (&Vec3, &Vec3)| {
+        (v.as_dvec3() - m - w.cross(p.as_dvec3() - c)).length_squared() / n
+    };
+    let vibra = pos.iter().zip(v).map(sobra).sum::<f64>().sqrt();
+    let giro = l / r2.sqrt();
+    (m.as_vec3(), giro.as_vec3(), e.sqrt() as f32, vibra as f32)
+}
+
+/// Bloco de 8 × `camadas` × 8 com o fundo `fundo` dentro do chão, um subpasso por passo, `assentando` deles já dados
+/// na CPU.
+fn apoiado(camadas: u32, fundo: f32, assentando: u32) -> Sim {
+    let mut s = scenes::empty(Dim::D3, 5);
+    let t = particle_of(&s.sim, s.mats.stone, BodyId(1));
+    let em = Vec3::Y * (0.1 - fundo);
+    spawn_rigid_block(&mut s.sim, em, [8, camadas, 8], 0.1, t, 0.9, None);
+    chao(&mut s);
+    let mut cpu = s.sim;
+    cpu.config.dt /= cpu.config.substeps as f32;
+    (cpu.config.substeps, cpu.config.adaptive_substeps) = (1, false);
+    cpu.config.tempo_sono = 1e3;
+    cpu.definir_motor(Motor::Cpu);
+    cpu.step_n(assentando);
+    cpu
+}
+
+/// Camadas, quanto está enterrado, subpassos já dados, e o maior desvio de giro e de energia (m/s) da CPU contra ela
+/// mesma em 96 repetições com cada coordenada da posição um algarismo para cima, para baixo ou igual (25/12/2026).
+/// Entre os motores, no mesmo dia, o giro diferia até 0,00081 e a energia até 0,0014.
+const REGUA: [(u32, f32, u32, f32, f32); 7] = [
+    (20, 0.09, 7, 5.9e-3, 2.5e-2),
+    (25, 0.09, 8, 6.1e-3, 3.1e-2),
+    (25, 0.09, 9, 5.6e-3, 2.3e-2),
+    (25, 0.09, 3, 7.8e-3, 6.1e-2),
+    (25, 0.03, 8, 1.9e-3, 7.1e-3),
+    (40, 0.03, 8, 9.9e-4, 1.0e-2),
+    (40, 0.09, 100, 6.6e-4, 9.0e-3),
+];
+
+/// A conta de um corpo rígido apoiado é a mesma nos dois motores, num subpasso só a partir do mesmo estado.
+///
+/// Quem está saindo do chão é comparado pelo corpo inteiro (velocidade, giro e energia): partículas vizinhas encostadas
+/// contam ou não como contato conforme o último algarismo, e uma a uma elas se separam até na CPU contra ela mesma
+/// (3 m/s, medido em 25/12/2026 mexendo só no último algarismo das posições). Os limites, em m/s:
+///
+/// - velocidade média, 0,0001 em todos: ela difere até 0,00006, e com a camada parada entrando na conta com velocidade,
+///   erro que a GPU já teve, até 0,00035. É esta medida que pega aquele erro: no giro e na energia ele se perde no
+///   que o arredondamento já faz;
+/// - giro e energia, 0,0001 também, menos em [`REGUA`], onde o limite é o maior desvio da CPU contra ela mesma.
+#[test]
+fn corpo_apoiado_bate_nos_dois_motores() {
+    if !ligar() {
+        return;
+    }
+    let mut casos = Vec::new();
+    for camadas in [12, 25, 40] {
+        casos.extend([8, 80, 480].map(|n| (camadas, 0.0, n)));
+        casos.extend([0, 8, 40, 100, 240].map(|n| (camadas, 0.03, n)));
+        casos.extend([8, 100].map(|n| (camadas, 0.09, n)));
+    }
+    casos.extend([(20, 0.09, 7), (25, 0.09, 3), (25, 0.09, 9)]);
+    let mut ruins = Vec::new();
+    for (camadas, fundo, assentando) in casos {
+        let mut cpu = apoiado(camadas, fundo, assentando);
+        let mut gpu = na_gpu(cpu.clone());
+        cpu.step();
+        gpu.step();
+        let (a, b) = (&cpu.particles, &gpu.particles);
+        let (va, ga, ea, ia) = movimento(&a.pos, &a.vel);
+        let (vb, gb, eb, ib) = movimento(&b.pos, &b.vel);
+        let (corpo, giro, energia) = (va.distance(vb), ga.distance(gb), (ea - eb).abs());
+        let dif: Vec<Vec3> = a.vel.iter().zip(&b.vel).map(|(a, b)| *a - *b).collect();
+        let uma = dif.iter().map(|d| d.length()).fold(0.0f32, f32::max);
+        let (_, _, dif_toda, dif_vibra) = movimento(&a.pos, &dif);
+        println!(
+            "{camadas} camadas, {fundo} m dentro, {assentando} subpassos: corpo a {corpo:.6} m/s, giro a {giro:.6}, \
+             energia a {energia:.6} ({ea:.5} e {eb:.5}), uma a {uma:.5}; a diferença toda {dif_toda:.5}, dela em \
+             vibração {dif_vibra:.5}; vibração {ia:.5} e {ib:.5}"
+        );
+        let regua = REGUA
+            .iter()
+            .find(|r| (r.0, r.1, r.2) == (camadas, fundo, assentando));
+        let (pode_giro, pode_energia) = regua.map_or((1e-4, 1e-4), |r| (r.3, r.4));
+        let fora = corpo > 1e-4 || giro > pode_giro || energia > pode_energia;
+        // sobre o chão, uma a uma, o que já havia entre os dois motores: 0,013 m/s
+        if fora || (fundo == 0.0 && uma > 1.5e-2) {
+            ruins.push(format!(
+                "{camadas} camadas, {fundo} m, {assentando} subpassos: {corpo} {giro} {energia} e {uma}"
+            ));
+        }
+    }
+    assert!(ruins.is_empty(), "{ruins:#?}");
+}
+
+/// Onde as partículas mais se separam entre os motores num subpasso, a saída inteira continua a mesma: desde o
+/// nascimento em cada motor, e a partir do estado em que elas se separam.
+#[test]
+fn a_saida_inteira_bate_nos_dois_motores() {
+    if !ligar() {
+        return;
+    }
+    let mut ruins = Vec::new();
+    for (camadas, separa) in [(20, 7), (25, 8)] {
+        let c0 = centro(&apoiado(camadas, 0.0, 0));
+        for ja in [0, separa] {
+            let inicio = apoiado(camadas, 0.09, ja);
+            let mut fins = Vec::new();
+            for motor in [Motor::Cpu, Motor::Gpu] {
+                let mut s = inicio.clone();
+                s.definir_motor(motor);
+                let (mut pula, mut lado, mut ao_sair) = (f32::MIN, 0.0f32, None);
+                let marcada = |f: &ParticleFlags| f.0 >> ParticleFlags::SAINDO != 0;
+                for k in 1..=(3.0 / s.config.dt) as usize {
+                    s.step();
+                    let d = centro(&s) - c0;
+                    (pula, lado) = (pula.max(d.y), lado.max(d.x.hypot(d.z)));
+                    // saiu: a marca do corpo acabou
+                    if ao_sair.is_none() && !s.particles.flags.iter().any(marcada) {
+                        let m = movimento(&s.particles.pos, &s.particles.vel);
+                        ao_sair = Some((k as f32 * s.config.dt, centro(&s).y - c0.y, m));
+                    }
+                }
+                assert_eq!(s.motor.motor, motor);
+                let fim = centro(&s) - c0;
+                let (t, y, (v, giro, _, vibra)) = ao_sair.expect("a marca acaba");
+                println!(
+                    "{camadas} camadas, junto até {ja}, {motor:?}: passa {:.2} mm, vai {:.2} de lado, sai aos {t:.3} s, a {:.2} mm, com \
+                     {:.4} m/s (para cima {:.4}, giro {:.4}, vibração {vibra:.4}), termina a {:.2} mm",
+                    pula * 1e3,
+                    lado * 1e3,
+                    y * 1e3,
+                    v.length(),
+                    v.y,
+                    giro.length(),
+                    fim * 1e3
+                );
+                // os limites de `enterrado_no_chao_sai_sem_pular`: 1 cm acima, 3 cm abaixo para o corpo alto; 1 cm de
+                // lado durante a saída inteira; e 1 cm acima é também o que a velocidade ao sair pode dar
+                let pode = (2.0f32 * 9.81 * 0.01).sqrt();
+                if pula > 0.01 || fim.y < -0.03 || lado > 0.01 || v.length() > pode {
+                    ruins.push(format!("{camadas} {ja} {motor:?}: {pula} {lado} {v} {fim}"));
+                }
+                fins.push(fim);
+            }
+            if fins[0].distance(fins[1]) > 0.01 {
+                ruins.push(format!("{camadas} {ja}: terminam em {fins:?}"));
+            }
+        }
+    }
+    assert!(ruins.is_empty(), "{ruins:#?}");
 }
 
 /// Dois mundos intercalados dão o mesmo que cada um sozinho.

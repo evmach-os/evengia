@@ -123,6 +123,7 @@ const KERNELS: &[&str] = &[
     "k_shape_frame",
     "k_shape_rest",
     "k_vel_gather",
+    "k_vel_grupo",
     "k_vel_apply",
     "k_thermal_gather",
     "k_thermal_apply",
@@ -1399,6 +1400,9 @@ impl Nucleo {
                 }
             }
             indirect(pass, "k_vel_gather", C_PART, 0);
+            if has_groups {
+                indirect(pass, "k_vel_grupo", C_GROUPS, 0);
+            }
             indirect(pass, "k_vel_apply", C_PART, 0);
         }
         if thermal {
@@ -1562,43 +1566,38 @@ pub(crate) fn passo(sim: &mut Sim) -> bool {
     true
 }
 
-/// Mede um passo na CPU e na GPU em cópias da cena e devolve a escolha (ver
-/// [`Sim::escolher_motor`]). O relógio só entra aqui: o resultado vira estado.
-pub(crate) fn medir_motor(sim: &Sim) -> crate::motor::EstadoMotor {
-    use crate::motor::{EstadoMotor, Motor, OrigemMotor};
-    let cpu = EstadoMotor {
-        origem: OrigemMotor::Medida,
-        ..Default::default()
-    };
+/// Passos cronometrados por motor em [`medir_motor`]. Vale o mais rápido: o que atrapalha (outro programa,
+/// outra thread da abertura) só soma tempo.
+const PASSOS_MEDIDOS: usize = 3;
+
+/// Ver [`Sim::medir_motor`]. O relógio só entra aqui: o resultado vira estado.
+pub(crate) fn medir_motor(sim: &Sim) -> Option<crate::motor::MedidaMotor> {
+    use crate::motor::{MedidaMotor, Motor};
     if sim.particles.alive_count() < SHARED_MIN_PARTICLES {
-        return cpu;
+        return None;
     }
     esperar_preparo();
     if !shared_enabled() {
-        return cpu;
+        return None;
     }
     let medir = |motor: Motor| -> Option<f32> {
         let mut c = sim.clone();
         c.definir_motor(motor);
         // o primeiro passo cria buffers e aquece caches; não conta
         c.step();
-        let t = std::time::Instant::now();
-        c.step_n(2);
-        (c.motor.motor == motor).then(|| t.elapsed().as_secs_f32() * 500.0)
+        let mut melhor = f32::INFINITY;
+        for _ in 0..PASSOS_MEDIDOS {
+            let t = std::time::Instant::now();
+            c.step();
+            melhor = melhor.min(t.elapsed().as_secs_f32() * 1000.0);
+        }
+        (c.motor.motor == motor).then_some(melhor)
     };
-    let (Some(custo_cpu_ms), Some(custo_gpu_ms)) = (medir(Motor::Cpu), medir(Motor::Gpu)) else {
-        return cpu;
-    };
-    EstadoMotor {
-        motor: if custo_gpu_ms < custo_cpu_ms {
-            Motor::Gpu
-        } else {
-            Motor::Cpu
-        },
-        origem: OrigemMotor::Medida,
-        custo_cpu_ms,
-        custo_gpu_ms,
-    }
+    Some(MedidaMotor {
+        cpu_ms: medir(Motor::Cpu)?,
+        gpu_ms: medir(Motor::Gpu)?,
+        dividida: Contexto::do_desenho(),
+    })
 }
 
 impl GpuSolver {

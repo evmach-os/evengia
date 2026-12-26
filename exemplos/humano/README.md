@@ -14,9 +14,9 @@
 > personagem híbrido, como em `fase-3d` e nos modelos de `templates/jogos/`.
 
 > **Estágio alpha; critério pendente.** O treino de locomoção foi adiado: a política atual
-> (`politicas/humano.onnx`, gravada com ajuda externa 1,0 no treino) dá alguns passos e cai — na
-> verificação o humano avança cerca de 1 m e tomba; o personagem só do MPFB também não se mantém
-> em pé. A cena roda com o controlador disponível; para retomar o treino, veja abaixo e
+> (`politicas/humano.onnx`, gravada com ajuda externa 1,0 no treino) dá alguns passos e cai: na
+> verificação o humano avança 0,7 m e tomba em 1,4 s (a meta é pelo menos 1 m em pé, e a conferência
+> reprova até haver um treino novo). O personagem só do MPFB fica em pé. A cena roda com o controlador disponível; para retomar o treino, veja abaixo e
 > [docs/IA-LOCOMOCAO.md](../../docs/IA-LOCOMOCAO.md).
 
 ## Rodar
@@ -29,7 +29,8 @@ cargo run -p exemplos-verif --release --example verificar_projetos -- humano
 ```
 
 valida o projeto, confere que o corpo tem os músculos do OpenSim na altura e massa do MPFB e mede
-quanto o humano anda para a frente em 12 s simulados.
+quanto o humano anda para a frente antes de tombar, e quando tomba (o que desliza no chão depois da
+queda não conta).
 
 ## Retomar o treino
 
