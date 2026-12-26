@@ -1180,6 +1180,10 @@ impl Ctx<'_> {
                     let c = par.specific_heat.max(1.0);
                     let wet = (self.p.moisture[i] / par.water_absorption.max(0.01)).clamp(0.0, 1.0);
                     let dry = (1.0 - wet_penalty * wet).max(0.0);
+                    // água não queima, e o combustível de uma cena nasce com ela: acima da massa seca, a massa
+                    // acabaria antes dele e o fogo não teria fim (vale também para quem vem aceso de um save)
+                    let seca = m * (1.0 - water_fraction(self.p.moisture[i]));
+                    self.p.fuel[i] = self.p.fuel[i].min(seca);
                     let burn = (rate * m * dry * dt).min(self.p.fuel[i]).max(0.0);
                     if burn <= 0.0 {
                         continue;
