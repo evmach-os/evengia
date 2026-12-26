@@ -10,7 +10,7 @@
 | `scripts/Cronometro.cs` | escreve `tempo_restante` para `ui/cronometro.ui.ron` |
 | `scripts/DicasDaSala.cs` | dicas depois de 60 s e 120 s na mesma sala |
 | `testes/vencer*.partida.ron`, `testes/perder*.partida.ron` | uma vitória e uma derrota por fase |
-| `assets/` | `explorador.glb` e `morador.glb` (gerados por código, ver `assets/procedencia.ron`) |
+| `assets/` | `explorador.glb` e `morador.glb`, com as texturas em `assets/tex/` (origem em `assets/procedencia.ron`) |
 
 As salas ficam em linha e a jogadora avança para -Z. O piso tem o topo em `y = 0`; o abismo começa em `y = -4`.
 

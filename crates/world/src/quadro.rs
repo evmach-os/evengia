@@ -362,15 +362,15 @@ pub struct InstanciaModelo {
     pub na_mao: Option<NaMao>,
 }
 
-/// Nó do personagem em que a arma fica: origem na mão, alto em +Z, frente da arma de tiro em -Y e a da lâmina em +Z.
+/// Nó do personagem em que a arma fica, nos eixos do arquivo: origem na mão, cano em -Y, alto da arma (e lâmina) em +Z.
 pub const NO_DA_ARMA: &str = "arma_mao";
 
 /// O que um personagem tem na mão, preso ao nó [`NO_DA_ARMA`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct NaMao {
-    /// Modelo do objeto (frente em +Z, origem na empunhadura). `None` = mão vazia.
+    /// Modelo do objeto (no arquivo: cano em +Z, lâmina em +Y, origem na empunhadura). `None` = mão vazia.
     pub objeto: Option<Arc<ModeloDef>>,
-    /// Arma de tiro: acompanha o antebraço. A de golpe fica atravessada na mão.
+    /// Arma de tiro.
     pub de_tiro: bool,
 }
 

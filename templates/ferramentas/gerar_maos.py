@@ -210,6 +210,70 @@ def granada():
 ARMAS = {"pistola": pistola, "rifle": rifle, "escopeta": escopeta, "granada": granada}
 
 
+# ---- as mesmas armas vistas de fora: na mão de alguém ou no chão -------------------------------
+# A primeira pessoa (`maos_*.glb`) fica com as peças de cima. Aqui o dedo precisa caber no guarda-mato.
+
+
+def guarda_mato(m, cor, alto, baixo, tras, frente, gatilho, cor_gatilho="aco_claro"):
+    """Guarda-mato com vão entre `baixo` e `alto` (altura) e entre `tras` e `frente` (ao longo do cano), com o gatilho dentro."""
+    e = 0.0017
+    m.bloco(cor, (0, baixo - e, (tras + frente) / 2), (0.0042, e, (frente - tras) / 2 + 2 * e))
+    m.bloco(cor, (0, (alto + baixo) / 2, frente + e), (0.0042, (alto - baixo) / 2 + e, e))
+    # curvo de leve: duas peças, a de baixo um pouco mais à frente
+    v = alto - baixo
+    m.bloco(cor_gatilho, (0, alto - v * 0.22, gatilho), (0.0030, v * 0.24, 0.0024), (12, 0, 0))
+    m.bloco(cor_gatilho, (0, alto - v * 0.60, gatilho + 0.0004), (0.0030, v * 0.20, 0.0022), (-10, 0, 0))
+
+
+def sem_blocos(peca, fora):
+    """`peca` sem os blocos cujo centro está em `fora`: as funções de cima são refeitas com `bloco` filtrado."""
+    original = kit.Peca.bloco
+
+    def bloco(self, cor, centro, *a, **k):
+        if not any(all(abs(x - y) < 1e-9 for x, y in zip(centro, c)) for c in fora):
+            original(self, cor, centro, *a, **k)
+
+    kit.Peca.bloco = bloco
+    try:
+        return peca()
+    finally:
+        kit.Peca.bloco = original
+
+
+def pistola_de_fora():
+    """Punho caindo 18 graus para trás, da altura de três dedos: na de cima ele cai para a frente e sobra embaixo da mão."""
+    a = sem_blocos(pistola, [(0, -0.030, 0.002), (0, 0.018, 0.064), (0, 0.010, 0.090), (0, 0.016, 0.055)])
+    c = a["nos"]["arma"][1]
+    c.bloco("polimero", (0, -0.0134, -0.0250), (0.0135, 0.0417, 0.0205), (18, 0, 0), topo=0.95)
+    guarda_mato(c, "polimero", 0.0245, 0.0010, 0.002, 0.0450, 0.0300)
+    p = kit.Peca()
+    p.bloco("aco", (0, 0, 0), (0.0095, 0.036, 0.0145), (18, 0, 0))
+    p.bloco("polimero", (0, -0.0385, -0.0125), (0.0135, 0.0035, 0.0215), (18, 0, 0))
+    a["nos"]["pente"] = ((0, -0.0170, -0.0262), p)
+    return a
+
+
+def rifle_de_fora():
+    """Punho virado para trás, com o alto no mesmo lugar e o mesmo tamanho; o gatilho acompanha."""
+    a = sem_blocos(rifle, [(0, -0.026, 0.0), (0, 0.012, 0.045), (0, 0.016, 0.034)])
+    c = a["nos"]["arma"][1]
+    c.bloco("polimero", (0, -0.026, -0.0340), (0.0150, 0.055, 0.020), (18, 0, 0), topo=0.95)
+    guarda_mato(c, "polimero", 0.0245, 0.0010, -0.003, 0.0520, 0.0270)
+    return a
+
+
+def escopeta_de_fora():
+    """Como no rifle: o punho vira para trás em volta do alto dele."""
+    a = sem_blocos(escopeta, [(0, -0.022, -0.028), (0, 0.004, 0.035), (0, 0.010, 0.028)])
+    c = a["nos"]["arma"][1]
+    c.bloco("madeira", (0, -0.022, -0.0840), (0.0150, 0.050, 0.020), (34, 0, 0), topo=0.95)
+    guarda_mato(c, "aco", 0.0135, -0.0100, -0.045, 0.0080, -0.0180)
+    return a
+
+
+DE_FORA = {"pistola": pistola_de_fora, "rifle": rifle_de_fora, "escopeta": escopeta_de_fora, "granada": granada}
+
+
 # ---- armas só como objeto (3ª pessoa) ---------------------------------------------------------
 
 
@@ -234,9 +298,19 @@ def espada():
     return m
 
 
-def facao():
+def facao_liso():
     m = kit.Peca()
     m.bloco("madeira", (0, 0.0, 0), (0.017, 0.070, 0.012))
+    m.bloco("aco_claro", (0.004, 0.25, 0), (0.030, 0.185, 0.003), topo=1.25)
+    return m
+
+
+def facao():
+    m = kit.Peca()
+    # cabo com pomo embaixo e anel de aço onde a lâmina começa: de longe se vê onde fica a mão
+    m.bloco("madeira", (0, 0, 0), (0.0145, 0.062, 0.0105))
+    m.bloco("madeira", (0.003, -0.062, 0), (0.0210, 0.008, 0.0125))
+    m.bloco("aco", (0, 0.061, 0), (0.0190, 0.006, 0.0135))
     m.bloco("aco_claro", (0.004, 0.25, 0), (0.030, 0.185, 0.003), topo=1.25)
     return m
 
@@ -257,6 +331,7 @@ def mosquete():
     m.tubo("aco", (0, 0.062, -0.10), (0, 0.062, 0.80), 0.014, 0.012, 10)
     m.bloco("aco_claro", (-0.024, 0.055, -0.04), (0.006, 0.022, 0.045))
     m.bloco("latao", (0, 0.050, 0.42), (0.023, 0.018, 0.010))
+    guarda_mato(m, "latao", 0.0085, -0.0150, -0.062, -0.006, -0.034, "aco_claro")
     return m
 
 
@@ -267,8 +342,18 @@ def arco():
         r = 0.016 - 0.0018 * abs(i - 4.5)
         m.tubo("madeira", a, b, r, r, 7)
     m.tubo("couro", (0, -0.06, q[5][2]), (0, 0.06, q[5][2]), 0.020, 0.020, 9)
-    m.tubo("latao", q[0], q[-1], 0.0025, 0.0025, 5)
     return m
+
+
+def cordas():
+    """A corda do arco em duas metades, cada uma com a origem na ponta do arco: a engine as leva até os dedos de quem puxa."""
+    y, z = 0.62 * math.sin(math.radians(62)), 0.52 - 0.62 * math.cos(math.radians(62))
+    nos = {}
+    for nome, s in (("corda_cima", 1), ("corda_baixo", -1)):
+        m = kit.Peca()
+        m.tubo("latao", (0, 0, 0), (0, -y * s, 0), 0.0025, 0.0025, 5)
+        nos[nome] = ((0, y * s, z), m)
+    return nos
 
 
 def lanca():
@@ -430,7 +515,7 @@ def main():
         for nome in armas:
             a = ARMAS[nome]()
             gravar(RAIZ / projeto / "assets" / f"maos_{nome}.glb", a, cores, True)
-            gravar(RAIZ / projeto / "assets" / f"arma_{nome}.glb", a, cores, False)
+            gravar(RAIZ / projeto / "assets" / f"arma_{nome}.glb", DE_FORA[nome](), cores, False)
             print(projeto, nome)
             if nome in CAIXAS:
                 prefab(RAIZ / projeto, nome)
@@ -438,7 +523,9 @@ def main():
         if so and projeto not in so:
             continue
         for nome in nomes:
-            peca = {"nos": {"arma": ((0, 0, 0), OBJETOS[nome]())}, "boca": (0, 0, 0), "janela": (0, 0, 0)}
+            # o modelo de primeira pessoa fica com o facão de cabo liso, que é o visual aprovado dele
+            molde = facao_liso if nome == "facao" and "primeira-pessoa" in projeto else OBJETOS[nome]
+            peca = {"nos": {"arma": ((0, 0, 0), molde()), **(cordas() if nome == "arco" else {})}, "boca": (0, 0, 0), "janela": (0, 0, 0)}
             gravar(RAIZ / projeto / "assets" / f"arma_{nome}.glb", peca, CORES, False)
             prefab(RAIZ / projeto, nome)
             print(projeto, nome)

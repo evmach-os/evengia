@@ -1,10 +1,10 @@
-"""Gera os modelos 3D dos jogos de exemplo (personagens com esqueleto e animação, carros e armas).
+"""Gera os carros, baús e bancadas dos jogos de exemplo, e guarda os clipes das pessoas.
 
-Tudo é construído por código, sem nada baixado: cápsulas e caixas presas a ossos, e clipes escritos
-em ângulos. O resultado é GLB comum, que o importador da engine lê e o Blender abre.
+Tudo é construído por código, sem nada baixado. O resultado é GLB comum, que o importador da engine lê e o Blender
+abre. As pessoas vêm de `gente/` (Blender com MPFB), que usa daqui os ossos e os clipes escritos em ângulos.
 
 Uso: python templates/ferramentas/gerar_modelos.py [pasta de saída]
-Sem pasta, atualiza os modelos de `templates/jogos/*/assets` e `exemplos/*/assets`.
+Sem pasta, atualiza os modelos de `templates/jogos/*/assets`.
 """
 
 import json
@@ -335,52 +335,8 @@ OSSOS = {
 }
 
 
-def corpo(malha, tipo):
-    """Roupa e corpo. Materiais: pele, roupa, calca, bota, cabelo, detalhe."""
-    m = malha
-    m.capsula("calca", "quadril", (0, 0.93, 0), (0, 1.00, 0), 0.15, 0.145, achata=0.75)
-    m.capsula("roupa", "coluna", (0, 1.06, 0), (0, 1.20, 0), 0.145, 0.16, achata=0.72)
-    m.capsula("roupa", "peito", (0, 1.24, 0), (0, 1.36, 0), 0.165, 0.175, achata=0.72)
-    m.capsula("detalhe", "quadril", (0, 1.015, 0), (0, 1.035, 0), 0.15, achata=0.80, aneis=2)
-    m.capsula("pele", "cabeca", (0, 1.44, 0), (0, 1.52, 0), 0.055)
-    m.capsula("pele", "cabeca", (0, 1.60, 0.01), (0, 1.66, 0.01), 0.088, 0.098)
-    m.capsula("cabelo", "cabeca", (0, 1.665, -0.015), (0, 1.69, -0.015), 0.104)
-    for l, s in (("e", 1), ("d", -1)):
-        m.esfera("detalhe", "cabeca", (0.035 * s, 1.635, 0.098), 0.013)
-        m.capsula("roupa", f"braco_{l}", (0.20 * s, 1.41, 0), (0.24 * s, 1.16, 0), 0.062, 0.05)
-        m.capsula("pele", f"antebraco_{l}", (0.24 * s, 1.14, 0), (0.25 * s, 0.93, 0.015), 0.045, 0.036)
-        m.capsula("pele", f"mao_{l}", (0.25 * s, 0.88, 0.02), (0.25 * s, 0.82, 0.03), 0.038, 0.03)
-        m.capsula("calca", f"coxa_{l}", (0.10 * s, 0.88, 0), (0.10 * s, 0.53, 0), 0.088, 0.065)
-        m.capsula("calca", f"canela_{l}", (0.10 * s, 0.50, 0), (0.10 * s, 0.16, 0), 0.062, 0.05)
-        m.capsula("bota", f"pe_{l}", (0.10 * s, 0.055, -0.03), (0.10 * s, 0.05, 0.13), 0.055, 0.048)
-    # a mão direita segura a arma: no descanso ela aponta para baixo, então o cano é -Y. Ela tem osso
-    # próprio para sair da mão de quem morre: a do chão é outro objeto
-    if tipo.get("arma") == "espada":
-        m.capsula("cabo", "arma_mao", (-0.25, 0.845, 0.0), (-0.25, 0.845, 0.10), 0.016)
-        m.caixa("cabo", "arma_mao", (-0.25, 0.845, 0.115), (0.07, 0.014, 0.014))
-        m.caixa("metal", "arma_mao", (-0.25, 0.845, 0.50), (0.006, 0.026, 0.38))
-    elif tipo.get("arma") == "rifle":
-        m.caixa("metal", "arma_mao", (-0.25, 0.70, 0.05), (0.022, 0.22, 0.035))
-        m.capsula("metal", "arma_mao", (-0.25, 0.50, 0.06), (-0.25, 0.30, 0.06), 0.012, aneis=2)
-        m.caixa("cabo", "arma_mao", (-0.25, 0.93, 0.03), (0.02, 0.09, 0.05))
-        m.caixa("cabo", "arma_mao", (-0.25, 0.72, 0.12), (0.014, 0.03, 0.06))
-    elif tipo.get("arma") == "machado":
-        m.capsula("cabo", "arma_mao", (-0.25, 0.845, -0.22), (-0.25, 0.845, 0.42), 0.017)
-        m.caixa("metal", "arma_mao", (-0.25, 0.80, 0.38), (0.012, 0.10, 0.07), topo=0.7)
-    if tipo.get("capuz"):
-        m.capsula("roupa", "cabeca", (0, 1.62, -0.03), (0, 1.69, -0.03), 0.118, 0.112)
-    if tipo.get("elmo"):
-        m.capsula("metal", "cabeca", (0, 1.64, 0), (0, 1.70, 0), 0.112, 0.108)
-        m.capsula("detalhe", "cabeca", (0, 1.80, -0.12), (0, 1.84, 0.06), 0.022)
-    if tipo.get("ombreiras"):
-        for l, s in (("e", 1), ("d", -1)):
-            m.esfera("metal", f"braco_{l}", (0.225 * s, 1.44, 0), 0.10)
-    if tipo.get("mochila"):
-        m.caixa("cabo", "peito", (0, 1.28, -0.19), (0.13, 0.17, 0.07), topo=0.85)
-
-
 # Finais de queda, sem boneco articulado: o jogo escolhe pela direção do golpe e pelo espaço livre. A altura do quadril
-# (`None`) sai de `assentar`, que põe o ponto mais baixo do corpo no chão.
+# (`None`) sai de gente/anima.py, que põe o ponto mais baixo do corpo no chão.
 _JOELHOS = {"coluna": (16, 0, 0), "cabeca": (22, 0, 0), "coxa_e": (-58, 0, 0), "canela_e": (112, 0, 0), "coxa_d": (-44, 0, 0), "canela_d": (104, 0, 0), "braco_e": (-16, 0, -14), "antebraco_e": (-30, 0, 0), "braco_d": (-10, 0, 16), "antebraco_d": (-34, 0, 0)}
 
 
@@ -420,38 +376,6 @@ QUEDAS = {
 }
 
 
-def _girar(q, v):
-    x, y, z, w = q
-    t = (2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0]))
-    return (
-        v[0] + w * t[0] + y * t[2] - z * t[1],
-        v[1] + w * t[1] + z * t[0] - x * t[2],
-        v[2] + w * t[2] + x * t[1] - y * t[0],
-    )
-
-
-def assentar(malha, giros, ossos):
-    """Quanto o quadril desce para a pose encostar no chão. Deitado, quem apoia é o tronco; ajoelhado, os pés."""
-    x, _, z = giros.get("quadril", (0, 0, 0))
-    apoio = ("quadril", "coluna", "peito") if max(abs(x), abs(z)) > 75 else tuple(ossos)
-    onde = {}
-    for n, (pai, p) in ossos.items():
-        q = euler(*giros.get(n, (0, 0, 0)))
-        if pai is None:
-            onde[n] = (q, p)
-        else:
-            qp, o = onde[pai]
-            d = _girar(qp, tuple(p[i] - ossos[pai][1][i] for i in range(3)))
-            onde[n] = (qmul(qp, q), tuple(o[i] + d[i] for i in range(3)))
-    baixo = min(
-        onde[o][1][1] + _girar(onde[o][0], tuple(v[i] - ossos[o][1][i] for i in range(3)))[1]
-        for p in malha.partes.values()
-        for v, o in zip(p["pos"], p["osso"])
-        if o in apoio and o != "arma_mao"
-    )
-    return 0.005 - baixo
-
-
 def clipes(empunha):
     """Papel → (repete, quadros). Quadro = (tempo, altura do quadril, {osso: (x, y, z) em graus})."""
     # x positivo leva o membro para trás (o descanso aponta para baixo e a frente é +Z)
@@ -460,8 +384,10 @@ def clipes(empunha):
         "espada": {"braco_d": (-18, 0, 10), "antebraco_d": (-42, 0, 0)},
         "machado": {"braco_d": (-18, 0, 10), "antebraco_d": (-42, 0, 0)},
         "rifle": {
-            "braco_d": (-32, 0, 8),
-            "antebraco_d": (-62, 0, 0),
+            # a coronha perto do ombro; a mão esquerda vai ao guarda-mão em gente/anima.py
+            "braco_d": (16, 0, 14),
+            "antebraco_d": (-112, -14, 0),
+            "mao_d": (16, 0, 0),
             "braco_e": (-52, 0, 22),
             "antebraco_e": (-48, 0, 0),
         },
@@ -590,8 +516,8 @@ def clipes(empunha):
         ),
     }
     if empunha == "rifle":
-        mira = dict(braco_d=(-74, 0, 4), antebraco_d=(-18, 0, 0), braco_e=(-78, 0, 24), antebraco_e=(-22, 0, 0))
-        recuo = dict(mira, braco_d=(-82, 0, 4), coluna=(-5, 0, 0))
+        mira = dict(braco_d=(-34, 0, 14), antebraco_d=(-92, -14, 0), mao_d=(36, 0, 0), cabeca=(4, 0, -6), braco_e=(-78, 0, 24), antebraco_e=(-22, 0, 0))
+        recuo = dict(mira, braco_d=(-38, 0, 14), coluna=(-4, 0, 0))
         r["mirar"] = (True, [(0.0, 0.0, pose(**mira)), (1.0, -0.004, pose(**mira)), (2.0, 0.0, pose(**mira))])
         r["atacar"] = (False, [(0.0, 0.0, pose(**mira)), (0.04, 0.0, pose(**recuo)), (0.2, 0.0, pose(**mira)), (0.45, 0.0, pose())])
     else:
@@ -605,79 +531,6 @@ def clipes(empunha):
             ],
         )
     return r
-
-
-def personagem(caminho, tipo):
-    ossos = dict(OSSOS)
-    if tipo.get("arma"):
-        ossos["arma_mao"] = ("mao_d", OSSOS["mao_d"][1])
-    nomes = list(ossos)
-    ind = {n: i for i, n in enumerate(nomes)}
-    malha = Malha()
-    corpo(malha, tipo)
-    cores = {
-        "pele": ((0.78, 0.56, 0.44), 0.7, 0),
-        "roupa": ((0.20, 0.35, 0.55), 0.9, 0),
-        "calca": ((0.22, 0.20, 0.20), 0.9, 0),
-        "bota": ((0.12, 0.09, 0.07), 0.6, 0),
-        "cabelo": ((0.12, 0.08, 0.05), 0.8, 0),
-        "detalhe": ((0.08, 0.07, 0.07), 0.5, 0),
-        "metal": ((0.62, 0.64, 0.68), 0.3, 0.9),
-        "cabo": ((0.28, 0.18, 0.10), 0.8, 0),
-    }
-    cores.update({k: (v, cores[k][1], cores[k][2]) for k, v in tipo.get("cores", {}).items()})
-    ordem = [k for k in cores if k in malha.partes]
-    g = Glb()
-    prim = g.primitivas(malha, ordem, ind)
-    nos = []
-    for n in nomes:
-        pai, p = ossos[n]
-        o = ossos[pai][1] if pai else (0, 0, 0)
-        no = {"name": n, "translation": [p[i] - o[i] for i in range(3)]}
-        filhos = [ind[x] for x in nomes if ossos[x][0] == n]
-        if filhos:
-            no["children"] = filhos
-        nos.append(no)
-    inversas = [
-        (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, *(-x for x in ossos[n][1]), 1) for n in nomes
-    ]
-    ibm = g.dados(inversas, "MAT4", 5126)
-    animacoes = []
-    for nome, (_, quadros) in clipes(tipo.get("arma")).items():
-        # a queda parte da pose de guarda e cada quadro encosta no chão
-        guarda = clipes(tipo.get("arma"))["parado"][1][0][2]
-        quadros = [(q[0], assentar(malha, q[2], ossos) if q[1] is None else q[1], q[2] or guarda) for q in quadros]
-        tempos = g.dados([q[0] for q in quadros], "SCALAR", 5126, limites=True)
-        canais, amostras = [], []
-
-        def canal(osso, alvo, saida):
-            amostras.append({"input": tempos, "output": saida, "interpolation": "LINEAR"})
-            canais.append({"sampler": len(amostras) - 1, "target": {"node": ind[osso], "path": alvo}})
-
-        q0 = OSSOS["quadril"][1]
-        canal("quadril", "translation", g.dados([(0, q0[1] + q[1], 0) for q in quadros], "VEC3", 5126))
-        # todos os ossos em todos os clipes: a transição não deixa resto do clipe anterior
-        for n in nomes:
-            canal(n, "rotation", g.dados([euler(*q[2].get(n, (0, 0, 0))) for q in quadros], "VEC4", 5126))
-        if nome in QUEDAS and "arma_mao" in ind:
-            canal("arma_mao", "scale", g.dados([(e, e, e) for e in (1.0, *[0.001] * (len(quadros) - 1))], "VEC3", 5126))
-        animacoes.append({"name": nome, "channels": canais, "samplers": amostras})
-    corpo_no = len(nos)
-    nos.append({"name": "corpo", "mesh": 0, "skin": 0})
-    e = tipo.get("escala", 1.0)
-    nos.append({"name": "raiz", "children": [ind["quadril"], corpo_no], "scale": [e, e, e]})
-    g.gravar(
-        caminho,
-        {
-            "scene": 0,
-            "scenes": [{"nodes": [len(nos) - 1]}],
-            "nodes": nos,
-            "meshes": [{"name": "corpo", "primitives": prim}],
-            "materials": [material(k, *cores[k]) for k in ordem],
-            "skins": [{"joints": list(range(len(nomes))), "inverseBindMatrices": ibm, "skeleton": 0}],
-            "animations": animacoes,
-        },
-    )
 
 
 # ---- objetos sem esqueleto ------------------------------------------------------------------
@@ -776,17 +629,6 @@ def bancada(caminho):
     })
 
 
-HUMANOS = {
-    "heroi_espada": {"arma": "espada", "cores": {"roupa": (0.16, 0.36, 0.60)}},
-    "heroi_rifle": {"arma": "rifle", "mochila": True, "cores": {"roupa": (0.24, 0.34, 0.22)}},
-    "sobrevivente": {"arma": "machado", "mochila": True, "cores": {"roupa": (0.62, 0.30, 0.14)}},
-    "explorador": {"mochila": True, "cores": {"roupa": (0.74, 0.58, 0.22), "calca": (0.30, 0.26, 0.20)}},
-    "bandido_espada": {"arma": "espada", "capuz": True, "cores": {"roupa": (0.40, 0.12, 0.11), "pele": (0.62, 0.44, 0.34)}},
-    "bandido_rifle": {"arma": "rifle", "capuz": True, "cores": {"roupa": (0.34, 0.14, 0.12), "pele": (0.62, 0.44, 0.34)}},
-    "chefe": {"arma": "machado", "elmo": True, "ombreiras": True, "escala": 1.35, "cores": {"roupa": (0.16, 0.13, 0.18), "detalhe": (0.75, 0.10, 0.08)}},
-    "morador": {"cores": {"roupa": (0.42, 0.50, 0.40), "cabelo": (0.55, 0.54, 0.52)}},
-    "moradora": {"cores": {"roupa": (0.55, 0.28, 0.42), "cabelo": (0.30, 0.14, 0.07)}},
-}
 CARROS = {
     "carro_azul": (0.06, 0.20, 0.62),
     "carro_vermelho": (0.66, 0.05, 0.05),
@@ -794,20 +636,16 @@ CARROS = {
     "carro_amarelo": (0.85, 0.60, 0.05),
 }
 USO = {
-    "templates/jogos/acao-primeira-pessoa": ["heroi_rifle", "bandido_rifle", "bandido_espada", "chefe", "bau"],
-    "templates/jogos/acao-terceira-pessoa": ["heroi_espada", "bandido_espada", "bandido_rifle", "chefe", "morador", "bau"],
-    "templates/jogos/aventura-sobrevivencia": ["sobrevivente", "bandido_espada", "moradora", "morador", "bancada", "bau"],
-    "templates/jogos/corrida": list(CARROS) + ["morador"],
-    "templates/jogos/quebra-cabeca-particulas": ["explorador", "morador"],
-    "exemplos/eras": ["explorador"],
+    "templates/jogos/acao-primeira-pessoa": ["bau"],
+    "templates/jogos/acao-terceira-pessoa": ["bau"],
+    "templates/jogos/aventura-sobrevivencia": ["bancada", "bau"],
+    "templates/jogos/corrida": list(CARROS),
 }
 
 
 def gerar(nome, pasta):
     destino = pasta / f"{nome}.glb"
-    if nome in HUMANOS:
-        personagem(destino, HUMANOS[nome])
-    elif nome in CARROS:
+    if nome in CARROS:
         carro(destino, CARROS[nome])
     else:
         {"bau": bau, "bancada": bancada}[nome](destino)
@@ -828,10 +666,12 @@ def procedencia(projeto, nomes):
     meus = tuple(f'"assets/{n}.glb"' for n in nomes)
     antes = arq.read_text(encoding="utf-8").splitlines() if arq.exists() else []
     outros = [x for x in antes if x.strip().startswith('"assets/') and not x.strip().startswith(meus)]
-    linhas = [
+    topo = [x for x in antes if x.startswith("//")] or [
         MARCA,
-        "// Malha, esqueleto e animação escritos em código; nada foi baixado nem feito por modelo de IA de 3D.",
+        "// Carros, objetos, armas e animais: malha e animação escritas em código; nada foi feito por modelo de IA de 3D.",
         "// Para refazer: python templates/ferramentas/gerar_modelos.py (no repositório da engine).",
+    ]
+    linhas = topo + [
         "(",
         "    versao: 1,",
         "    arquivos: {",
@@ -849,7 +689,7 @@ def procedencia(projeto, nomes):
 def main():
     if len(sys.argv) > 1:
         pasta = Path(sys.argv[1])
-        for n in [*HUMANOS, *CARROS, "bau", "bancada"]:
+        for n in [*CARROS, "bau", "bancada"]:
             print(gerar(n, pasta))
         return
     for projeto, nomes in USO.items():

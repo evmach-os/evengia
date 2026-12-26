@@ -79,6 +79,22 @@ pub(crate) fn veio_do_kit(arquivo: &str) -> bool {
     nome == JOGADOR_DO_KIT || KIT.iter().any(|(_, _, a)| *a == nome)
 }
 
+/// Imagens que o GLB cita por caminho, relativas à pasta dele.
+fn texturas_do_glb(glb: &[u8]) -> Vec<String> {
+    let json: serde_json::Value = glb
+        .get(12..16)
+        .and_then(|b| b.try_into().ok())
+        .and_then(|b| glb.get(20..20usize.checked_add(u32::from_le_bytes(b) as usize)?))
+        .and_then(|b| serde_json::from_slice(b).ok())
+        .unwrap_or_default();
+    let imagens = json["images"].as_array().into_iter().flatten();
+    imagens
+        .filter_map(|i| i["uri"].as_str())
+        .filter(|u| !u.contains(':') && !u.starts_with('/') && !u.split('/').any(|p| p == ".."))
+        .map(str::to_string)
+        .collect()
+}
+
 fn palavras(t: &str) -> Vec<String> {
     t.to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
@@ -170,7 +186,17 @@ impl Agente {
         if !para.is_file() {
             let falhou = |e: std::io::Error| Saida::erro(format!("não copiei o personagem: {e}"));
             std::fs::create_dir_all(self.p.projeto.join("assets")).map_err(falhou)?;
-            std::fs::copy(m.pasta.join("assets").join(arquivo), para).map_err(falhou)?;
+            let origem = m.pasta.join("assets");
+            let dados = std::fs::read(origem.join(arquivo)).map_err(falhou)?;
+            // as texturas primeiro: sem elas a pessoa apareceria branca
+            for t in texturas_do_glb(&dados) {
+                let junto = self.p.projeto.join("assets").join(&t);
+                if !junto.is_file() {
+                    std::fs::create_dir_all(junto.parent().unwrap_or(&junto)).map_err(falhou)?;
+                    std::fs::copy(origem.join(&t), junto).map_err(falhou)?;
+                }
+            }
+            std::fs::write(para, dados).map_err(falhou)?;
         }
         Ok(Some(destino))
     }
@@ -454,10 +480,13 @@ mod testes {
     fn kit_existe_nos_modelos() {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/jogos");
         for (_, jogo, arquivo) in KIT {
-            assert!(
-                raiz.join(jogo).join("assets").join(arquivo).is_file(),
-                "{jogo}/{arquivo}"
-            );
+            let assets = raiz.join(jogo).join("assets");
+            let glb = std::fs::read(assets.join(arquivo)).expect(arquivo);
+            let texturas = texturas_do_glb(&glb);
+            assert!(!texturas.is_empty(), "{jogo}/{arquivo} sem texturas");
+            for t in texturas {
+                assert!(assets.join(&t).is_file(), "{jogo}/{arquivo}: falta {t}");
+            }
         }
     }
 }

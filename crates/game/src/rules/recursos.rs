@@ -9,6 +9,7 @@ use super::refs::efeitos_com_local;
 use super::{AcaoRoteiro, Effect, GameRules};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use world::ProjectPaths;
 
@@ -243,6 +244,39 @@ const PAPEIS_ANIMACAO: &[&str] = &[
     "parado", "andar", "correr", "pular", "cair", "agachar", "nadar", "atacar", "ferido", "morrer",
 ];
 
+/// Nomes dos clipes que vêm dentro dos modelos (`.glb`) em `assets/`. Lê só o cabeçalho de cada arquivo.
+fn clipes_dos_modelos(raiz: &Path) -> BTreeSet<String> {
+    fn cabecalho(p: &Path) -> Option<serde_json::Value> {
+        let mut f = std::fs::File::open(p).ok()?;
+        let mut c = [0u8; 20];
+        f.read_exact(&mut c).ok()?;
+        if &c[..4] != b"glTF" || &c[16..] != b"JSON" {
+            return None;
+        }
+        let n = u32::from_le_bytes([c[12], c[13], c[14], c[15]]);
+        let mut json = Vec::new();
+        f.take(u64::from(n)).read_to_end(&mut json).ok()?;
+        serde_json::from_slice(&json).ok()
+    }
+    let mut out = BTreeSet::new();
+    let mut pastas = vec![raiz.join("assets")];
+    while let Some(d) = pastas.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            // `file_type` não segue link simbólico: sem volta sem fim
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                pastas.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("glb"))
+                && let Some(v) = cabecalho(&p)
+            {
+                let clipes = v["animations"].as_array().into_iter().flatten();
+                out.extend(clipes.filter_map(|a| a["name"].as_str().map(str::to_string)));
+            }
+        }
+    }
+    out
+}
+
 /// Confere os recursos citados pela seção de jogo contra o projeto em `raiz` (ver o módulo).
 /// Um aviso por recurso faltando (o mesmo nome citado em vários lugares avisa uma vez, no
 /// primeiro). Textos com `${param}` (prefabs) não são conferidos.
@@ -252,12 +286,16 @@ pub fn check_resources(r: &GameRules, raiz: &Path) -> Vec<RecursoFaltando> {
         .into_iter()
         .map(|c| c.name)
         .collect();
+    let modelos = std::cell::OnceCell::new();
     let clipe_existe = |nome: &str| {
         embutidos.iter().any(|c| c == nome)
             || PAPEIS_ANIMACAO.contains(&nome)
             || caminhos
                 .resolve(&format!("animacoes/{nome}.anim.ron"))
                 .is_ok_and(|p| p.is_file())
+            || modelos
+                .get_or_init(|| clipes_dos_modelos(raiz))
+                .contains(nome)
     };
     let do_projeto = || -> Vec<String> {
         let Ok(rd) = std::fs::read_dir(raiz.join("animacoes")) else {
@@ -295,7 +333,7 @@ pub fn check_resources(r: &GameRules, raiz: &Path) -> Vec<RecursoFaltando> {
             Tipo::Clipe => (!clipe_existe(v)).then(|| {
                 let proj = do_projeto();
                 format!(
-                    "{local}: o clipe de animação '{v}' não existe (embutidos: {}; do projeto, em animacoes/<nome>.anim.ron: {})",
+                    "{local}: o clipe de animação '{v}' não existe nem nos modelos de assets/ (embutidos: {}; do projeto, em animacoes/<nome>.anim.ron: {})",
                     embutidos.join(", "),
                     if proj.is_empty() {
                         "nenhum".to_string()
@@ -349,4 +387,34 @@ pub fn check_resources(r: &GameRules, raiz: &Path) -> Vec<RecursoFaltando> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    /// Clipe que vem dentro de um GLB do projeto existe; o que não está em lugar nenhum continua avisado.
+    #[test]
+    fn clipe_dentro_do_modelo_existe() {
+        let raiz = std::env::temp_dir().join(format!("evengia-clipes-{}", std::process::id()));
+        std::fs::create_dir_all(raiz.join("assets/gente")).expect("cria a pasta");
+        let json = br#"{"animations":[{"name":"atirar_arco"}]} "#;
+        let mut glb = b"glTF".to_vec();
+        for n in [2, 20 + json.len() as u32, json.len() as u32] {
+            glb.extend(n.to_le_bytes());
+        }
+        glb.extend(b"JSON");
+        glb.extend(json);
+        std::fs::write(raiz.join("assets/gente/heroi.glb"), glb).expect("grava o modelo");
+        std::fs::write(raiz.join("assets/ruim.glb"), b"glTF").expect("grava o truncado");
+        let avisos = |clipe: &str| {
+            let r: GameRules = world::format::ron_options()
+                .from_str(&format!(r#"(armas: [(id: "a", clipe: "{clipe}")])"#))
+                .expect("regras");
+            check_resources(&r, &raiz).len()
+        };
+        let (dentro, fora) = (avisos("atirar_arco"), avisos("atirar_pedra"));
+        std::fs::remove_dir_all(&raiz).expect("apaga a pasta");
+        assert_eq!((dentro, fora), (0, 1));
+    }
 }

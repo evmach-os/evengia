@@ -370,7 +370,7 @@ def pessoa(q):
     if q.get("barba"): a=pinta_barba(b,a,*q["barba"])
     if q.get("cheio"): cheio(*q["cheio"])(b,pecas,n)
     if q.get("crespo"): crespo(*q["crespo"])(b,pecas,n)
-    a=pinta_couro(b,next(x for x in pecas if any(h in x.name for h in ("ponytail","short","bob","braid","long0","afro"))),a,q["couro"])
+    a=pinta_couro(b,next(x for x in pecas if any(h in x.name for h in ("ponytail","short","bob","braid","long0","afro"))),a,q["couro"],q.get("raiz",.013))
     poe(b,material("pele",salva(n+"_pele",a,2048),rug=.58))
     for f in q.get("extras",[]): pecas+=f(b,pecas,n)
     return rig,pecas
@@ -526,6 +526,83 @@ def cinto(couro):
             for k in range(N): e=(k+1)%N; fs.append((i*N+k,i*N+e,(i+1)*N+e,(i+1)*N+k)); uv.append(((k/8,i/3),((k+1)/8,i/3),((k+1)/8,(i+1)/3),(k/8,(i+1)/3)))
         c=malha(n+"_cinto",vs,fs,uv); m=material("couro",pano(n+"_cinto",couro,fio=9,forca=.05),rug=.55); m.use_backface_culling=False; poe(c,m); ossos(c,lambda v:{"pelvis":1.0}); return [c]
     return f
+def casca(b,n,nome,linha,alto,cor=None,mat=None,liso=6):
+    """Peça que veste a cabeça: o crânio acima de `linha(ângulo desde a testa)` (m abaixo do topo) afastado `alto` m, com a borda dobrada."""
+    import bmesh
+    w=b.matrix_world; q=bmesh.new(); q.from_mesh(b.data); q.transform(w); q.verts.ensure_lookup_table()
+    topo=max(v.co.z for v in q.verts if v.index<13380); bmesh.ops.delete(q,geom=[v for v in q.verts if v.index>=13380 or v.co.z<topo-.24],context="VERTS")
+    cab=[v.co for v in q.verts if v.co.z>topo-.11]; cy=(min(p.y for p in cab)+max(p.y for p in cab))/2; ce=Vector((0,cy,topo-.115))
+    # a orelha não entra: forma lisa pelo raio do crânio em cada direção
+    N=72; K=20; R=[]
+    from mathutils.bvhtree import BVHTree
+    arv=BVHTree.FromBMesh(q); q.free()
+    for k in range(N):
+        a=2*math.pi*k/N; ang=math.degrees(abs((a+math.pi/2+math.pi)%(2*math.pi)-math.pi)); zb=topo-linha(ang); e0=math.atan2(zb-ce.z,.095); linha_=[]
+        for i in range(K+1):
+            e=e0+(math.pi/2-e0)*i/K; d=Vector((math.cos(e)*math.cos(a),math.cos(e)*math.sin(a),math.sin(e))); h=arv.ray_cast(ce+d*.3,-d,.3); r=(h[0]-ce).length if h[0] is not None else .10
+            linha_.append(min(r,.118) if ang<150 and abs(abs(ang)-95)<35 and e<.1 else r)
+        R.append(linha_)
+    R=np.array(R)
+    for _ in range(liso): R=(np.roll(R,1,0)+2*R+np.roll(R,-1,0))/4; R[:,1:-1]=(R[:,:-2]+2*R[:,1:-1]+R[:,2:])/4
+    R[:,-1]=R[:,-1].mean(); vs=[];fs=[];uv=[]
+    def ponto(k,i,mais):
+        a=2*math.pi*k/N; ang=math.degrees(abs((a+math.pi/2+math.pi)%(2*math.pi)-math.pi)); e0=math.atan2(-linha(ang)+.115,.095); e=e0+(math.pi/2-e0)*i/K; r=R[k%N][i]+mais
+        return ce+Vector((math.cos(e)*math.cos(a),math.cos(e)*math.sin(a),math.sin(e)))*r
+    filas=[(0,-.004),(0,alto*1.25),(1,alto*1.35),(2,alto*1.35),(2,alto)]+[(i,alto*(1+.25*math.sin(math.pi*i/K))) for i in range(3,K+1)]
+    for i,m in filas:
+        for k in range(N): vs.append(tuple(ponto(k,i,m)))
+    for i in range(len(filas)-1):
+        for k in range(N): e=(k+1)%N; fs.append((i*N+k,i*N+e,(i+1)*N+e,(i+1)*N+k)); uv.append(tuple(((x)/18,y/8) for x,y in((k,i),(k+1,i),(k+1,i+1),(k,i+1))))
+    o=malha(n+"_"+nome,vs,fs,uv); poe(o,mat or material(nome,pano(n+"_"+nome,cor,fio=5,forca=.12),rug=.92)); o.data.materials[0].use_backface_culling=False; ossos(o,lambda v:{"head":1.0}); o["casca"]=1; return o,topo
+def apara(p,z):
+    """O cabelo que sobraria por cima da peça sai."""
+    import bmesh
+    c=next((x for x in p if any(h in x.name for h in("short","pony","afro","bob","braid","long0"))),None)
+    if not c: return
+    q=bmesh.new(); q.from_mesh(c.data); bmesh.ops.delete(q,geom=[v for v in q.verts if (c.matrix_world@v.co).z>z((c.matrix_world@v.co))],context="VERTS"); q.to_mesh(c.data); q.free()
+BORDA=lambda a:.062+.050*passo(a,25,110)+.018*passo(a,110,180)   # da testa à nuca, por cima da orelha
+def gorro(cor,alto=.006):
+    """Gorro ou lenço amarrado, de pano grosso."""
+    def f(b,p,n):
+        o,topo=casca(b,n,"gorro",BORDA,alto,cor); cy=sum(v.co.y for v in o.data.vertices)/len(o.data.vertices)
+        L=lambda q:math.degrees(math.atan2(abs(q.x),-(q.y-cy)))
+        apara(p,lambda q:-9 if L(q)<62 else topo-BORDA(L(q))-.002); return [o]   # na testa não sobra franja
+    return f
+def ferro(n,cor): return material("ferro",pano(n+"_ferro",cor,fio=9,forca=.05),rug=.42,met=.85)
+def elmo(cor,aro=(.42,.30,.13)):
+    """Elmo de ferro que sobe em ponta, com aro de latão e nasal."""
+    def f(b,p,n):
+        m=ferro(n,cor); L=lambda a:.070+.070*passo(a,30,120); o,topo=casca(b,n,"elmo",L,.013,mat=m,liso=14); co=[v.co for v in o.data.vertices]; cy=sum(v.y for v in co)/len(co)
+        apara(p,lambda q:topo-L(math.degrees(math.atan2(abs(q.x),-(q.y-cy))))-.004)
+        for v in o.data.vertices: k=max(0,1-math.hypot(v.co.x,v.co.y-cy)/.085); v.co.z+=.050*k**1.5*(v.co.z>topo-.06)
+        N=72; borda=[Vector(co[N+k]) for k in range(N)]; ce=Vector((0,cy,0)); vs=[];fs=[]
+        for z,d in((-.004,.001),(-.003,.006),(.017,.006),(.019,.001)):
+            for q in borda: r=(q-ce); r.z=0; r.normalize(); vs.append(tuple(q+r*d+Vector((0,0,z))))
+        for a in range(3):
+            for k in range(N): e=(k+1)%N; fs.append((a*N+k,a*N+e,(a+1)*N+e,(a+1)*N+k))
+        fr=min(borda,key=lambda q:q.y); nb=len(vs); P=((.016,.013,.006),(-.012,.012,.004),(-.040,.010,-.004),(-.062,.007,-.012))
+        for z,l,d in P:
+            for x,y in((-l,.004),(-l*.6,-.002),(l*.6,-.002),(l,.004)): vs.append((x,fr.y-d+y,fr.z+z))
+        for a in range(3):
+            for k in range(3): fs.append((nb+a*4+k,nb+a*4+k+4,nb+a*4+k+5,nb+a*4+k+1))
+        k=malha(n+"_aro",vs,fs,[((0,0),(.1,0),(.1,.1),(0,.1))]*len(fs)); ma=material("aro",pano(n+"_ferro",aro,fio=9,forca=.05),rug=.38,met=.85); ma.use_backface_culling=False; poe(k,ma); ossos(k,lambda v:{"head":1.0}); return [o,k]
+    return f
+def ombreiras(cor,raio=.088):
+    """Uma placa abaulada em cada ombro, com três lâminas."""
+    def f(b,p,n):
+        rig=next(x for x in bpy.data.objects if x.type=="ARMATURE"); m=ferro(n,cor); m.use_backface_culling=False; saida=[]
+        for s in "lr":
+            c=rig.matrix_world@rig.data.bones["upperarm_"+s].head_local; x=1 if c.x>0 else -1; vs=[];fs=[];uv=[]; N=20; K=9
+            for l,(baixa,r) in enumerate(((0,1.0),(.034,1.05),(.066,1.02))):
+                o0=len(vs)
+                for i in range(K):
+                    e=(1-.72*i/(K-1) if l==0 else .42-.36*i/(K-1))*math.pi/2
+                    for k in range(N): a=2*math.pi*k/N; vs.append((c.x+x*(.012+baixa*.45)+math.cos(e)*math.cos(a)*raio*r*1.02,c.y+math.cos(e)*math.sin(a)*raio*r*1.08,c.z-.012-baixa+math.sin(e)*raio*r*.95))
+                for i in range(K-1):
+                    for k in range(N): e=(k+1)%N; fs.append((o0+i*N+k,o0+(i+1)*N+k,o0+(i+1)*N+e,o0+i*N+e)); uv.append(((k/9,i/9),(k/9,(i+1)/9),((k+1)/9,(i+1)/9),((k+1)/9,i/9)))
+            o=malha(n+"_ombreira_"+s,vs,fs,uv); poe(o,m); ossos(o,lambda v,s=s:{"upperarm_"+s:.55,"spine_02":.45}); saida.append(o)
+        return saida
+    return f
 arq_obj=lambda nome:next(f for f in os.listdir(os.path.join(D,"clothes",nome)) if f.endswith(".obj"))
 def lisa(nome,cima,baixo,corte):
     def f(o,n):
@@ -603,7 +680,8 @@ def fotos(n,alt,vistas=None):
     for nome,g,d,z,l in vistas or (("frente",0,4.6,alt*.5,70),("lado",90,4.6,alt*.5,70),("costas",180,4.6,alt*.5,70),("rosto",0,1.1,alt*.925,75),("rosto34",38,1.1,alt*.925,75)):
         a=math.radians(g); o.location=(math.sin(a)*d,-math.cos(a)*d,z); c.lens=l; o.rotation_euler=(math.pi/2,0,a); s.render.filepath=f"{SAIDA}/{n}-{nome}.png"; bpy.ops.render.render(write_still=True)
 OSSO={"spine_03":"spine_02","clavicle_l":"spine_02","clavicle_r":"spine_02","ball_l":"foot_l","ball_r":"foot_r","Root":"pelvis","root":"pelvis"}
-FICA=("pelvis","spine_01","spine_02","neck_01","head")+tuple(f"{x}_{l}" for x in ("upperarm","lowerarm","hand","thigh","calf","foot") for l in "lr")
+CORPO=("pelvis","spine_01","spine_02","neck_01","head")+tuple(f"{x}_{l}" for x in ("upperarm","lowerarm","hand","thigh","calf","foot") for l in "lr")
+DEDOS=tuple(f"{d}_0{k}_{l}" for d in ("thumb","index","middle","ring","pinky") for k in (1,2,3) for l in "lr"); FICA=CORPO
 def destino(n):
     if n in FICA: return n
     return OSSO.get(n) or ("hand_"+n[-1] if n[-2:] in ("_l","_r") else None)
@@ -651,19 +729,23 @@ def pele_coberta(corpo,roupas,saia_=False,calca=False,cabelos=()):
     f=[x for x in b.faces if all(t[v] for v in x.verts) or calca and all(.11<(w@v.co).z<.80 and abs((w@v.co).x)<.34 for v in x.verts) and (rig.matrix_world@rig.data.bones["hand_l"].head_local).x>.36 or saia_ and all(.52<(w@v.co).z<.95 and abs((w@v.co).x)<.30 for v in x.verts) and max(abs((w@v.co).x) for v in x.verts)<.27]; print("PELE COBERTA",corpo.name,len(f),"de",len(b.faces))
     bmesh.ops.delete(b,geom=f,context="FACES"); bmesh.ops.delete(b,geom=[v for v in b.verts if not v.link_faces],context="VERTS"); b.to_mesh(corpo.data); b.free()
 def tri(ps): return sum(len(p.vertices)-2 for o in ps for p in o.data.polygons)
+def dos_dedos(o):
+    """Triângulos dos dedos: ficam inteiros e não entram na conta do alvo, para não tirar triângulos do rosto."""
+    gi={g.index for g in o.vertex_groups if g.name in DEDOS}; nos={v.index for v in o.data.vertices if sum(g.weight for g in v.groups if g.group in gi)>.05} if gi else ()
+    return sum(len(p.vertices)-2 for p in o.data.polygons if all(i in nos for i in p.vertices)) if nos else 0
 def reduz(ps,alvo_,cabeca=True,minimo=300):
     """Tira triângulos por igual, menos no rosto e nas mãos, até o alvo."""
     vl=bpy.context.view_layer
     for _ in range(4):
-        total=tri(ps)
+        dd={o.name:dos_dedos(o) if cabeca and "corpo" in o.name and "." not in o.name else 0 for o in ps}; total=tri(ps)-sum(dd.values())
         if total<=alvo_*1.03: return
         cab=lambda o:any(x in o.name for x in("hair","short","pony","afro","bob","braid","long0","fedora"))
-        mexe=[o for o in ps if tri([o])>(minimo if not cab(o) else 10**9 if "_lod1" in o.name else 700)]; fixo=total-tri(mexe); r=max((alvo_-fixo)/(total-fixo),.02)
+        mexe=[o for o in ps if tri([o])>(minimo if not cab(o) else 10**9 if "_lod1" in o.name else 700)]; fixo=total-tri(mexe)+sum(dd[o.name] for o in mexe); r=max((alvo_-fixo)/(total-fixo),.02)
         for o in mexe:
-            vl.objects.active=o; m=o.modifiers.new("d","DECIMATE"); m.ratio=max(r,.80) if "_lod1" in o.name and "_corpo" in o.name and not any(x in o.name for x in("suit","shoes","saia","colete","mochila","avental","cinto")) else r; m.use_collapse_triangulate=True
+            vl.objects.active=o; m=o.modifiers.new("d","DECIMATE"); m.ratio=max(r,.80) if "_lod1" in o.name and "_corpo" in o.name and not any(x in o.name for x in("suit","shoes","saia","colete","mochila","avental","cinto")) else r; T_=tri([o]); m.ratio=(m.ratio*(T_-dd[o.name])+dd[o.name])/T_; m.use_collapse_triangulate=True
             if cabeca and "corpo" in o.name and "." not in o.name:
                 g=o.vertex_groups.get("solto") or o.vertex_groups.new(name="solto"); nomes={x.index:x.name for x in o.vertex_groups}
-                for v in o.data.vertices: w=sum(q.weight for q in v.groups if nomes[q.group] in("head","hand_l","hand_r")); g.add([v.index],1-min(w,.97 if "_lod1" in o.name else .75),"REPLACE")
+                for v in o.data.vertices: w=sum(q.weight for q in v.groups if nomes[q.group] in("head","hand_l","hand_r")); d=sum(q.weight for q in v.groups if nomes[q.group] in DEDOS); g.add([v.index],1-min(w+d,(.90 if "_lod1" in o.name else 1) if d>.05 else .97 if "_lod1" in o.name else .75),"REPLACE")
                 m.vertex_group="solto"; m.vertex_group_factor=2
             while o.modifiers[0]!=m: bpy.ops.object.modifier_move_up(modifier=m.name)
             bpy.ops.object.modifier_apply(modifier=m.name)
@@ -705,10 +787,10 @@ def posa(rig,ps,nome,pose):
     for c in cs: bpy.data.objects.remove(c)
     for b in rig.pose.bones: b.matrix_basis=Matrix.Identity(4)
     vl.update()
-def niveis(ps):
+def niveis(ps,leve=False):
     """Níveis de média e longa distância de cada malha (`nome_lod1`, `nome_lod2`), no mesmo arquivo."""
     todos=[]
-    for k,alvo_ in ((1,15500),(2,2600)):
+    for k,alvo_ in ((1,6500),(2,1900)) if leve else ((1,15500),(2,2600)):
         cs=[]
         for o in ps:
             if "eyelashes" in o.name or k==2 and "eyebrow" in o.name: continue
@@ -744,16 +826,18 @@ def fecha_dedos(rig):
         if "index_01_"+s not in pb or "pinky_01_"+s not in pb: print("DEDOS nomes",[b.name for b in pb]); return
         eixo=(pb["index_01_"+s].head-pb["pinky_01_"+s].head).normalized(); f=pb["middle_01_"+s]; d=(f.tail-f.head).normalized()
         if (w.to_3x3()@eixo.cross(d)).z>0: eixo=-eixo
-        for dedo,ang in (("index",(34,42,26)),("middle",(40,46,28)),("ring",(44,48,28)),("pinky",(46,48,28)),("thumb",(10,18,18))):
+        dedos=(("index",(34,42,26)),("middle",(40,46,28)),("ring",(44,48,28)),("pinky",(46,48,28)),("thumb",(10,18,18)))
+        for dedo,ang in dedos:
             for k,a in enumerate(ang,1):
                 p=pb.get(f"{dedo}_0{k}_{s}")
                 if not p: continue
                 vl.update(); c=p.matrix.translation.copy(); p.matrix=Matrix.Translation(c)@Matrix.Rotation(math.radians(a),4,eixo)@Matrix.Translation(-c)@p.matrix; achou+=1
     vl.update(); print("DEDOS",achou)
-def exporta(rig,ps,n,solta=False):
+def exporta(rig,ps,n,solta=False,dedos=False,leve=False):
     """GLB com os 17 ossos do corpo, sem a malha escondida; e outro parado, de braços baixos, só para foto."""
     from mathutils import Matrix
-    vl=bpy.context.view_layer; ossos_={b.name for b in rig.data.bones}|set(FICA)
+    global FICA
+    vl=bpy.context.view_layer; ossos_={b.name for b in rig.data.bones}|set(FICA); FICA=CORPO+(DEDOS if dedos else ())   # quem segura algo guarda os dedos
     if solta: fecha_dedos(rig)
     for o in ps:
         vl.objects.active=o
@@ -788,13 +872,13 @@ def exporta(rig,ps,n,solta=False):
     if any('male_casualsuit' in o.name and 'fe' not in o.name for o in ps):   # o cano do sapato furava a barra da calça
         import bmesh
         for o in (o for o in ps if 'shoes' in o.name): q=bmesh.new(); q.from_mesh(o.data); bmesh.ops.delete(q,geom=[f for f in q.faces if all((o.matrix_world@v.co).z>.125 for v in f.verts)],context="FACES"); q.to_mesh(o.data); q.free()
-    pele_coberta(ps[0],[o for o in ps[1:] if any(x in o.name for x in('suit','shoes','colete'))],any('saia' in o.name for o in ps),any('male_casualsuit' in o.name and 'fe' not in o.name for o in ps),[o for o in ps[1:] if any(x in o.name for x in('hair','short','pony','afro','bob','braid','long0','fedora'))])
+    pele_coberta(ps[0],[o for o in ps[1:] if any(x in o.name for x in('suit','shoes','colete'))],any('saia' in o.name for o in ps),any('male_casualsuit' in o.name and 'fe' not in o.name for o in ps),[o for o in ps[1:] if any(x in o.name for x in('hair','short','pony','afro','bob','braid','long0','fedora','gorro','elmo'))])
     for o in ps:   # a mochila não gasta os triângulos do rosto
         if "mochila" in o.name: reduz([o],3400,False)
-    reduz(ps,24500,minimo=3600)
+    reduz(ps,14000 if leve else 24500,True,1800 if leve else 3600)   # `leve`: figurante, visto de alguns metros
     print("OSSOS",sorted(b_.name for b_ in rig.data.bones),"TRIANGULOS",sum(len(p.vertices)-2 for o in ps for p in o.data.polygons))
     for o in ps: o.name=o.name.replace(".","_")
-    ns=niveis(ps); [c.select_set(True) for c in ns]
+    ns=niveis(ps,leve); [c.select_set(True) for c in ns]
     bpy.ops.export_scene.gltf(filepath=f"{SAIDA}/{n}.gltf",use_selection=True,export_format="GLTF_SEPARATE",export_texture_dir="tex",export_animations=False,export_image_format="AUTO",export_yup=True)
     for c in ns: bpy.data.objects.remove(c)
     if os.environ.get("LONGE"): longe(rig,ps,n)
@@ -809,10 +893,35 @@ GENTE+=[
  alguem("lia",0.0,.42,.45,.44,.55,(.05,.75,.20),"young_caucasian_female",(.90,.78,.70),"ponytail01",(.30,.15,.085),(.55,.27,.38),(.25,.22,.24),extras=[mangas(.12),cinto((.13,.09,.06))],solta=True),
  alguem("tome",1.0,.86,.50,.58,.50,(.05,.55,.40),"old_caucasian_male",(.80,.66,.56),"short04",(.60,.59,.57),(.42,.50,.40),(.24,.23,.24),barba=(.85,(.58,.57,.55)),extras=[mangas(.45),cinto((.16,.10,.06)),curvado(.035)],solta=True),
  alguem("nina",0.0,.30,.50,.42,.45,(.10,.20,.70),"young_african_female",(1.22,1.12,1.02),"ponytail01",(.07,.045,.032),(.62,.48,.20),(.30,.26,.20),branco=.65,extras=[folga,mangas(.12)],solta=True),
+
+ # jogos de templates/jogos. Posto Avançado
+ alguem("sargento",0.0,.48,.54,.46,.68,(.10,.62,.28),"young_caucasian_female",(.90,.77,.68),"ponytail01",(.085,.055,.04),(.25,.29,.17),(.20,.21,.15),contr=.6,alvos={"head/head-oval":.3,"chin/chin-prominent-incr":.15},extras=[mangas(.12),cinto((.10,.08,.055)),lambda b,p,n:[colete(b,p[5],n,(.13,.15,.095),1.0,True)],mochila((.21,.24,.14),(.10,.085,.06))],solta=True,dedos=True),
+ alguem("guarda",1.0,.50,.55,.50,.70,(.05,.85,.10),"middleage_caucasian_male",(.88,.76,.67),"short01",(.10,.07,.05),(.17,.17,.18),(.12,.12,.13),alvos={"head/head-square":.5,"chin/chin-width-incr":.4,"nose/nose-hump-incr":.4},barba=(.35,(.07,.05,.035)),extras=[cinto((.07,.06,.05)),lambda b,p,n:[colete(b,p[5],n,(.33,.085,.06),1.0,True)],gorro((.13,.13,.14))],solta=True,dedos=True),
+ alguem("batedor",1.0,.42,.50,.42,.66,(.10,.15,.75),"young_african_male",(1.12,1.05,.98),"short04",(.04,.03,.027),(.36,.11,.085),(.15,.145,.13),branco=.6,alvos={"head/head-diamond":.4,"*cheek/cheek-bones-incr":.4},extras=[mangas(.12),cinto((.09,.07,.05))],solta=True,dedos=True),
+ alguem("comandante",1.0,.68,.62,.58,.95,(.02,.93,.05),"middleage_caucasian_male",(.92,.76,.68),"short04",(.30,.29,.28),(.14,.13,.14),(.10,.10,.105),alvos={"head/head-rectangular":.6,"chin/chin-width-incr":.6,"chin/chin-prominent-incr":.4,"nose/nose-hump-incr":.5,"expression/units/caucasian/eyebrows-left-inner-up":0.0,"expression/units/caucasian/eyebrows-right-inner-up":0.0,"eyebrows/eyebrows-angle-down":.7},barba=(.8,(.27,.25,.24)),extras=[mangas(.12),cinto((.20,.09,.04)),lambda b,p,n:[colete(b,p[5],n,(.34,.115,.05),1.0,True)],ombreiras((.24,.24,.26))],solta=True,dedos=True),
+ # O Medalhão do Vale
+ alguem("caio",1.0,.42,.54,.46,.66,(.10,.72,.18),"young_caucasian_male",(.90,.77,.68),"short02",(.27,.155,.08),(.15,.27,.48),(.20,.17,.13),alvos={"head/head-oval":.35,"chin/chin-prominent-incr":.15},extras=[mangas(.12),cinto((.17,.10,.06)),lambda b,p,n:[colete(b,p[5],n,(.24,.14,.08),1.0,True)]],solta=True,dedos=True),
+ alguem("saqueador",1.0,.54,.50,.50,.68,(.20,.60,.20),"middleage_caucasian_male",(.78,.64,.54),"short02",(.07,.05,.04),(.33,.13,.10),(.19,.15,.11),alvos={"head/head-triangular":.4,"nose/nose-hump-incr":.6,"*cheek/cheek-bones-incr":.5,"eyebrows/eyebrows-angle-down":.6},barba=(.85,(.06,.043,.034)),extras=[mangas(.45),cinto((.12,.075,.045)),gorro((.40,.10,.075))],solta=True,dedos=True),
+ alguem("mosqueteiro",1.0,.60,.56,.48,.60,(.75,.15,.10),"middleage_asian_male",(.86,.77,.69),"short01",(.05,.04,.036),(.29,.20,.13),(.15,.13,.12),chapeu=(.17,.12,.085),barba=(.45,(.05,.04,.034)),extras=[sob_chapeu,cinto((.22,.13,.07)),lambda b,p,n:[colete(b,p[5],n,(.34,.11,.085),1.0,True)]],solta=True,dedos=True),
+ alguem("senhor",1.0,.62,.62,.60,1.0,(.03,.90,.07),"middleage_caucasian_male",(.86,.72,.63),"short04",(.09,.07,.06),(.15,.12,.17),(.10,.09,.10),alvos={"head/head-square":.6,"chin/chin-width-incr":.6,"chin/chin-prominent-incr":.4,"nose/nose-hump-incr":.3,"expression/units/caucasian/eyebrows-left-inner-up":0.0,"expression/units/caucasian/eyebrows-right-inner-up":0.0,"eyebrows/eyebrows-angle-down":.8},barba=(.95,(.075,.055,.045)),extras=[cinto((.30,.08,.05)),lambda b,p,n:[colete(b,p[5],n,(.10,.085,.09),1.0,True)],ombreiras((.33,.33,.36),.094),lambda b,p,n:saia(b,n,(.1,.1,.1),1.05,.48,(.30,.05,.045),True),elmo((.38,.38,.41))],solta=True,dedos=True),
+ alguem("mercador",1.0,.70,.48,.78,.45,(.06,.76,.18),"middleage_caucasian_male",(.92,.76,.66),"short04",(.25,.19,.14),(.60,.54,.40),(.22,.18,.15),chapeu=(.30,.21,.13),alvos={"head/head-round":.6,"*cheek/cheek-volume-incr":.5},barba=(.75,(.22,.17,.13)),extras=[sob_chapeu,mangas(.12),lambda b,p,n:[colete(b,p[5],n,(.14,.30,.22),1.0,True)]],solta=True),
+ alguem("jacira",0.0,.90,.43,.52,.42,(.70,.15,.15),"old_asian_female",(.82,.70,.60),"ponytail01",(.55,.54,.53),(.45,.17,.13),None,corte=.93,extras=[curvado(.045)],cheio=(.02,.010),contr=.6,vest=((.20,.17,.28),.945,.08,(.55,.50,.40))),
+ alguem("davi",1.0,.18,.50,.38,.42,(.55,.25,.20),"young_asian_male",(.84,.71,.60),"short04",(.07,.048,.036),(.24,.36,.27),(.22,.17,.12),cilio=(.08,.055,.04),extras=[folga,pescoco],alvos={"eyebrows/eyebrows-angle-down":0.0,"expression/units/caucasian/eyebrows-left-inner-up":.55,"expression/units/caucasian/eyebrows-right-inner-up":.55,"mouth/mouth-angles-up":.2,"head/head-round":.7,"head/head-age-decr":.8,"head/head-fat-incr":.12,"head/head-scale-horiz-incr":.15,"head/head-scale-vert-incr":.40,"head/head-scale-depth-incr":.45,"*cheek/cheek-volume-incr":.5,"*eyes/eye-scale-incr":.7,"nose/nose-volume-decr":.4,"torso/measure-shoulder-dist-decr":1.0,"torso/torso-scale-horiz-decr":.7}),
+ # Ilha do Sinal
+ alguem("naufraga",0.0,.45,.50,.42,.60,(.15,.25,.60),"young_african_female",(1.20,1.10,1.0),"afro01",(.055,.04,.032),(.62,.29,.13),(.27,.24,.19),branco=.65,extras=[mangas(.55,"upperarm_",.05,.35),cinto((.17,.11,.07)),mochila((.33,.31,.24),(.18,.11,.07))],crespo=((.085,.062,.050),.030),solta=True,dedos=True),
+ alguem("ilheu",1.0,.80,.49,.50,.55,(.35,.25,.40),"old_african_male",(.88,.90,.90),"short04",(.62,.61,.60),(.42,.50,.42),(.23,.24,.26),chapeu=(.62,.52,.33),branco=.62,barba=(.6,(.50,.49,.47)),extras=[mangas(.45),sob_chapeu,cinto((.16,.10,.06)),curvado(.03)],solta=True),
+ alguem("ilhoa",0.0,.56,.48,.60,.48,(.55,.30,.15),"middleage_asian_female",(.88,.74,.64),"braid01",(.09,.055,.04),(.55,.25,.36),None,contr=.6,vest=((.20,.29,.36),1.01,.09,(.60,.54,.43)),alvos={"head/head-round":.4},raiz=.003),
+ # Corrida e A Represa
+ alguem("torcedor",1.0,.38,.55,.55,.50,(.05,.90,.05),"young_caucasian_male",(.95,.82,.75),"short02",(.36,.21,.10),(.10,.24,.50),(.17,.19,.24),alvos={"head/head-oval":.4,"mouth/mouth-angles-up":.5},extras=[mangas(.55,"upperarm_",.05,.35)],solta=True,raiz=.005),
+ alguem("torcedora",0.0,.40,.50,.46,.50,(.05,.10,.85),"young_african_female",(1.0,.95,.92),"afro01",(.045,.033,.028),(.70,.52,.12),(.18,.20,.26),branco=.6,extras=[mangas(.55,"upperarm_",.05,.35),cinto((.10,.08,.06))],solta=True),
+ alguem("exploradora",0.0,.44,.49,.44,.56,(.12,.70,.18),"young_caucasian_female2",(.92,.80,.72),"braid01",(.17,.105,.068),(.66,.50,.18),(.29,.25,.19),contr=.6,extras=[mangas(.12),cinto((.15,.095,.06)),mochila((.24,.29,.27),(.21,.13,.08))],solta=True,sobr=(.12,.078,.052),raiz=.003),
+ alguem("zelador",1.0,.84,.52,.56,.50,(.03,.94,.03),"old_caucasian_male",(.93,.81,.74),"short01",(.70,.69,.67),(.30,.37,.42),(.21,.22,.24),barba=(.35,(.62,.61,.59)),alvos={"head/head-rectangular":.4},extras=[cinto((.12,.085,.06)),lambda b,p,n:[colete(b,p[5],n,(.42,.36,.23),1.0,True)],curvado(.03)],solta=True),
 ]
+# vistos de alguns metros: menos triângulos que os protagonistas
+FIGURANTES={"guarda","batedor","comandante","saqueador","mosqueteiro","senhor","mercador","jacira","davi","ilheu","ilhoa","torcedor","torcedora","zelador"}
 if __name__=="__main__":
     so=sys.argv[sys.argv.index("--")+2:] 
     for q in GENTE:
         if so and q["nome"] not in so: continue
         rig,ps=pessoa(q); alt=max((o.matrix_world@v.co).z for o in ps[:1] for v in o.data.vertices)
-        print("ALTURA",q["nome"],alt,[ (o.name,len(o.data.vertices)) for o in ps]); exporta(rig,ps,q["nome"],q.get("solta",False)); fotos(q["nome"],alt)
+        print("ALTURA",q["nome"],alt,[ (o.name,len(o.data.vertices)) for o in ps]); exporta(rig,ps,q["nome"],q.get("solta",False),q.get("dedos",False),q["nome"] in FIGURANTES); fotos(q["nome"],alt)

@@ -789,8 +789,13 @@ inimigos: [(id: "bandidos", tag: Some("bandido"), patrulha: [(0.0, 0.0, 0.0), (6
   (fração da dispersão ao mirar, 0,4), `clipe`, `clipe_recarga`, `som`, `som_acerto`, `som_recarga`,
   `som_vazia`, `ao_atacar`, `ao_acertar`.
 - **Arma na mão**: com `modelo` em alguma arma do combatente, o corpo e a sombra dele mostram a que está na mão, presa ao nó
-  `arma_mao` do personagem, no lugar da que vem no corpo; arma sem `modelo` = mão vazia. No nó, a origem fica na mão e o
-  alto em +Z; a arma de tiro aponta para -Y e a de golpe para +Z. O objeto tem a frente em +Z e a origem na empunhadura.
+  `arma_mao` do personagem, no lugar da que vem no corpo; arma sem `modelo` = mão vazia. No nó, a origem fica na mão; o
+  cano aponta para -Y e a lâmina para +Z. O objeto tem a origem na empunhadura, o cano em +Z e a lâmina em +Y.
+  O personagem pode trazer, para `assets/arma_arco.glb`, o nó `arma_mao_arco` (encaixe só desse objeto, em qualquer das mãos) e os
+  clipes de uma pose `pega_arco` (dedos) e `bracos_arco` (braços, na medida da escala do nó `segura`). `pega_vazia` é a mão sem nada.
+  `bracos_arco_longe` troca `bracos_arco` na medida da escala do nó `afasta`: a pose dos clipes em que as pernas sobem até as mãos.
+  Arco com a corda separada traz os nós `corda_cima` e `corda_baixo`, com a origem nas pontas: enquanto o nó `corda` do personagem está em
+  escala 1, as duas metades vão até ele; sem esses nós, a arma é desenhada em repouso.
 - **`projeteis`**: `modelo`, `velocidade` (25), `raio` (0,08), `vida_s` (4), `gravidade` (1), `atravessa`,
   `quique`, `explosao`, `ao_acertar`.
 - **`combatentes`**: `entidade` ou `tag`, `equipe` (não se fere entre si; vazia = o id), `vida`,

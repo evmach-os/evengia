@@ -25,7 +25,8 @@ Guia para uma IA (ou pessoa) mudar este modelo sem quebrar a corrida.
 | `scripts/PainelDoCarro.cs` | velocímetro, aviso de preso, troca de câmera, acelerador na largada | sim |
 | `ui/*.ui.ron` | telas; título, cores e cena inicial em `tema.ui.ron` | sim |
 | `testes/*.partida.ron` | partidas automáticas: uma vence e uma perde em cada pista | sim |
-| `assets/*.glb` | carros e público, de `templates/ferramentas/gerar_modelos.py` da engine | não |
+| `assets/carro_*.glb` | carros, de `templates/ferramentas/gerar_modelos.py` da engine | não |
+| `assets/morador.glb`, `torcedor.glb`, `torcedora.glb`, `assets/tex/` | público, de `templates/ferramentas/gente` da engine | não |
 
 Trechos gerados: `chao`, `pista`, `cenario`, `carros`, `corrida` e `atoleiro`.
 

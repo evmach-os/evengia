@@ -240,9 +240,10 @@ def bloco_cenario(nome, pista, eixo, limites):
         p = eixo.em(-15.0 + 2.0 * i)
         x, z = ao_lado(p, -larg)
         clipe = ("comemorar", "parado", "acenar")[i % 3]
+        quem = ("torcedor", "torcedora", "morador", "torcedora", "torcedor")[i % 5]
         out.append(
             f'(id: "publico_{i}", transform: (translation: {vec(x, 0.6, z)}, rotation: {de_frente(math.atan2(-p[3], p[2]))}), '
-            f'kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "{clipe}"))))),'
+            f'kind: Modelo((caminho: "assets/{quem}.glb", animacao: Some((inicial: "{clipe}"))))),'
         )
     return out
 

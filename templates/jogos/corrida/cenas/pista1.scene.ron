@@ -328,13 +328,13 @@
         // ---- árvores e público (só desenho, sem colisão)
         // <gerado:cenario>
         (id: "arquibancada", transform: (translation: (0.0, 0.3, -53.0), rotation: (0.0, 0.707107, 0.0, 0.707107), scale: (3.0, 0.6, 16.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.45, 0.5, 1.0))))),
-        (id: "publico_0", transform: (translation: (-7.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "comemorar"))))),
-        (id: "publico_1", transform: (translation: (-5.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "parado"))))),
+        (id: "publico_0", transform: (translation: (-7.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedor.glb", animacao: Some((inicial: "comemorar"))))),
+        (id: "publico_1", transform: (translation: (-5.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedora.glb", animacao: Some((inicial: "parado"))))),
         (id: "publico_2", transform: (translation: (-3.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "acenar"))))),
-        (id: "publico_3", transform: (translation: (-1.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "comemorar"))))),
-        (id: "publico_4", transform: (translation: (1.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "parado"))))),
-        (id: "publico_5", transform: (translation: (3.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "acenar"))))),
-        (id: "publico_6", transform: (translation: (5.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "comemorar"))))),
+        (id: "publico_3", transform: (translation: (-1.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedora.glb", animacao: Some((inicial: "comemorar"))))),
+        (id: "publico_4", transform: (translation: (1.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedor.glb", animacao: Some((inicial: "parado"))))),
+        (id: "publico_5", transform: (translation: (3.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedor.glb", animacao: Some((inicial: "acenar"))))),
+        (id: "publico_6", transform: (translation: (5.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/torcedora.glb", animacao: Some((inicial: "comemorar"))))),
         (id: "publico_7", transform: (translation: (7.0, 0.6, -52.0), rotation: (0.0, 1.000000, 0.0, 0.000000)), kind: Modelo((caminho: "assets/morador.glb", animacao: Some((inicial: "parado"))))),
         // </gerado:cenario>
         // ---- carros, na ordem da largada
