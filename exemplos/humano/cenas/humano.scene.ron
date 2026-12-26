@@ -12,6 +12,9 @@
 // O `humano_mpfb` ao lado é o mesmo personagem do MPFB gerado só pelo .mhm (esqueleto e músculos
 // do gerador de corpos da engine), em pé pelo controlador de equilíbrio, para comparar.
 //
+// A `aparencia` veste os dois com o João (assets/pessoas/joao.gltf). É só desenho: quem anda e cai é o
+// corpo simulado, igual com ou sem ela.
+//
 // Câmeras: terceira pessoa seguindo o humano, a cabeça dele (o corpo simulado move a visão) e uma
 // fixa de lado olhando para ele (vista sagital, a do modelo do OpenSim).
 (
@@ -54,7 +57,7 @@
             kind: Corpo(
                 // a política foi treinada com os músculos do arquivo, sem a recalibração da
                 // importação: mantém os músculos crus até ser treinada de novo
-                def: {"osim": "assets/humano_corpo.osim", "mhm": "assets/humano.mhm", "seed": 1, "recalibrar_musculos": false},
+                def: {"osim": "assets/humano_corpo.osim", "mhm": "assets/humano.mhm", "seed": 1, "recalibrar_musculos": false, "aparencia": "assets/pessoas/joao.gltf"},
                 controlador: Some("ia:politicas/humano.onnx"),
             ),
         ),
@@ -63,7 +66,7 @@
             nome: "O mesmo personagem do MPFB (gerador de corpos), em pé",
             transform: (translation: (0.0, 0.03, -3.0)),
             tags: ["no_chao"],
-            kind: Corpo(def: "assets/humano.mhm", controlador: Some("equilibrio")),
+            kind: Corpo(def: {"arquivo": "assets/humano.mhm", "aparencia": "assets/pessoas/joao.gltf"}, controlador: Some("equilibrio")),
         ),
         (id: "marco_2m", nome: "2 m", transform: (translation: (2.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 2.0})),
         (id: "marco_4m", nome: "4 m", transform: (translation: (4.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 4.0})),

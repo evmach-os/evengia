@@ -28,6 +28,7 @@ pub mod malhas;
 mod mao;
 mod paisagem;
 pub(crate) mod raio;
+mod vestir;
 
 pub use camera_view::{
     HeadPoseSource, QuadroCameraView, WorldCameraView, active_camera_pose,

@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use sim_core::Aabb;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use visual::{MaterialVisual, Modelo, ModoAlfa, NivelMalha, Parte, aplicar_formas};
 
 /// Vértices de uma parte no formato da GPU.
@@ -62,7 +62,18 @@ struct PartePronta {
 /// Modelo convertido na CPU, esperando o envio.
 struct Preparo {
     malhas: Vec<Vec<(f32, Vec<PartePronta>)>>,
-    texturas: Vec<Niveis>,
+    texturas: Vec<(Niveis, [u64; 2])>,
+}
+
+/// Resumo do conteúdo de uma imagem: igual só para imagens iguais e do mesmo tipo.
+fn resumo(t: &visual::Textura) -> [u64; 2] {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    [0u8, 1].map(|k| {
+        let mut h = DefaultHasher::new();
+        (k, t.largura, t.altura, t.srgb).hash(&mut h);
+        t.rgba.hash(&mut h);
+        h.finish()
+    })
 }
 
 fn preparar(m: &Modelo, limite: u32) -> Preparo {
@@ -101,7 +112,7 @@ fn preparar(m: &Modelo, limite: u32) -> Preparo {
         texturas: m
             .texturas
             .par_iter()
-            .map(|t| gerar_niveis(t, limite))
+            .map(|t| (gerar_niveis(t, limite), resumo(t)))
             .collect(),
     }
 }
@@ -125,15 +136,17 @@ struct ModeloGpu {
     malhas: Vec<Vec<(f32, Vec<ParteGpu>)>>,
     /// Um por material do modelo e, no fim, o padrão.
     materiais: Vec<MaterialGpu>,
-    texturas: Vec<(wgpu::TextureView, ModoAmostra)>,
+    texturas: Vec<ImagemNaGpu>,
     /// Matriz de cada nó no repouso.
     repouso: Vec<Mat4>,
 }
 
+type ImagemNaGpu = (Arc<wgpu::TextureView>, ModoAmostra);
+
 enum Situacao {
     Preparando(Receiver<Preparo>),
     /// Texturas indo aos poucos.
-    Enviando(Box<Preparo>, Vec<(wgpu::TextureView, ModoAmostra)>),
+    Enviando(Box<Preparo>, Vec<ImagemNaGpu>),
     Pronto(Box<ModeloGpu>),
 }
 
@@ -149,6 +162,10 @@ pub(crate) struct CacheModelos {
     trocas: BTreeMap<usize, (Arc<MaterialTrocado>, MaterialGpu, u64)>,
     expressoes: BTreeMap<ChaveExpressao, Expressao>,
     pub(crate) marcadas: super::marcadas::Marcadas,
+    /// Nível em que cada malha de cada personagem está, e o último quadro em que apareceu.
+    niveis: BTreeMap<(u64, u32), (usize, u64)>,
+    /// Imagens de modelo na GPU, pelo conteúdo: pessoas com a mesma roupa usam a mesma.
+    imagens: BTreeMap<[u64; 2], Weak<wgpu::TextureView>>,
     neutras: Neutras,
     quadro: u64,
     /// Modelos pedidos neste quadro que fazem falta na imagem.
@@ -238,6 +255,20 @@ fn escolher_nivel(minimos: impl ExactSizeIterator<Item = f32>, tela: f32) -> usi
         .map_or(n.saturating_sub(1), |(i, _)| i)
 }
 
+/// Quanto o tamanho na tela precisa passar da divisa para trocar de nível.
+const FOLGA_DO_NIVEL: f32 = 0.12;
+
+/// Nível de quem já estava em `antes`: só muda quando passa da divisa com folga.
+fn manter_nivel(
+    minimos: impl ExactSizeIterator<Item = f32> + Clone,
+    tela: f32,
+    antes: usize,
+) -> usize {
+    let fino = escolher_nivel(minimos.clone(), tela * (1.0 + FOLGA_DO_NIVEL));
+    let grosso = escolher_nivel(minimos, tela * (1.0 - FOLGA_DO_NIVEL));
+    antes.clamp(fino, grosso)
+}
+
 /// Canal de UV no vértice: há quatro; um material com cinco transformações diferentes lê o último.
 fn canal(c: u8) -> f32 {
     f32::from(c.min(3))
@@ -305,6 +336,8 @@ impl CacheModelos {
             trocas: BTreeMap::new(),
             expressoes: BTreeMap::new(),
             marcadas: Default::default(),
+            niveis: BTreeMap::new(),
+            imagens: BTreeMap::new(),
             neutras: Neutras {
                 branca: uma([255; 4]),
                 normal: uma([128, 128, 255, 255]),
@@ -341,6 +374,8 @@ impl CacheModelos {
             self.modelos.retain(|_, (_, _, uso)| *uso + 1200 > q);
             self.trocas.retain(|_, (_, _, uso)| *uso + 1200 > q);
             self.expressoes.retain(|_, e| e.uso + 120 > q);
+            self.niveis.retain(|_, (_, uso)| *uso + 120 > q);
+            self.imagens.retain(|_, v| v.strong_count() > 0);
         }
     }
 
@@ -413,7 +448,7 @@ impl CacheModelos {
             let novos = match self.modelos.get(&c) {
                 Some((m, Situacao::Pronto(g), _)) => {
                     let padrao = MaterialVisual::default();
-                    let vista = |i: u32| g.texturas.get(i as usize).map(|(v, r)| (v, *r));
+                    let vista = |i: u32| g.texturas.get(i as usize).map(|(v, r)| (&**v, *r));
                     g.materiais
                         .iter()
                         .enumerate()
@@ -476,12 +511,18 @@ impl CacheModelos {
         }
         let mut pronto = None;
         if let Situacao::Enviando(p, feitas) = situacao {
-            while let Some(n) = p.texturas.get(feitas.len()) {
+            while let Some((n, resumo)) = p.texturas.get(feitas.len()) {
+                if let Some(v) = self.imagens.get(resumo).and_then(Weak::upgrade) {
+                    feitas.push((v, n.modo));
+                    continue;
+                }
                 if !esperar && n.bytes() > *verba && *verba < ENVIO_POR_QUADRO {
                     return false;
                 }
                 *verba = verba.saturating_sub(n.bytes());
-                feitas.push((n.enviar(device, queue), n.modo));
+                let v = Arc::new(n.enviar(device, queue));
+                self.imagens.insert(*resumo, Arc::downgrade(&v));
+                feitas.push((v, n.modo));
             }
             let malhas = p
                 .malhas
@@ -516,7 +557,7 @@ impl CacheModelos {
         }
         if let Some((malhas, texturas)) = pronto {
             let padrao = MaterialVisual::default();
-            let vista = |i: u32| texturas.get(i as usize).map(|(v, r)| (v, *r));
+            let vista = |i: u32| texturas.get(i as usize).map(|(v, r)| (&**v, *r));
             let materiais = mc
                 .modelo
                 .materiais
@@ -711,7 +752,18 @@ impl CacheModelos {
                 continue;
             }
             let tela = tamanho_na_tela(&limites, camera, proj) * lod;
-            let nivel = escolher_nivel(niveis.iter().map(|n| n.0), tela);
+            let minimos = niveis.iter().map(|n| n.0);
+            let nivel = if mc.chave != 0 && !pele_pronta.is_empty() {
+                // personagem: na divisa entre dois níveis ele não fica trocando
+                let q = self.quadro;
+                let (antes, uso) = (self.niveis.entry((mc.chave, im)))
+                    .or_insert_with(|| (escolher_nivel(minimos.clone(), tela), q));
+                *antes = manter_nivel(minimos, tela, *antes);
+                *uso = q;
+                *antes
+            } else {
+                escolher_nivel(minimos, tela)
+            };
             let Some((_, partes)) = niveis.get(nivel) else {
                 poses.truncate(antes);
                 continue;
@@ -857,6 +909,16 @@ mod tests {
         let e = |t| escolher_nivel(n.into_iter(), t);
         assert_eq!((e(0.9), e(0.3), e(0.06), e(0.001)), (0, 1, 2, 2));
         assert_eq!(escolher_nivel([].into_iter(), 1.0), 0);
+    }
+
+    #[test]
+    fn nivel_nao_oscila_na_divisa() {
+        let n = [0.5, 0.2, 0.0];
+        let m = |t, antes| manter_nivel(n.into_iter(), t, antes);
+        assert_eq!((m(0.49, 0), m(0.51, 1)), (0, 1));
+        assert_eq!((m(0.43, 0), m(0.58, 1)), (1, 0));
+        // longe da divisa vale o de sempre, venha de onde vier
+        assert_eq!((m(0.9, 2), m(0.01, 0)), (0, 2));
     }
 
     #[test]

@@ -553,6 +553,21 @@ fn seed_of(base: u64, id: &str) -> u64 {
     base ^ u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
 }
 
+/// Converte o modelo da `aparencia` durante o carregamento. Quem o desenha acha o cache pronto e a pessoa aparece
+/// logo no começo da cena; o arquivo com defeito é avisado por quem desenha.
+fn converter_aparencia(raiz: Option<&Path>, def: &Value) {
+    let caminho = def
+        .as_map()
+        .and_then(|m| m.get("aparencia"))
+        .and_then(Value::as_str);
+    if let (Some(raiz), Some(caminho)) = (raiz, caminho)
+        && let Ok(Some(cache)) = import::modelo::caminho_cache(raiz, caminho)
+        && !cache.is_file()
+    {
+        let _ = import::modelo::carregar(raiz, caminho);
+    }
+}
+
 fn read_path(raiz: Option<&Path>, caminho: &str) -> WorldResult<std::path::PathBuf> {
     let Some(raiz) = raiz else {
         return Err(WorldError::Mundo(format!(
@@ -1389,6 +1404,7 @@ impl BodiesExtension {
         controlador: Option<&str>,
     ) -> WorldResult<Built> {
         let (def, op) = resolve_def(world, e, def_valor)?;
+        converter_aparencia(world.raiz.as_deref(), def_valor);
         // sem `controlador`, o jogador (etiqueta de jogador) anda pela marcha animada
         let jogador = e
             .tags

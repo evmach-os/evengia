@@ -235,6 +235,8 @@ struct Ctx<'a> {
     indices: &'a [u32],
     /// Partícula do `Sim` → da cena (`u32::MAX` = não extraída).
     render_de: &'a [u32],
+    /// Corpos já desenhados pela aparência.
+    vestidos: &'a std::collections::BTreeSet<String>,
 }
 
 impl Ctx<'_> {
@@ -446,6 +448,7 @@ pub(super) fn extrair(
         particulas: &particulas,
         indices: &cache.indices,
         render_de: &render_de,
+        vestidos: &cache.acervo.vestidos,
     };
     let mut s = Saida {
         cena,

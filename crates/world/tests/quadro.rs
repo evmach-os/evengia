@@ -313,3 +313,43 @@ fn passo_na_cpu_nao_oferece_posicoes_da_gpu() {
     w.step();
     assert!(world::QuadroMundo::de_mundo(&w).posicoes_gpu.is_none());
 }
+
+/// A aparência de um corpo é só desenho: chega ao quadro e a simulação sai igual, bit a bit.
+#[test]
+fn aparencia_nao_muda_a_simulacao() {
+    let rodar = |aparencia: Option<&str>| {
+        let mut def = Value::map_from([
+            ("species", Value::from("Humanoid")),
+            ("height", Value::from(1.7)),
+            ("mass", Value::from(68.0)),
+        ]);
+        if let (Some(a), Value::Map(m)) = (aparencia, &mut def) {
+            m.insert("aparencia".into(), Value::from(a));
+        }
+        let mut c = cena();
+        c.entidades.push(
+            SceneEntity::new(
+                "pessoa",
+                EntityKind::Corpo {
+                    def,
+                    controlador: None,
+                },
+            )
+            .at(Vec3::new(2.5, 1.0, 0.0)),
+        );
+        let mut w = mundo(c);
+        w.step_n(90);
+        let q = world::QuadroMundo::de_mundo(&w);
+        let k = q.entidades.indice("pessoa").expect("pessoa no quadro") as usize;
+        let corpo = q.entidades.lista[k].articulado.clone().expect("corpo");
+        let n = corpo.instancia.particles.len();
+        (w.sim.state_hash(), n, corpo.aparencia.clone())
+    };
+    let (sem, com) = (rodar(None), rodar(Some("modelos/pessoa.glb")));
+    assert!(sem.1 > 100);
+    assert_eq!((sem.0, sem.1), (com.0, com.1));
+    assert_eq!(
+        (sem.2, com.2.as_deref()),
+        (None, Some("modelos/pessoa.glb"))
+    );
+}

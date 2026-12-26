@@ -247,6 +247,8 @@ pub struct CorpoQuadro {
     pub instancia: bodies::BodyInstance,
     /// Definição (malha da pele).
     pub def: bodies::BodyDef,
+    /// Modelo que veste o corpo no lugar da pele (chave `aparencia`), relativo ao projeto. Só desenho.
+    pub aparencia: Option<String>,
 }
 
 /// Parte de uma entidade que raramente muda.
@@ -1870,6 +1872,10 @@ fn montar_entidade<G: SceneGame>(
         _ => Arc::new(CorpoQuadro {
             instancia: r.instancia.clone(),
             def: r.def.clone(),
+            aparencia: (r.def_valor.as_map())
+                .and_then(|m| m.get("aparencia"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
         }),
     });
     let (mut modelo, mut sprite, mut emissor, mut luz) = (None, None, None, None);

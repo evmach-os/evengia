@@ -6,6 +6,7 @@
 | --- | --- |
 | `assets/humano.mhm` | personagem do MPFB/MakeHuman (altura, massa, proporções, carne) |
 | `assets/humano_corpo.osim` | modelo do OpenSim: pelve, pernas e tronco com 14 músculos de Thelen (do gait2392 2D) |
+| `assets/pessoas/joao.gltf` | o João: modelo com roupa que veste os dois corpos (chave `aparencia`; só desenho). Vem de `templates/ferramentas/gente`; origem e licença em `assets/procedencia.ron` |
 | `politicas/humano.onnx` | política treinada (rede de 32 neurônios que modula o padrão de marcha de duas pernas) |
 | `cenas/humano.scene.ron` | a cena: o `humano` (`{"osim": ..., "mhm": ...}`, controlador `ia:politicas/humano.onnx`), o mesmo personagem só do MPFB em pé ao lado, marcos a cada 2 m e três câmeras (terceira pessoa, cabeça, lado) |
 

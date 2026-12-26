@@ -365,6 +365,25 @@ Chaves extras em qualquer forma de mapa: `especie` (nome na população agregada
 | `ligamentos` | `true` | `false` tira a cápsula articular (ligamentos) das articulações |
 | `espacamento_carne` | o da definição | espaçamento das partículas da carne, m |
 | `recalibrar_musculos` | `true` | corpos do OpenSim (`osim`): fibra ótima e folga do tendão escaladas pelo caminho de repouso no motor, para a pose de repouso ficar segura com ativação 0,3 (`import::osim::recalibrate_muscle`). `false` mantém os valores do arquivo (políticas treinadas sem a recalibração, como a do exemplo `humano`) |
+| `aparencia` | nenhum | modelo `.glb`/`.gltf` que veste o corpo no lugar da pele (só humanoide). Veja abaixo |
+
+**`aparencia`** — `def: {"species": "Humanoid", "height": 1.7, "mass": 68.0, "aparencia": "modelos/tecela.gltf"}`.
+Num corpo que vem de um arquivo só: `def: {"arquivo": "assets/humano.mhm", "aparencia": "..."}`.
+Só desenho: a simulação é a mesma com ou sem a chave, e cada osso do corpo leva a junta de mesmo nome.
+
+- O modelo é uma malha com esqueleto, em pé, de frente para +Z, com as 17 juntas do humanoide: `pelvis`,
+  `spine_01`, `spine_02`, `neck_01`, `head` e, com `_l` e `_r`, `upperarm`, `lowerarm`, `hand`, `thigh`, `calf`
+  e `foot`. A pose dos braços é livre; com um clipe `parado`, o corpo em repouso fica com os braços desse clipe, e
+  braço que o corpo não simula (esqueleto do OpenSim) pende do ombro quando o tronco inclina. Toda malha fica presa ao esqueleto; as outras juntas são recusadas.
+- O modelo é ajustado à altura do corpo e guarda as próprias proporções; só braços e pernas esticam até o
+  comprimento do osso. Membro fora de 60% a 160% da proporção dele: o modelo é recusado.
+- Modelo que falta, está quebrado ou não serve: aviso no log com o motivo, e fica a pele comum.
+- Longe da câmera ele usa os níveis de detalhe do modelo (`nome_lod1`, ou os gerados na importação), com
+  folga na troca.
+- Marcas de ferimento ficam presas ao osso atingido.
+- Imagens iguais em modelos diferentes ocupam a memória de vídeo uma vez só. Para variar a cor de uma roupa,
+  use a mesma imagem com outra cor base no material.
+- Limites: corpo que perde partículas volta à pele comum; não há tampa no corte nem membro separado vestido.
 
 A pele (malha visual ligada aos ossos, `bodies::skin`) vem junto: o humanoide usa a malha base
 do MakeHuman (CC0, `assets/modelos/humano_base.evhm`; origem e licença em

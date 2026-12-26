@@ -107,6 +107,9 @@ impl Corpos {
             let Some(a) = &e.articulado else {
                 continue;
             };
+            if c.vestidos.contains(&e.id) {
+                continue;
+            }
             vivos.insert(e.id.clone());
             let inst = &a.instancia;
             let mut chave = 0x5e1e_0000_0000_0001u64;
@@ -129,6 +132,12 @@ impl Corpos {
                 continue;
             };
             let inst = &a.instancia;
+            if c.vestidos.contains(&e.id) {
+                for &i in &inst.particles {
+                    s.cobrir(c, i);
+                }
+                continue;
+            }
             let Some(malha) = self.peles.get(&e.id).and_then(|p| p.malha.clone()) else {
                 continue;
             };
