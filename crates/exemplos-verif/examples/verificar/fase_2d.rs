@@ -91,33 +91,48 @@ fn pulos(pasta: &Path, c: &mut Vec<Checagem>) -> anyhow::Result<()> {
         pulando > reto * 0.95,
         format!("com D e W juntos ela segue a {pulando:.1} m/s (só D: {reto:.1} m/s)"),
     ));
-    // correndo, por cima do poço sem a tábua: vale como travessia e não mata
+    // correndo, por cima do poço sem a tábua e da lava sem a ponte: vale como travessia e não mata
     s.andar_ate(J, p(-14.0, 0.5), 0.2, 20.0)?;
     let corrida = ["d", "shift_esq"];
-    while s.pos(J).is_some_and(|p| p.x < -8.35) {
-        apertar(&mut s, &mapa, &mut e, &corrida, &[], 1, 0.0);
+    for (nome, beira, do_outro_lado) in [("do poço", -8.35, -4.0), ("da lava", 9.65, 14.0)] {
+        let mut faltam = 1200;
+        while faltam > 0 && s.pos(J).is_some_and(|p| p.x < beira) {
+            faltam -= 1;
+            apertar(&mut s, &mapa, &mut e, &corrida, &[], 1, 0.0);
+        }
+        apertar(
+            &mut s,
+            &mapa,
+            &mut e,
+            &["d", "shift_esq", "espaco"],
+            &[],
+            TOQUE,
+            0.0,
+        );
+        let mut pousou = f32::NAN;
+        for _ in 0..50 {
+            let antes = s.pos(J).map_or(f32::NAN, |p| p.y);
+            apertar(&mut s, &mapa, &mut e, &corrida, &[], 1, 0.0);
+            if let Some(p) = s
+                .pos(J)
+                .filter(|p| pousou.is_nan() && antes > 0.05 && p.y < 0.05)
+            {
+                pousou = p.x;
+            }
+        }
+        apertar(&mut s, &mapa, &mut e, &[], &[], 20, 0.0);
+        let fim = s.pos(J).unwrap_or(Vec3::NAN);
+        c.push(checa(
+            fim.x > do_outro_lado && fim.y > -0.1 && s.num("deaths()") < 0.5,
+            format!(
+                "correndo, o pulo passa por cima {nome} com {:.2} m de sobra (parou em x={:.1}, y={:.2}; mortes {})",
+                pousou - do_outro_lado,
+                fim.x,
+                fim.y,
+                s.valor("deaths()")
+            ),
+        ));
     }
-    apertar(
-        &mut s,
-        &mapa,
-        &mut e,
-        &["d", "shift_esq", "espaco"],
-        &[],
-        TOQUE,
-        0.0,
-    );
-    apertar(&mut s, &mapa, &mut e, &corrida, &[], 50, 0.0);
-    apertar(&mut s, &mapa, &mut e, &[], &[], 20, 0.0);
-    let fim = s.pos(J).unwrap_or(Vec3::NAN);
-    c.push(checa(
-        fim.x > -4.0 && fim.y > -0.1 && s.num("deaths()") < 0.5,
-        format!(
-            "correndo, o pulo passa por cima do poço (parou em x={:.1}, y={:.2}; mortes {})",
-            fim.x,
-            fim.y,
-            s.valor("deaths()")
-        ),
-    ));
     Ok(())
 }
 

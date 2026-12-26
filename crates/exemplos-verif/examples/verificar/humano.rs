@@ -1,15 +1,31 @@
 //! Humano anda (critério v1.0: "um humano importado do MPFB com músculos do OpenSim, andando por
 //! controlador treinado"): confere que o corpo veio dos dois arquivos (músculos do OpenSim, altura
 //! e massa do MPFB), roda com a extensão de políticas do crate `agents` e mede quanto o humano
-//! andou para a frente (+X), se caiu, e o humano do MPFB em pé ao lado.
+//! andou para a frente (+X) antes de tombar, quando tombou, e o humano do MPFB em pé ao lado.
 
 use super::{Checagem, checa, etapa};
 use agents::politicas::{Inferencia, PolicyExtension};
 use exemplos_verif::sessao::Sessao;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::path::Path;
 
 const DURACAO_S: f64 = 12.0;
+/// De quanto em quanto tempo olha a postura, s.
+const INTERVALO_S: f64 = 0.05;
+/// Meta: andar pelo menos isto em pé, m. A política de hoje não chega (ver o README do exemplo).
+const ANDAR_MIN_M: f32 = 1.0;
+/// O que a política de hoje anda em pé, m (medido em 25/12/2026: 0,72 m, tombo aos 1,40 s). Bem
+/// abaixo disto já não é só falta de treino.
+const ANDA_HOJE_M: f32 = 0.72;
+
+/// Centro de massa e rotação do osso da raiz (o tronco) do `humano`.
+fn postura(s: &Sessao) -> (Vec3, Quat) {
+    s.engine
+        .inspect_body("humano")
+        .ok()
+        .and_then(|i| i.ossos.first().map(|o| (i.centro_massa, o.2)))
+        .unwrap_or((Vec3::NAN, Quat::IDENTITY))
+}
 
 /// Roteiro de verificação.
 pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
@@ -58,43 +74,64 @@ pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
             .any(|(_, e)| e.iter().any(|x| x == "humano")),
         format!("a política ONNX controla o humano: {controladas:?}"),
     ));
-    let p0 = s.pos("humano").unwrap_or(Vec3::NAN);
-    let mut t = 0.0;
-    let mut y_min = f32::INFINITY;
+    let (com0, tronco0) = postura(&s);
+    let (mut t, mut longe) = (0.0, 0.0f32);
+    let mut tombo: Option<f64> = None;
+    let mut linha = 2.0;
     while t < DURACAO_S {
-        s.rodar(2.0);
-        t += 2.0;
-        let i = s.engine.inspect_body("humano").ok();
-        let com = i.as_ref().map_or(Vec3::NAN, |i| i.centro_massa);
-        y_min = y_min.min(com.y);
-        let mpfb = s
-            .engine
-            .inspect_body("humano_mpfb")
-            .map(|i| i.centro_massa.y)
-            .unwrap_or(f32::NAN);
-        println!(
-            "    t={:>4.0}s humano: x {:>6.2} m (andou {:>5.2}), centro de massa y {:.2} | humano do MPFB em pé: y {:.2} | {:.0} passos/s",
-            s.tempo(),
-            com.x,
-            com.x - p0.x,
-            com.y,
-            mpfb,
-            s.vazao()
-        );
+        s.rodar(INTERVALO_S);
+        t += INTERVALO_S;
+        let (com, tronco) = postura(&s);
+        let andou = com.x - com0.x;
+        // os mesmos limites de queda do treino (`agents::envs::CorpoEnvConfig::humano`): tronco a
+        // mais de 60° da pose inicial ou centro de massa abaixo de 60% da altura inicial
+        let cima = (tronco * tronco0.inverse() * Vec3::Y).y;
+        if tombo.is_none() {
+            if !com.is_finite() || cima < 0.5 || com.y < 0.6 * com0.y {
+                println!(
+                    "    t={:>5.2}s o humano tombou: andou {andou:.2} m, centro de massa y {:.2}, tronco a {:.0}° da pose inicial",
+                    t,
+                    com.y,
+                    cima.clamp(-1.0, 1.0).acos().to_degrees()
+                );
+                tombo = Some(t);
+            } else {
+                longe = longe.max(andou);
+            }
+        }
+        if t + 1e-6 >= linha {
+            linha += 2.0;
+            let mpfb = s
+                .engine
+                .inspect_body("humano_mpfb")
+                .map(|i| i.centro_massa.y)
+                .unwrap_or(f32::NAN);
+            println!(
+                "    t={:>4.0}s humano: x {:>6.2} m (andou {andou:>5.2}), centro de massa y {:.2} | humano do MPFB em pé: y {:.2} | {:.0} passos/s",
+                s.tempo(),
+                com.x,
+                com.y,
+                mpfb,
+                s.vazao()
+            );
+        }
     }
-    let p = s.pos("humano").unwrap_or(Vec3::NAN);
-    let quedas = s
-        .eventos("body.fell")
-        .filter(|e| e.origem == "humano")
-        .count();
+    // Só vale o que ele andou em pé: depois do tombo o corpo ainda desliza e rola no chão, para a
+    // frente ou para trás, e isso não é andar.
+    let queda = match tombo {
+        Some(quando) => format!("tomba aos {quando:.2} s"),
+        None => format!("não tomba em {DURACAO_S:.0} s"),
+    };
+    let motivo = if longe >= ANDAR_MIN_M {
+        String::new()
+    } else if longe >= ANDA_HOJE_M * 0.85 {
+        format!("; falta treino da política (ela já andava {ANDA_HOJE_M:.2} m, não é regressão)")
+    } else {
+        format!("; menos que os {ANDA_HOJE_M:.2} m desta política: procure uma regressão")
+    };
     c.push(checa(
-        p.x - p0.x > 1.0,
-        format!(
-            "o humano andou {:.2} m para a frente em {DURACAO_S:.0} s pelo controlador treinado ({} queda(s); centro de massa mínimo {:.2} m)",
-            p.x - p0.x,
-            quedas,
-            y_min
-        ),
+        longe >= ANDAR_MIN_M,
+        format!("o humano anda {longe:.2} m em pé e {queda} (mínimo {ANDAR_MIN_M:.1} m){motivo}"),
     ));
     let mpfb = s
         .engine
