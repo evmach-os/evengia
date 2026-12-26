@@ -67,10 +67,38 @@ fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
     return w + balanco(w, inp.local.z, poses[inp.base + inp.juntas.x].estado.zw);
 }
 
+// Camada dos folíolos do coqueiro (`CAMADA_FOLIOLOS` em `gpu/arvores.rs`).
+const FOLIOLOS: f32 = 6.0;
+
+// Folha do coqueiro: malha inteira, sem cartões que saem. Aqui `params.z` é o quanto a folha cede (0 no pé, 1 na
+// ponta), `state2.y` vai de 1 no pé a 0 na ponta do folíolo, e `local` é o pé da folha.
+fn ponto_da_folha_longa(inp: AIn, m: Afim, pe: vec3<f32>, vento: vec2<f32>) -> vec3<f32> {
+    let w = afim_ponto(m, inp.position);
+    let cede = inp.params.z;
+    let v = clamp(length(frame.wind.xz) / 7.0, 0.08, 1.0);
+    let t = frame.camera_pos.w;
+    // cada folha tem o seu passo
+    let fase = dot(inp.local, vec3<f32>(5.1, 7.3, 6.2)) + dot(pe.xz, vec2<f32>(0.7, 0.9));
+    let sobe = 0.65 * sin(t * 1.5 + fase) + 0.35 * sin(t * 2.7 + fase * 1.9);
+    let lado = sin(t * 1.1 + fase * 1.4);
+    let r = w.xz - pe.xz;
+    let d = r / max(length(r), 0.05);
+    var x = vec3<f32>(-d.y * lado * 0.7, sobe, d.x * lado * 0.7) * (0.2 * cede * v);
+    x = x + vec3<f32>(vento.x, 0.0, vento.y) * (0.022 * cede);
+    // o folíolo tremula na ponta
+    let ponta = clamp(1.0 - inp.state2.y, 0.0, 1.0);
+    let anda = t * 5.3 + dot(w, vec3<f32>(5.9, 3.7, 6.7));
+    x = x + vec3<f32>(sin(anda), cos(anda * 0.83), sin(anda * 1.13)) * (0.035 * ponta * ponta * v);
+    return w + x + balanco(pe, inp.color.a, vento);
+}
+
 // `parte` = fração dos cartões que fica além da que a distância já tira (a sombra usa menos e maiores).
 fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let p = poses[inp.base + inp.juntas.x];
     let pe = afim_ponto(m, inp.local);
+    if (inp.params.w > FOLIOLOS - 0.5) {
+        return ponto_da_folha_longa(inp, m, pe, p.estado.zw);
+    }
     var f = fracao_da_copa(distance(pe, frame.camera_pos.xyz)) * parte;
     // sem orçamento a malha vem com menos cartões: os que ela tem crescem
     if (p.params.w > 0.0) {

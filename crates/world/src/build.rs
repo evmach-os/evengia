@@ -1073,12 +1073,19 @@ pub const ARVORE_CENARIO: &str = "arvore_cenario";
 fn tronco_de_cenario(p: &TreeParams, t: &Transform) -> Result<Collider, generators::GenError> {
     /// Copa que começa no chão ainda precisa parar quem bate nela.
     const MINIMO_M: f32 = 2.0;
+    /// A cápsula é reta e o estipe do coqueiro faz curva: ela vai só até onde alguém alcança.
+    const ESTIPE_M: f32 = 2.5;
     let e = generators::grow_tree(p)?;
     let tronco = || e.segments.iter().filter(|s| s.order == 0);
     let topo = tronco().map(|s| s.b.y).fold(0.0, f32::max);
     let copa = (e.segments.iter().filter(|s| s.order > 0))
         .map(|s| s.a.y)
         .fold(topo, f32::min);
+    let copa = if p.especie == generators::TreeSpecies::Coqueiro {
+        ESTIPE_M
+    } else {
+        copa
+    };
     let alto = copa.max(MINIMO_M).min(topo * 0.8);
     // o segmento em que a altura cai; o raio é o do meio do trecho, porque o tronco afina
     let em = |y: f32| {

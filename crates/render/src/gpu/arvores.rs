@@ -12,6 +12,14 @@ const LADO: usize = 512;
 /// Desenhos de ramo por espécie. A camada é `espécie · RAMOS + desenho`.
 pub(crate) const RAMOS: u32 = 2;
 
+/// Camada dos folíolos do coqueiro. A mesma `FOLIOLOS` de `arvore.wgsl`.
+pub(crate) const CAMADA_FOLIOLOS: u32 = 3 * RAMOS;
+/// Folíolos lado a lado na imagem, que se repete.
+pub(crate) const FOLIOLOS_NA_IMAGEM: f32 = 8.0;
+/// Cascas do coqueiro: estipe com anéis, e a fibra da bainha e dos cocos.
+pub(crate) const CAMADA_ESTIPE: u32 = 3;
+pub(crate) const CAMADA_FIBRA: u32 = 4;
+
 /// Níveis de uma camada, do maior para o menor (RGBA8).
 type Niveis = Vec<Vec<u8>>;
 
@@ -38,10 +46,20 @@ fn desenhos() -> &'static Desenhos {
 
 fn desenhar() -> Desenhos {
     std::thread::scope(|s| {
-        let folhas: Vec<_> = (0..3 * RAMOS)
-            .map(|k| s.spawn(move || niveis_da_folha(ramo(k / RAMOS, k % RAMOS))))
+        let folhas: Vec<_> = (0..=CAMADA_FOLIOLOS)
+            .map(|k| {
+                s.spawn(move || {
+                    niveis_da_folha(if k == CAMADA_FOLIOLOS {
+                        foliolos()
+                    } else {
+                        ramo(k / RAMOS, k % RAMOS)
+                    })
+                })
+            })
             .collect();
-        let cascas: Vec<_> = (0..3).map(|e| s.spawn(move || casca(e))).collect();
+        let cascas: Vec<_> = (0..=CAMADA_FIBRA)
+            .map(|e| s.spawn(move || casca(e)))
+            .collect();
         let colher = |v: Vec<std::thread::ScopedJoinHandle<'_, Niveis>>| {
             v.into_iter()
                 .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
@@ -258,6 +276,45 @@ fn ramo(especie: u32, desenho: u32) -> Tela {
     t
 }
 
+/// Folíolos do coqueiro, lado a lado, do pé (embaixo) à ponta: lâminas estreitas com a nervura clara.
+fn foliolos() -> Tela {
+    let mut t = Tela::nova();
+    let mut g = DetRng::new(0xF01A_C0C0);
+    let n = FOLIOLOS_NA_IMAGEM as u32;
+    for k in 0..n {
+        let meio = (k as f32 + 0.5) / FOLIOLOS_NA_IMAGEM;
+        let cel = 0.5 / FOLIOLOS_NA_IMAGEM;
+        let comp = g.range_f32(0.88, 0.99);
+        let curva = g.range_f32(-0.12, 0.12);
+        let tom = g.range_f32(0.4, 0.56);
+        let seca = g.range_f32(0.8, 1.0);
+        t.pintar(
+            Vec2::new(meio - cel, 0.0),
+            Vec2::new(meio + cel, 1.0),
+            |p| {
+                let y = p.y / comp;
+                if y > 1.0 {
+                    return None;
+                }
+                let x = (p.x - meio) / cel - curva * (y * PI).sin();
+                let meia =
+                    0.84 * (0.5 + 3.5 * y).min(1.0) * (1.0 - y.powf(2.4)).max(0.0).powf(0.75);
+                // dobrado na nervura: um lado pega mais luz
+                let dobra = if x > 0.0 { 1.08 } else { 0.9 };
+                let nervura = 1.0 - smooth(0.04, 0.16, x.abs());
+                let fios = 0.05 * (x * 38.0).sin() * (1.0 - nervura);
+                let cor = Vec3::new(1.0, 1.0, 0.95).lerp(Vec3::new(1.5, 1.1, 0.8), nervura * 0.6);
+                // a ponta e a beira queimam de sol
+                let queima = smooth(seca, seca + 0.12, y + 0.12 * x.abs());
+                let cor = (cor * (tom * dobra * (1.0 + fios + 0.35 * nervura)))
+                    .lerp(Vec3::new(0.85, 0.42, 0.5), queima * 0.7);
+                Some((cor, (meia - x.abs()) * cel))
+            },
+        );
+    }
+    t
+}
+
 fn srgb(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
     let s = if c <= 0.003_130_8 {
@@ -447,6 +504,27 @@ fn relevo_da_casca(especie: u32, p: Vec2) -> (f32, f32) {
             let alto = 0.42 + 0.22 * id + 0.12 * id2;
             ((placa * alto + lasca * 0.34).min(1.0), 0.0)
         }
+        // coqueiro: cicatriz de folha em volta do estipe, quatro por imagem, e rachas finas em pé
+        CAMADA_ESTIPE => {
+            let torto = 0.16 * torce(3, 4, 91) + 0.05 * torce(12, 4, 93);
+            let y = (p.y * 4.0 + torto).rem_euclid(1.0);
+            // sobe de uma vez na cicatriz e vai baixando até a seguinte
+            let degrau = smooth(0.0, 0.1, y) * (1.0 - 0.38 * y);
+            let racha = (ruido(p, 34, 5, 97) - 0.5).abs() * 2.0;
+            let racha =
+                1.0 - (1.0 - smooth(0.0, 0.16, racha)) * smooth(0.35, 0.7, ruido(p, 9, 6, 98));
+            let fino = fbm(p, 28, 16, 3, 99);
+            let vinco = (1.0 - smooth(0.0, 0.07, y)) + smooth(0.95, 1.0, y);
+            let alto = degrau * (0.58 + 0.2 * racha) + 0.28 * fino;
+            (alto.min(1.0), (vinco * 0.45 + (1.0 - racha) * 0.3).min(1.0))
+        }
+        // fibra trançada, também a pele fosca do coco
+        CAMADA_FIBRA => {
+            let q = p + Vec2::new(torce(4, 5, 101) * 0.08, 0.0);
+            let fio = fbm(q, 40, 4, 3, 103);
+            let mancha = smooth(0.62, 0.85, fbm(p, 5, 5, 3, 107));
+            (0.42 + 0.45 * fio, mancha * 0.35)
+        }
         // bétula: lisa e clara, riscos deitados e fendas escuras
         _ => {
             let mut mancha = 0.0f32;
@@ -479,7 +557,7 @@ fn casca(especie: u32) -> Niveis {
             relevo_da_casca(especie, p)
         })
         .collect();
-    let forca = [7.0, 5.0, 2.0][especie as usize];
+    let forca = [7.0, 5.0, 2.0, 4.5, 3.0][especie as usize];
     let em = |x: usize, y: usize| pontos[(y % n) * n + x % n].0;
     let mut px: Vec<[f32; 4]> = (0..n * n)
         .map(|k| {
@@ -695,7 +773,7 @@ mod testes {
     fn tempo_de_criar() {
         for _ in 0..5 {
             let t = std::time::Instant::now();
-            assert_eq!(desenhar().casca.len(), 3);
+            assert_eq!(desenhar().casca.len(), 5);
             println!(
                 "criar as texturas: {:.1} ms",
                 t.elapsed().as_secs_f64() * 1000.0

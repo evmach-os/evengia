@@ -75,10 +75,12 @@ ARVORES = {
     "pinheiro_c": ("Pinheiro", 5.4, {}),
     "outono_a": ("Carvalho", 6.4, {"material_folha": "folha_outono"}),
     "arvore_seca": ("Carvalho", 4.7, {"folhas": False}),
+    "coqueiro_a": ("Coqueiro", 6.5, {}),
+    "coqueiro_b": ("Coqueiro", 5.2, {}),
 }
-IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24)}
+IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24), "Coqueiro": (8, 12)}
 # altura pela idade: a curva de `TreeSpecies::height_at_age`
-CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4)}
+CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4), "Coqueiro": (20.0, 0.045, 1.2)}
 SEMENTES = 2
 
 
@@ -92,7 +94,13 @@ def arvore(peca, escala, n, colisor):
     especie, h, extra = ARVORES[peca]
     alvo = h * escala
     idade = min(IDADES[especie], key=lambda i: abs(math.log(altura_aos(especie, i) / alvo)))
-    p = {"especie": especie, "idade_anos": float(idade), "seed": 1 + n % SEMENTES, "espacamento": 0.2, "folhas_por_ponta": 1, **extra, "colisor": colisor}
+    p = {"especie": especie, "idade_anos": float(idade)}
+    if especie == "Coqueiro":
+        # sem partículas para espaçar; a curva do tronco vem da semente
+        p |= {"seed": 1 + n % 3}
+    else:
+        p |= {"seed": 1 + n % SEMENTES, "espacamento": 0.2, "folhas_por_ponta": 1}
+    p |= {**extra, "colisor": colisor}
     ron = ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else str(v).lower()) for k, v in p.items())
     return f'Gerador(tipo: "arvore_cenario", params: {{{ron}}})', alvo / altura_aos(especie, idade)
 
@@ -1023,7 +1031,7 @@ CENAS = {
 def procedencia(jogo):
     """Junta as peças de `assets/cenario` ao registro de origem do projeto e tira as que sobraram."""
     pasta = JOGOS / jogo
-    citadas = set(re.findall(r'assets/cenario/[^"]+\.glb', "".join(p.read_text(encoding="utf-8") for p in pasta.rglob("*.ron") if p.name != "procedencia.ron")))
+    citadas = set(re.findall(r'assets/cenario/[^"]+\.glb', "".join(p.read_text(encoding="utf-8") for p in pasta.rglob("*.ron") if p.name != "procedencia.ron" and ".evengia" not in p.parts)))
     for g in (pasta / "assets" / "cenario").glob("*.glb"):
         if f"assets/cenario/{g.name}" not in citadas:
             g.unlink()

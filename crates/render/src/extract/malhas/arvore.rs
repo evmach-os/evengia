@@ -7,6 +7,8 @@
 //! - **Distância**: os cartões têm uma ordem de saída; o shader encolhe os que saem e aumenta os que ficam, e
 //!   a malha só troca por uma menor depois que os que faltam nela já sumiram.
 
+pub(super) mod coqueiro;
+
 use super::fnv;
 use crate::extract::geometria::hash01;
 use crate::scene::{Juntas, Pose, VisualMesh, VisualMeshKind, VisualVertex};
@@ -127,7 +129,8 @@ fn jeito(e: TreeSpecies) -> Jeito {
             cartao: 0.33,
             arco: 0.03,
         },
-        TreeSpecies::Betula => Jeito {
+        // o coqueiro não passa por aqui: tem montagem própria
+        TreeSpecies::Betula | TreeSpecies::Coqueiro => Jeito {
             camada: 2,
             pe: 0.35,
             casca: [v(6.2, 10.4, 18.0), v(6.4, 10.8, 18.8), v(1.6, 1.6, 2.1)],
@@ -776,7 +779,7 @@ fn brotar(
     let densidade = match especie {
         TreeSpecies::Carvalho => 13.0,
         TreeSpecies::Pinheiro => 21.0,
-        TreeSpecies::Betula => 12.0,
+        TreeSpecies::Betula | TreeSpecies::Coqueiro => 12.0,
     };
     // galho comprido de árvore adulta: brotos maiores, não mais brotos
     let porte = (alto / 5.0).sqrt().clamp(0.25, 1.4);
@@ -835,7 +838,7 @@ fn brotar(
                             )
                         }
                     }
-                    TreeSpecies::Betula => (
+                    TreeSpecies::Betula | TreeSpecies::Coqueiro => (
                         // raminhos finos e compridos que pendem
                         d * 0.3 + fora * 0.45 - Vec3::Y * g.range_f32(0.6, 1.4),
                         g.range_f32(0.28, 0.62),
@@ -949,7 +952,7 @@ fn encartar(
                     let q = Quat::from_axis_angle(s, k as f32 * 1.2 + g.range_f32(-0.4, 0.4));
                     (s, q * lado0)
                 }
-                TreeSpecies::Betula => {
+                TreeSpecies::Betula | TreeSpecies::Coqueiro => {
                     let s = (b.dir * 0.6 - Vec3::Y * 0.6 + vira * 0.3).normalize_or(-Vec3::Y);
                     (s, Vec3::new(g.normal(), 0.25, g.normal()))
                 }

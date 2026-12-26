@@ -9,6 +9,7 @@ use crate::error::WorldError;
 use crate::prefab::{PrefabLibrary, expr};
 use crate::project::paths::check_relative;
 use crate::value::Value;
+use generators::{GeneratorSpec, TreeParams, TreeSpecies};
 use materials::MaterialRegistry;
 use sim_core::Dim;
 use std::collections::{BTreeMap, BTreeSet};
@@ -520,6 +521,19 @@ fn check_entity<G: SceneGame>(
                     "gerador-params",
                     "parâmetros de gerador costumam ser um mapa",
                 );
+            }
+            // o que o mundo só recusaria ao abrir a cena; parâmetro de prefab (`${nome}`) ainda é texto
+            let especie = match tipo.as_str() {
+                "arvore" => params.deserialize_into::<TreeParams>().ok(),
+                "spec" => match params.deserialize_into::<GeneratorSpec>() {
+                    Ok(GeneratorSpec::Arvore(p)) => Some(p),
+                    _ => None,
+                },
+                _ => None,
+            }
+            .map(|p| p.especie);
+            if let Some(Err(m)) = especie.map(TreeSpecies::exigir_particulas) {
+                c.erro(pos, "gerador-especie", format!("'{}': {m}", e.id));
             }
             if let Some(m) = params.get("material").and_then(Value::as_str) {
                 let m = m.to_string();

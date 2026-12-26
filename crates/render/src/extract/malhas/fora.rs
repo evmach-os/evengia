@@ -41,7 +41,7 @@ use crate::scene::{
 };
 use crate::tarefas::Vez;
 use generators::construcao::{FormaPeca, TipoPeca};
-use generators::{GeneratorSpec, RockParams, TreeParams};
+use generators::{GeneratorSpec, RockParams, TreeParams, TreeSpecies};
 use glam::{Mat4, Quat, Vec3};
 use materials::MaterialRegistry;
 use rayon::prelude::*;
@@ -333,6 +333,7 @@ fn spec_de(tipo: &str, params: &world::Value) -> Option<GeneratorSpec> {
         "arvore" | world::build::ARVORE_CENARIO => params
             .deserialize_into::<TreeParams>()
             .ok()
+            .filter(|p| tipo != "arvore" || p.especie.tem_particulas())
             .map(GeneratorSpec::Arvore),
         "rocha" => params
             .deserialize_into::<RockParams>()
@@ -454,6 +455,16 @@ fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
 /// Árvore no repouso pela definição: a mesma forma de perto, com um nível por distância, e a cor de cada
 /// pose pelo material.
 fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
+    if p.especie == TreeSpecies::Coqueiro {
+        // só existe como árvore de cenário, que é montada na origem
+        let (forma, poses) =
+            arvore::coqueiro::montar(p, |nome| ctx.mat(mat_de(&ctx.registro, nome)).color)?;
+        return Some(ArvoreFora {
+            forma,
+            poses,
+            vento: Vento::default(),
+        });
+    }
     let t = generators::generate_tree(p).ok()?;
     let forma = arvore::montar(&t, p, xf)?;
     let mats: Vec<u32> = (t.asset.materials.iter())
@@ -1330,4 +1341,58 @@ fn orelhas(p: &[glam::Vec2]) -> Vec<[u32; 3]> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::{ExtractCache, ExtractOptions, RenderScene};
+    use world::{Scene, Value, World, WorldOptions};
+
+    /// Duas extrações, com o que está longe desligado: o cenário aparece mesmo assim.
+    fn desenhar(entidades: Vec<SceneEntity>) -> (World, RenderScene) {
+        let mut c: Scene = Scene::new("cenario", sim_core::Dim::D3);
+        c.entidades = entidades;
+        let w: World = World::from_scene(c, WorldOptions::default()).expect("mundo");
+        let opts = ExtractOptions {
+            camera_position: Some(Vec3::new(2.0, 1.5, 4.0)),
+            esperar: true,
+            outside_active_area: false,
+            ..Default::default()
+        };
+        let mut cache = ExtractCache::new();
+        crate::extract_scene(&w, &opts, &mut cache);
+        let s = crate::extract_scene(&w, &opts, &mut cache);
+        (w, s)
+    }
+
+    fn gerador(id: &str, tipo: &str, params: Value) -> SceneEntity {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+    }
+
+    /// Coqueiros iguais partilham a malha: madeira e copa de cada um, em duas poses.
+    #[test]
+    fn coqueiros_iguais_partilham_a_malha() {
+        let p = TreeParams {
+            especie: TreeSpecies::Coqueiro,
+            idade_anos: 10.0,
+            ..Default::default()
+        };
+        let p = Value::from_serialize(&p).expect("parâmetros");
+        let tipo = world::build::ARVORE_CENARIO;
+        let v = (0..6)
+            .map(|k| gerador(&format!("c{k}"), tipo, p.clone()).at(Vec3::X * k as f32))
+            .collect();
+        let (w, s) = desenhar(v);
+        assert_eq!((w.sim.particles.len(), w.sim.colliders.len()), (0, 6));
+        assert_eq!((s.objetos.len(), s.poses.len()), (12, 12));
+        let malhas: BTreeSet<u64> = s.objetos.iter().map(|o| o.malha.revisao()).collect();
+        assert_eq!(malhas.len(), 2);
+    }
 }

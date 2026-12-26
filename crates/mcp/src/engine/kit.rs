@@ -307,6 +307,12 @@ mod testes {
             assert_eq!(p.argumentos["tipo"], "arvore_cenario", "{}", p.nome);
             let a: generators::TreeParams =
                 serde_json::from_value(p.argumentos["params"].clone()).unwrap();
+            if !a.especie.tem_particulas() {
+                // a coroa do coqueiro só o desenho conhece: ela passa um pouco do alto do tronco
+                let tronco = generators::grow_tree(&a).unwrap().height();
+                assert!((0.7..0.95).contains(&(tronco / p.medidas[1])), "{}", p.nome);
+                continue;
+            }
             let t = generators::generate_tree(&a).unwrap();
             let (mut lo, mut hi) = (glam::Vec3::MAX, glam::Vec3::MIN);
             for q in &t.asset.particles {
@@ -320,7 +326,7 @@ mod testes {
                 p.nome
             );
         }
-        assert_eq!(quantas, 4);
+        assert_eq!(quantas, 5);
     }
 
     #[test]
