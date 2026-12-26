@@ -61,6 +61,42 @@ def grava_peca(arq, m, jpg=None, uv=None):
     g.gravar(arq, doc)
 
 
+# ---- árvores ---------------------------------------------------------------------------------
+# São as da engine (gerador `arvore_cenario`: o mesmo desenho da `arvore`, sem partículas). As de mesmos parâmetros
+# partilham a malha: por isso as idades e as sementes são poucas, e giro, escala e tom da copa fazem a variedade.
+
+ARVORES = {
+    # espécie, altura da peça em escala 1 (m) e o que muda nos parâmetros
+    "arvore_a": ("Carvalho", 6.4, {}),
+    "arvore_b": ("Betula", 7.6, {}),
+    "arvore_c": ("Carvalho", 5.0, {}),
+    "pinheiro_a": ("Pinheiro", 7.4, {}),
+    "pinheiro_b": ("Pinheiro", 9.5, {}),
+    "pinheiro_c": ("Pinheiro", 5.4, {}),
+    "outono_a": ("Carvalho", 6.4, {"material_folha": "folha_outono"}),
+    "arvore_seca": ("Carvalho", 4.7, {"folhas": False}),
+}
+IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24)}
+# altura pela idade: a curva de `TreeSpecies::height_at_age`
+CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4)}
+SEMENTES = 2
+
+
+def altura_aos(especie, idade):
+    h, k, p = CURVA[especie]
+    return h * (1 - math.exp(-k * idade)) ** p
+
+
+def arvore(peca, escala, n, colisor):
+    """Gerador da árvore que tem a altura de `peca` nessa escala, e a escala que sobra."""
+    especie, h, extra = ARVORES[peca]
+    alvo = h * escala
+    idade = min(IDADES[especie], key=lambda i: abs(math.log(altura_aos(especie, i) / alvo)))
+    p = {"especie": especie, "idade_anos": float(idade), "seed": 1 + n % SEMENTES, "espacamento": 0.2, "folhas_por_ponta": 1, **extra, "colisor": colisor}
+    ron = ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else str(v).lower()) for k, v in p.items())
+    return f'Gerador(tipo: "arvore_cenario", params: {{{ron}}})', alvo / altura_aos(especie, idade)
+
+
 class Cena:
     def __init__(self, jogo, cena, semente):
         self.pasta = JOGOS / jogo
@@ -130,29 +166,20 @@ class Cena:
         self.linhas = fica
 
     def arvore_de(self, tronco, peca, escala=1.0):
-        """Tronco (cilindro com colisão) + copa solta viram uma árvore; o tronco segue colidindo."""
-        i, c, (w, h, d) = self.medida_tronco(tronco)
-        cam = self.modelo(peca)
+        """Tronco (cilindro com colisão) + copa solta viram uma árvore; o tronco dela segue colidindo."""
+        i = self._achar(tronco)
         l = self.linhas[i]
-        g = num(self.r.uniform(0, 1))
+        c = [float(x) for x in re.search(r"translation: \(([^)]*)\)", l)[1].split(",")]
+        self.r.uniform(0, 1)
         q = self.r.uniform(0, math.pi)
-        l = re.sub(r"transform: \(.*?\)\), (?=(tags|kind))", f"transform: (translation: {vetor((c[0], 0, c[2]))}, rotation: {vetor((0, math.sin(q), 0, math.cos(q)))}, scale: {vetor((escala,) * 3)}), ", l)
-        l = re.sub(r'caminho: "[^"]*"', f'caminho: "{cam}"', l)
-        l = re.sub(r"cor: Some\(\([^)]*\)\), ", "", l)
-        k = w / 2 / escala
-        alto = h / 2 / escala
-        corpo = f"forma: Caixa({vetor((k * 0.8, alto, k * 0.8))}), centro: {vetor((0, alto, 0))}"
-        l = re.sub(r"tipo: Estatico(, forma: Caixa\(\([^)]*\)\), centro: \([^)]*\))?", f"tipo: Estatico, {corpo}", l)
-        self.linhas[i] = l
+        kind, e = arvore(peca, escala, sum(map(ord, tronco)), True)
+        l = re.sub(r"transform: \(.*?\)\), (?=(tags|kind))", f"transform: (translation: {vetor((c[0], 0, c[2]))}, rotation: {vetor((0, math.sin(q), 0, math.cos(q)))}, scale: {vetor((e,) * 3)}), ", l)
+        self.linhas[i] = re.sub(r"kind: .*$", lambda _: f"kind: {kind}),", l)
 
     def medida_tronco(self, ident):
         i = self._achar(ident)
         l = self.linhas[i]
         c = [float(x) for x in re.search(r"translation: \(([^)]*)\)", l)[1].split(",")]
-        if "assets/cenario/" in l:
-            e = float(re.search(r"scale: \(([^,)]*)", l)[1])
-            f = [float(x) for x in re.search(r"forma: Caixa\(\(([^)]*)\)\)", l)[1].split(",")]
-            return i, c, (f[0] * 2 * e / 0.8, f[1] * 2 * e, f[2] * 2 * e / 0.8)
         return i, c, [float(x) for x in re.search(r"scale: \(([^)]*)\)", l)[1].split(",")]
 
     # ---- acréscimos --------------------------------------------------------------------
@@ -164,7 +191,11 @@ class Cena:
 
     def por(self, peca, x, z, y=0.0, olha=None, giro=None, escala=1.0, faz=None, sombra=True):
         """Acrescenta uma peça só visual."""
-        cam = self.modelo(peca, faz)
+        nome = self._id(peca)
+        if peca in ARVORES:
+            kind, escala = arvore(peca, escala, self.contas["cen_" + peca], False)
+        else:
+            kind = f'Modelo((caminho: "{self.modelo(peca, faz)}"{"" if sombra else ", sem_sombra: true"}))'
         if olha:
             giro = math.degrees(math.atan2(-olha[0], -olha[1]))
         t = [f"translation: {vetor((x, y, z))}"]
@@ -173,8 +204,7 @@ class Cena:
             t.append(f"rotation: {vetor((0, math.sin(a), 0, math.cos(a)))}")
         if escala != 1.0:
             t.append(f"scale: {vetor((escala,) * 3)}")
-        s = "" if sombra else ", sem_sombra: true"
-        self.novas.append(f'        (id: "{self._id(peca)}", transform: ({", ".join(t)}), kind: Modelo((caminho: "{cam}"{s}))),')
+        self.novas.append(f'        (id: "{nome}", transform: ({", ".join(t)}), kind: {kind}),')
 
     def luz(self, nome, x, y, z, cor, intensidade, alcance, sombra=False):
         self.novas.append(
