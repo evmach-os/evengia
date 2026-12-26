@@ -1,0 +1,19 @@
+// Manifesto do projeto "Vale das Eras" (critério de pronto da v1.0: um mundo acelerado por 100
+// anos simulados, aberto em três pontos da linha do tempo). Caminhos relativos a esta pasta.
+(
+    version: 1,
+    nome: "Vale das Eras",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: false, uso: "Não usado: os corpos vêm do gerador de corpos"),
+        "opensim": (usada: false, uso: "Não usado"),
+    },
+    cena_inicial: "cenas/vale_das_eras.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+    },
+)

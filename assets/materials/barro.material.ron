@@ -1,0 +1,59 @@
+// Barro: Barro de taipa/adobe: liga fraco e amolece com a umidade (a chuva lava a junta).
+Material(
+    version: 1,
+    name: "barro",
+    display_name: "Barro",
+    sound: "terra",
+    physics: (
+        density: 1700.0, // kg/m³
+        stiffness: 0.6, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.3, // coesão seca 0..1
+        wet_cohesion: 0.5, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.8, // W/(m·K)
+        specific_heat: 1000.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.4, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.01, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.55, 0.40, 0.28),
+        wet_color: (0.38, 0.27, 0.18),
+        burnt_color: (0.45, 0.25, 0.15),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.95,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Propriedades de ligação (materials::ligante). Seco: ~0,05 MPa à tração; encharcado fica com 10%.
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 50000.0, // resistência à tração, Pa
+        compressao: 1500000.0, // resistência à compressão (esmagamento), Pa
+        cisalhamento: 80000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.06, // deformação relativa da ligação ao romper por tração
+        amolece_c: 900.0, // °C em que começa a perder resistência (inf = nunca)
+        perde_c: 1300.0, // °C em que a ligação se perde de vez (inf = nunca)
+        queima_da_peca_s: inf, // s de queima da peça em volta até soltar (inf = não depende)
+        umidade_residual: 0.1, // fração da resistência com as peças encharcadas
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 1.5e6, // Pa; 0 = nunca marca
+        ductilidade: 0.3, // 0 quebra .. 1 amassa
+        rigidez: 5.0e8, // Pa
+        espessura: 0.05, // m
+        esmagamento_max: 0.2, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Lama, cor: (0.61, 0.449, 0.332), adere: 0.8)),
+        seca_em_s: 400.0,
+    ),
+)

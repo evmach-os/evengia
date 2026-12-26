@@ -1,0 +1,46 @@
+// Tema do Vale da Nascente (o mesmo da Enseada do Farol, com verdes de mata). Os estilos com nome de tipo de widget
+// (botao, painel, barra...) são o padrão daquele tipo; os outros são escolhidos por `estilo`.
+// Unidades virtuais na referência 1920 × 1080 (a engine escala pela menor razão da tela).
+(
+    version: 1,
+    tema: (
+        cores: {
+            "primaria": "#8CC56A",
+            "secundaria": "#5DB3C9",
+            "texto": "#F4EEE6",
+            "texto_suave": "#B5BDC9",
+            "fundo": "#0E1A26E8",
+            "fundo_botao": "#1C2C3DF2",
+            "borda": "#3F5873",
+            "perigo": "#E0533D",
+            "sucesso": "#58B87A",
+            "aviso": "#F2C14E",
+            "vela": "#03070CB8",
+        },
+        tamanho_fonte: 30,
+        area_segura: Some(0.04),
+        estilos: {
+            "titulo": (tamanho_fonte: 92, cor_texto: "#FBE3C3"),
+            "subtitulo": (tamanho_fonte: 48, cor_texto: "#FBE3C3"),
+            "secao": (tamanho_fonte: 34, cor_texto: "primaria"),
+            "rodape": (tamanho_fonte: 24, cor_texto: "texto_suave"),
+            "botao": (
+                cor_fundo: "fundo_botao",
+                cor_foco: "primaria",
+                cor_texto_foco: "#14100A",
+                cor_borda: "borda",
+                raio: 12,
+                borda: 2,
+                preenchimento: 18,
+                altura_minima: 72,
+                tamanho_fonte: 34,
+            ),
+            "botao_perigo": (herda: "botao", cor_foco: "perigo", cor_texto_foco: "#FFFFFF"),
+            "painel": (cor_fundo: "fundo", cor_borda: "borda", raio: 18, borda: 2, preenchimento: 40),
+            "barra_vida": (cor_fundo: "#00000099", cor_destaque: "#58B87A", cor_borda: "#FFFFFF40", raio: 8, borda: 2, tamanho_fonte: 22),
+            "alerta": (tamanho_fonte: 32, cor_texto: "perigo"),
+            "aviso_salvo": (cor_fundo: "#0E1A26C0", cor_texto: "aviso", raio: 10, preenchimento: 16, tamanho_fonte: 28),
+        },
+    ),
+    telas: [],
+)

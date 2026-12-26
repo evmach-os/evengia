@@ -1,0 +1,1318 @@
+[
+  {
+    "nome": "animacao.apagar",
+    "descricao": "Apaga clipes de uma armadura.",
+    "argumentos": {
+      "armadura": {
+        "tipo": "texto",
+        "descricao": "armadura",
+        "obrigatorio": true
+      },
+      "clipes": {
+        "tipo": "lista",
+        "descricao": "nomes; vazia = todos",
+        "padrao": []
+      }
+    }
+  },
+  {
+    "nome": "animacao.gerar",
+    "descricao": "Cria clipes prontos na armadura da engine: parado, andar, correr, pular, cair, atacar, ferido, morrer, agachar, nadar.",
+    "argumentos": {
+      "armadura": {
+        "tipo": "texto",
+        "descricao": "armadura feita por armadura.ajustar",
+        "obrigatorio": true
+      },
+      "clipes": {
+        "tipo": "lista",
+        "descricao": "quais; vazia = todos",
+        "padrao": []
+      },
+      "fps": {
+        "tipo": "inteiro",
+        "descricao": "quadros por segundo",
+        "padrao": 30
+      }
+    }
+  },
+  {
+    "nome": "animacao.redirecionar",
+    "descricao": "Passa os clipes de outra armadura (por exemplo do Mixamo) para a armadura da engine.",
+    "argumentos": {
+      "origem": {
+        "tipo": "texto",
+        "descricao": "armadura animada",
+        "obrigatorio": true
+      },
+      "destino": {
+        "tipo": "texto",
+        "descricao": "armadura que recebe",
+        "obrigatorio": true
+      },
+      "mapa": {
+        "tipo": "objeto",
+        "descricao": "correções: osso da origem → osso do destino",
+        "padrao": {}
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do clipe, quando a origem tem um só"
+      },
+      "fps": {
+        "tipo": "inteiro",
+        "descricao": "quadros por segundo",
+        "padrao": 30
+      },
+      "sem_avanco": {
+        "tipo": "logico",
+        "descricao": "tira o deslocamento horizontal, para andar no lugar",
+        "padrao": true
+      }
+    }
+  },
+  {
+    "nome": "armadura.ajustar",
+    "descricao": "Cria a armadura humanoide ou quadrúpede no tamanho do corpo e liga as malhas com pesos automáticos. O corpo precisa estar em pé, de frente para -y (malha.limpar cuida disso).",
+    "argumentos": {
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "malhas do corpo",
+        "obrigatorio": true
+      },
+      "tipo": {
+        "tipo": "texto",
+        "descricao": "corpo",
+        "padrao": "humanoide",
+        "opcoes": [
+          "humanoide",
+          "quadrupede"
+        ]
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome da armadura",
+        "padrao": "Armadura"
+      },
+      "marcos": {
+        "tipo": "objeto",
+        "descricao": "correções: nome do marco → [x, y, z]",
+        "padrao": {}
+      }
+    }
+  },
+  {
+    "nome": "armadura.ligar",
+    "descricao": "Liga malhas (roupa, cabelo) a uma armadura que já existe, com pesos automáticos ou copiados de outra malha.",
+    "argumentos": {
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "malhas",
+        "obrigatorio": true
+      },
+      "armadura": {
+        "tipo": "texto",
+        "descricao": "armadura",
+        "obrigatorio": true
+      },
+      "copiar_de": {
+        "tipo": "texto",
+        "descricao": "malha já ligada de onde copiar os pesos"
+      }
+    }
+  },
+  {
+    "nome": "armadura.marcos",
+    "descricao": "Mostra os marcos do corpo que seriam usados, para conferir na prévia e corrigir antes de ajustar.",
+    "argumentos": {
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "malhas do corpo, de frente para -y",
+        "obrigatorio": true
+      },
+      "tipo": {
+        "tipo": "texto",
+        "descricao": "corpo",
+        "padrao": "humanoide",
+        "opcoes": [
+          "humanoide",
+          "quadrupede"
+        ]
+      }
+    }
+  },
+  {
+    "nome": "arquivo.converter",
+    "descricao": "Converte um arquivo em GLB numa cena à parte, sem mexer na atual. É o que a importação da engine usa para FBX, OBJ e .blend.",
+    "argumentos": {
+      "origem": {
+        "tipo": "texto",
+        "descricao": "arquivo do projeto",
+        "obrigatorio": true
+      },
+      "destino": {
+        "tipo": "texto",
+        "descricao": "GLB do projeto",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "arquivo.exportar",
+    "descricao": "Grava um GLB pronto para o jogo, com texturas, pele, expressões, clipes, luzes, colisores (_col) e níveis (_lodN).",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "destino .glb no projeto",
+        "obrigatorio": true
+      },
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "nomes; os filhos vão junto; vazia = a cena toda",
+        "padrao": []
+      },
+      "animacoes": {
+        "tipo": "logico",
+        "descricao": "leva os clipes",
+        "padrao": true
+      },
+      "frente": {
+        "tipo": "texto",
+        "descricao": "para onde o modelo olha na cena; o normal é -y",
+        "padrao": "-y",
+        "opcoes": [
+          "-y",
+          "+y"
+        ]
+      }
+    }
+  },
+  {
+    "nome": "arquivo.importar",
+    "descricao": "Traz GLB, glTF, FBX, OBJ, STL, PLY ou .blend do projeto para a cena. Com juntar, vira uma malha só, que é o melhor começo para modelo gerado por IA (depois use malha.limpar).",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "caminho no projeto",
+        "obrigatorio": true
+      },
+      "juntar": {
+        "tipo": "logico",
+        "descricao": "une todas as malhas e descarta a hierarquia",
+        "padrao": false
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do resultado, com juntar"
+      }
+    }
+  },
+  {
+    "nome": "arquivo.salvar",
+    "descricao": "Guarda a cena num .blend do projeto, para continuar depois.",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "destino .blend",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "cena.desfazer",
+    "descricao": "Desfaz a última operação no Blender com janela.",
+    "argumentos": {}
+  },
+  {
+    "nome": "cena.limpar",
+    "descricao": "Apaga todos os objetos da cena e os dados sem uso.",
+    "argumentos": {}
+  },
+  {
+    "nome": "cena.listar",
+    "descricao": "Lista os objetos da cena com tamanho, triângulos, materiais e clipes.",
+    "argumentos": {}
+  },
+  {
+    "nome": "jogo.abrir",
+    "descricao": "Abre um modelo do projeto para editar. Ao salvar (Ctrl+S) ou apertar Atualizar no jogo, o arquivo do projeto é trocado e o jogo recarrega. A cena editável fica em fontes/blender.",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "modelo do projeto: .glb, .fbx, .obj ou .blend",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "jogo.atualizar",
+    "descricao": "Devolve ao projeto o objeto aberto por jogo.abrir, como o botão do painel.",
+    "argumentos": {}
+  },
+  {
+    "nome": "malha.booleana",
+    "descricao": "Une, subtrai ou cruza dois sólidos.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "sólido que fica",
+        "obrigatorio": true
+      },
+      "outro": {
+        "tipo": "texto",
+        "descricao": "sólido usado na conta",
+        "obrigatorio": true
+      },
+      "modo": {
+        "tipo": "texto",
+        "descricao": "conta",
+        "padrao": "diferenca",
+        "opcoes": [
+          "uniao",
+          "diferenca",
+          "intersecao"
+        ]
+      },
+      "manter": {
+        "tipo": "logico",
+        "descricao": "mantém o outro sólido na cena",
+        "padrao": false
+      }
+    }
+  },
+  {
+    "nome": "malha.colisor",
+    "descricao": "Cria um colisor simples (nome_col), que a física usa e o jogo não desenha.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "tipo": {
+        "tipo": "texto",
+        "descricao": "forma",
+        "padrao": "convexo",
+        "opcoes": [
+          "caixa",
+          "esfera",
+          "cilindro",
+          "capsula",
+          "convexo",
+          "reduzido"
+        ]
+      },
+      "triangulos": {
+        "tipo": "inteiro",
+        "descricao": "máximo no convexo e no reduzido",
+        "padrao": 64
+      }
+    }
+  },
+  {
+    "nome": "malha.cortar",
+    "descricao": "Corta a malha por um plano; opcionalmente tira um lado e tampa o corte.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "ponto": {
+        "tipo": "vetor3",
+        "descricao": "ponto do plano, local",
+        "obrigatorio": true
+      },
+      "normal": {
+        "tipo": "vetor3",
+        "descricao": "normal do plano, local",
+        "obrigatorio": true
+      },
+      "tirar": {
+        "tipo": "texto",
+        "descricao": "lado a tirar",
+        "padrao": "nenhum",
+        "opcoes": [
+          "nenhum",
+          "frente",
+          "tras"
+        ]
+      },
+      "tampar": {
+        "tipo": "logico",
+        "descricao": "fecha o corte",
+        "padrao": true
+      }
+    }
+  },
+  {
+    "nome": "malha.criar",
+    "descricao": "Cria uma primitiva com a base ou o centro na posição dada.",
+    "argumentos": {
+      "tipo": {
+        "tipo": "texto",
+        "descricao": "forma",
+        "obrigatorio": true,
+        "opcoes": [
+          "cubo",
+          "esfera",
+          "icoesfera",
+          "cilindro",
+          "cone",
+          "toro",
+          "plano",
+          "circulo",
+          "grade"
+        ]
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do objeto",
+        "obrigatorio": true
+      },
+      "tamanho": {
+        "tipo": "vetor3",
+        "descricao": "largura, profundidade e altura, m",
+        "padrao": [
+          1,
+          1,
+          1
+        ]
+      },
+      "posicao": {
+        "tipo": "vetor3",
+        "descricao": "m, Z para cima",
+        "padrao": [
+          0,
+          0,
+          0
+        ]
+      },
+      "segmentos": {
+        "tipo": "inteiro",
+        "descricao": "divisões em volta",
+        "padrao": 32
+      },
+      "base": {
+        "tipo": "logico",
+        "descricao": "a posição é o meio da base, não o centro",
+        "padrao": false
+      }
+    }
+  },
+  {
+    "nome": "malha.de_dados",
+    "descricao": "Cria uma malha a partir de vértices e faces.",
+    "argumentos": {
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do objeto",
+        "obrigatorio": true
+      },
+      "vertices": {
+        "tipo": "lista",
+        "descricao": "[[x, y, z], ...], m, Z para cima",
+        "obrigatorio": true
+      },
+      "faces": {
+        "tipo": "lista",
+        "descricao": "[[i, j, k, ...], ...], anti-horárias vistas de fora",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "malha.extrudar",
+    "descricao": "Extruda as faces voltadas para uma direção.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "direcao": {
+        "tipo": "vetor3",
+        "descricao": "direção local das faces escolhidas",
+        "obrigatorio": true
+      },
+      "distancia": {
+        "tipo": "numero",
+        "descricao": "m",
+        "obrigatorio": true
+      },
+      "tolerancia": {
+        "tipo": "numero",
+        "descricao": "ângulo máximo até a direção, graus",
+        "padrao": 30
+      },
+      "escala": {
+        "tipo": "numero",
+        "descricao": "escala da ponta",
+        "padrao": 1.0
+      }
+    }
+  },
+  {
+    "nome": "malha.limpar",
+    "descricao": "Conserta malha gerada por IA: solda, tira soltos, fecha buracos, desvira faces, orienta, ajusta a altura e põe a origem no meio da base.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "soldar": {
+        "tipo": "numero",
+        "descricao": "distância de solda como fração do tamanho",
+        "padrao": 0.0002
+      },
+      "soltos": {
+        "tipo": "numero",
+        "descricao": "tira pedaços menores do que esta fração das faces do maior",
+        "padrao": 0.01
+      },
+      "buracos": {
+        "tipo": "inteiro",
+        "descricao": "fecha buracos de até tantas arestas; 0 = nenhum, -1 = todos",
+        "padrao": -1
+      },
+      "altura": {
+        "tipo": "numero",
+        "descricao": "altura final, m"
+      },
+      "frente": {
+        "tipo": "texto",
+        "descricao": "para onde o modelo olha hoje; é virado para -y. rosto = descobre pelo rosto e pelos pés (corpo em pé)",
+        "padrao": "-y",
+        "opcoes": [
+          "+x",
+          "+y",
+          "-x",
+          "-y",
+          "rosto"
+        ]
+      },
+      "origem_na_base": {
+        "tipo": "logico",
+        "descricao": "origem no meio da base",
+        "padrao": true
+      }
+    }
+  },
+  {
+    "nome": "malha.modificador",
+    "descricao": "Aplica um modificador. Valores: chanfro {largura, segmentos}; subdividir {niveis}; espelhar {eixo}; repetir {quantidade, distancia: [x, y, z]}; espessura {espessura}; refazer {voxel}; alisar {fator, repeticoes}; torcer, dobrar {angulo, eixo}; afinar {fator, eixo}; arame {espessura}; soldar {distancia}.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "tipo": {
+        "tipo": "texto",
+        "descricao": "modificador",
+        "obrigatorio": true,
+        "opcoes": [
+          "afinar",
+          "alisar",
+          "arame",
+          "chanfro",
+          "dobrar",
+          "espelhar",
+          "espessura",
+          "normais_ponderadas",
+          "refazer",
+          "repetir",
+          "soldar",
+          "subdividir",
+          "torcer",
+          "triangular"
+        ]
+      },
+      "valores": {
+        "tipo": "objeto",
+        "descricao": "valores do modificador",
+        "padrao": {}
+      },
+      "aplicar": {
+        "tipo": "logico",
+        "descricao": "aplica já; senão, fica editável e a exportação aplica",
+        "padrao": true
+      }
+    }
+  },
+  {
+    "nome": "malha.niveis",
+    "descricao": "Cria níveis de detalhe prontos (nome_lod1, nome_lod2...). Sem isto, a engine gera os dela.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "fracoes": {
+        "tipo": "lista",
+        "descricao": "fração dos triângulos de cada nível",
+        "padrao": [
+          0.5,
+          0.22,
+          0.08
+        ]
+      }
+    }
+  },
+  {
+    "nome": "malha.pintar",
+    "descricao": "Pinta a cor dos vértices, inteira ou em degradê pela altura.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "cor": {
+        "tipo": "cor",
+        "descricao": "cor linear",
+        "obrigatorio": true
+      },
+      "cor_topo": {
+        "tipo": "cor",
+        "descricao": "cor no topo, para degradê"
+      },
+      "camada": {
+        "tipo": "texto",
+        "descricao": "nome da camada",
+        "padrao": "Cor"
+      }
+    }
+  },
+  {
+    "nome": "malha.reduzir",
+    "descricao": "Reduz a quantidade de triângulos mantendo forma, UV e pesos.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "triangulos": {
+        "tipo": "inteiro",
+        "descricao": "quantidade desejada",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "malha.suavizar",
+    "descricao": "Define o sombreado: liso com arestas vivas acima do ângulo, ou facetado.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "angulo": {
+        "tipo": "numero",
+        "descricao": "graus; 0 = facetado, 180 = todo liso",
+        "padrao": 35
+      }
+    }
+  },
+  {
+    "nome": "material.pbr",
+    "descricao": "Cria ou refaz um material PBR e o aplica. Cores lineares; texturas por caminho do projeto.",
+    "argumentos": {
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do material",
+        "obrigatorio": true
+      },
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "malhas que recebem o material no lugar dos atuais",
+        "padrao": []
+      },
+      "cor": {
+        "tipo": "cor",
+        "descricao": "cor base linear, com alfa opcional",
+        "padrao": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "metalico": {
+        "tipo": "numero",
+        "descricao": "0 a 1",
+        "padrao": 0.0
+      },
+      "rugosidade": {
+        "tipo": "numero",
+        "descricao": "0 a 1",
+        "padrao": 0.8
+      },
+      "emissao": {
+        "tipo": "cor",
+        "descricao": "cor da luz própria",
+        "padrao": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "forca_emissao": {
+        "tipo": "numero",
+        "descricao": "força da luz própria",
+        "padrao": 0.0
+      },
+      "tex_cor": {
+        "tipo": "texto",
+        "descricao": "imagem de cor"
+      },
+      "tex_metal_rug": {
+        "tipo": "texto",
+        "descricao": "imagem com rugosidade no verde e metálico no azul"
+      },
+      "tex_normal": {
+        "tipo": "texto",
+        "descricao": "mapa de normais (OpenGL, Y para cima)"
+      },
+      "tex_oclusao": {
+        "tipo": "texto",
+        "descricao": "oclusão no vermelho"
+      },
+      "tex_emissao": {
+        "tipo": "texto",
+        "descricao": "imagem de emissão"
+      },
+      "forca_normal": {
+        "tipo": "numero",
+        "descricao": "força do relevo",
+        "padrao": 1.0
+      },
+      "transparencia": {
+        "tipo": "texto",
+        "descricao": "uso do alfa",
+        "padrao": "opaco",
+        "opcoes": [
+          "opaco",
+          "recorte",
+          "mistura"
+        ]
+      },
+      "limiar": {
+        "tipo": "numero",
+        "descricao": "limiar do recorte",
+        "padrao": 0.5
+      },
+      "dois_lados": {
+        "tipo": "logico",
+        "descricao": "desenha o avesso",
+        "padrao": false
+      },
+      "cor_vertice": {
+        "tipo": "logico",
+        "descricao": "usa a cor pintada nos vértices como cor base",
+        "padrao": false
+      }
+    }
+  },
+  {
+    "nome": "material.por_faces",
+    "descricao": "Dá um material já criado às faces voltadas para uma direção ou dentro de uma caixa.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "material": {
+        "tipo": "texto",
+        "descricao": "nome do material",
+        "obrigatorio": true
+      },
+      "direcao": {
+        "tipo": "vetor3",
+        "descricao": "direção local; pega faces a até 45 graus"
+      },
+      "minimo": {
+        "tipo": "vetor3",
+        "descricao": "canto da caixa, local"
+      },
+      "maximo": {
+        "tipo": "vetor3",
+        "descricao": "canto oposto, local"
+      }
+    }
+  },
+  {
+    "nome": "modelo.tratar",
+    "descricao": "Prepara um GLB gerado de imagem para o jogo: endireita pelos pés no chão, alinha, reduz a malha e assa cor e relevo na textura, com colisor. O original fica em fontes/3d.",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "modelo .glb do projeto; é trocado pelo tratado",
+        "obrigatorio": true
+      },
+      "triangulos": {
+        "tipo": "inteiro",
+        "descricao": "meta; 0 = não reduz",
+        "padrao": 4500
+      },
+      "alinhar": {
+        "tipo": "logico",
+        "descricao": "gira para ficar de frente (móveis); falso para bichos e plantas",
+        "padrao": true
+      },
+      "textura": {
+        "tipo": "inteiro",
+        "descricao": "lado das imagens, px",
+        "padrao": 1024
+      }
+    }
+  },
+  {
+    "nome": "objeto.apagar",
+    "descricao": "Apaga objetos.",
+    "argumentos": {
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "nomes",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "objeto.duplicar",
+    "descricao": "Copia um objeto com os dados dele.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome da cópia",
+        "obrigatorio": true
+      },
+      "posicao": {
+        "tipo": "vetor3",
+        "descricao": "posição da cópia"
+      }
+    }
+  },
+  {
+    "nome": "objeto.encaixe",
+    "descricao": "Cria um ponto vazio (encaixe de arma, saída de tiro), que vira um nó com nome no jogo.",
+    "argumentos": {
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do nó",
+        "obrigatorio": true
+      },
+      "posicao": {
+        "tipo": "vetor3",
+        "descricao": "m, Z para cima",
+        "obrigatorio": true
+      },
+      "pai": {
+        "tipo": "texto",
+        "descricao": "objeto ou armadura"
+      },
+      "osso": {
+        "tipo": "texto",
+        "descricao": "osso da armadura"
+      }
+    }
+  },
+  {
+    "nome": "objeto.juntar",
+    "descricao": "Une malhas numa só; o primeiro nome fica.",
+    "argumentos": {
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "nomes, ao menos dois",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "objeto.nomear",
+    "descricao": "Troca o nome. Terminar em _col marca colisor; em _lod1, _lod2... níveis de detalhe.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome atual",
+        "obrigatorio": true
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome novo",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "objeto.pendurar",
+    "descricao": "Prende um objeto a outro ou a um osso, sem tirá-lo do lugar.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "pai": {
+        "tipo": "texto",
+        "descricao": "objeto ou armadura",
+        "obrigatorio": true
+      },
+      "osso": {
+        "tipo": "texto",
+        "descricao": "osso da armadura, por exemplo mao.R"
+      }
+    }
+  },
+  {
+    "nome": "objeto.transformar",
+    "descricao": "Move, gira (graus) e escala um objeto. Os valores são absolutos; o que faltar fica como está.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "posicao": {
+        "tipo": "vetor3",
+        "descricao": "m, Z para cima"
+      },
+      "rotacao": {
+        "tipo": "vetor3",
+        "descricao": "graus, eixos X Y Z"
+      },
+      "escala": {
+        "tipo": "vetor3",
+        "descricao": "fator por eixo"
+      },
+      "aplicar": {
+        "tipo": "logico",
+        "descricao": "passa a transformação para a malha",
+        "padrao": false
+      }
+    }
+  },
+  {
+    "nome": "peca.levar",
+    "descricao": "Grava um objeto num GLB para o jogo, com a origem no meio da base dele, onde quer que ele esteja na cena.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "destino .glb no projeto",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "peca.montar",
+    "descricao": "Faz um móvel ou construção por receita: mesa, cadeira, banco, estante, porta, caixa, armario, cama, cerca, janela, escada, barril, poste, placa. Sai firme, com material, UV e colisor; as medidas que faltam são as comuns.",
+    "argumentos": {
+      "receita": {
+        "tipo": "texto",
+        "descricao": "o que é",
+        "obrigatorio": true,
+        "opcoes": [
+          "mesa",
+          "cadeira",
+          "banco",
+          "estante",
+          "porta",
+          "caixa",
+          "armario",
+          "cama",
+          "cerca",
+          "janela",
+          "escada",
+          "barril",
+          "poste",
+          "placa"
+        ]
+      },
+      "nome": {
+        "tipo": "texto",
+        "descricao": "nome do objeto; vazio = o da receita"
+      },
+      "estilo": {
+        "tipo": "texto",
+        "descricao": "jeito",
+        "padrao": "simples",
+        "opcoes": [
+          "simples",
+          "rustico",
+          "moderno"
+        ]
+      },
+      "material": {
+        "tipo": "texto",
+        "descricao": "de que é feito; vazio = o comum da peça",
+        "opcoes": [
+          "madeira",
+          "metal",
+          "pedra",
+          "tecido"
+        ]
+      },
+      "cor": {
+        "tipo": "texto",
+        "descricao": "#RRGGBB do material; vazia = a comum dele"
+      },
+      "cor_do_tecido": {
+        "tipo": "texto",
+        "descricao": "#RRGGBB do estofado ou da colcha"
+      },
+      "medidas": {
+        "tipo": "objeto",
+        "descricao": "medida → valor, em metros ou quantidade; só as pedidas",
+        "padrao": {}
+      }
+    }
+  },
+  {
+    "nome": "peca.mudar",
+    "descricao": "Muda uma peça feita por receita e a remonta no mesmo lugar: medidas (mais alta, mais gavetas), estilo, material ou cor. Conta o que mudou medindo a malha antes e depois.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "trocas": {
+        "tipo": "lista",
+        "descricao": "medidas: [{\"medida\": \"altura\", \"valor\": 1.0}], ou \"fator\": 1.25, ou \"soma\": 2",
+        "padrao": []
+      },
+      "estilo": {
+        "tipo": "texto",
+        "descricao": "outro jeito",
+        "opcoes": [
+          "simples",
+          "rustico",
+          "moderno"
+        ]
+      },
+      "material": {
+        "tipo": "texto",
+        "descricao": "outro material",
+        "opcoes": [
+          "madeira",
+          "metal",
+          "pedra",
+          "tecido"
+        ]
+      },
+      "cor": {
+        "tipo": "texto",
+        "descricao": "#RRGGBB"
+      },
+      "cor_do_tecido": {
+        "tipo": "texto",
+        "descricao": "#RRGGBB do estofado ou da colcha"
+      },
+      "forcar": {
+        "tipo": "logico",
+        "descricao": "remonta mesmo que a malha tenha sido mexida à mão, perdendo o que foi feito",
+        "padrao": false
+      }
+    }
+  },
+  {
+    "nome": "python.executar",
+    "descricao": "Roda Python no Blender. Só com o modo autônomo ou a confirmação do usuário. O que ficar em `resultado` volta para a engine.",
+    "argumentos": {
+      "codigo": {
+        "tipo": "texto",
+        "descricao": "código; bpy já está importado",
+        "obrigatorio": true
+      }
+    }
+  },
+  {
+    "nome": "render.imagem",
+    "descricao": "Desenha os objetos num PNG para usar no jogo: ícone, sprite, folha de quadros de um clipe ou, com `camera`, uma ilustração da cena montada. Devolve o tamanho em metros que o quadro cobre.",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "destino .png no projeto",
+        "obrigatorio": true
+      },
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "nomes; vazia = todos",
+        "padrao": []
+      },
+      "largura": {
+        "tipo": "inteiro",
+        "descricao": "largura de um quadro, px",
+        "padrao": 512
+      },
+      "altura": {
+        "tipo": "inteiro",
+        "descricao": "altura de um quadro, px",
+        "padrao": 512
+      },
+      "giro": {
+        "tipo": "numero",
+        "descricao": "graus em volta do modelo: 0 = frente, 90 = lado, 180 = costas",
+        "padrao": 0
+      },
+      "inclinacao": {
+        "tipo": "numero",
+        "descricao": "graus acima do horizonte: 0 = de lado, 30 = isométrico, 90 = de cima",
+        "padrao": 0
+      },
+      "perspectiva": {
+        "tipo": "logico",
+        "descricao": "câmera em perspectiva em vez de ortográfica",
+        "padrao": false
+      },
+      "transparente": {
+        "tipo": "logico",
+        "descricao": "fundo transparente",
+        "padrao": true
+      },
+      "fundo": {
+        "tipo": "cor",
+        "descricao": "cor linear do fundo, se não for transparente",
+        "padrao": [
+          0.32,
+          0.34,
+          0.38
+        ]
+      },
+      "margem": {
+        "tipo": "numero",
+        "descricao": "espaço em volta, fração do quadro",
+        "padrao": 0.04
+      },
+      "luz": {
+        "tipo": "numero",
+        "descricao": "força das luzes prontas; 0 usa só as da cena",
+        "padrao": 1.0
+      },
+      "camera": {
+        "tipo": "texto",
+        "descricao": "câmera da cena; ignora giro, inclinacao, perspectiva e margem"
+      },
+      "armadura": {
+        "tipo": "texto",
+        "descricao": "armadura do clipe"
+      },
+      "clipe": {
+        "tipo": "texto",
+        "descricao": "clipe a desenhar em folha de quadros"
+      },
+      "quadros": {
+        "tipo": "inteiro",
+        "descricao": "quadros do clipe, igualmente espaçados",
+        "padrao": 8
+      },
+      "colunas": {
+        "tipo": "inteiro",
+        "descricao": "colunas da folha; 0 = uma linha só",
+        "padrao": 0
+      },
+      "amostras": {
+        "tipo": "inteiro",
+        "descricao": "qualidade",
+        "padrao": 32
+      }
+    }
+  },
+  {
+    "nome": "render.previa",
+    "descricao": "Desenha o modelo de vários lados numa imagem só (PNG no projeto), para conferir forma, material, pose ou clipe.",
+    "argumentos": {
+      "arquivo": {
+        "tipo": "texto",
+        "descricao": "destino .png no projeto",
+        "obrigatorio": true
+      },
+      "objetos": {
+        "tipo": "lista",
+        "descricao": "nomes; vazia = todos",
+        "padrao": []
+      },
+      "angulos": {
+        "tipo": "lista",
+        "descricao": "lados: frente, tres_quartos, lado, costas, costas_quarto, cima",
+        "padrao": [
+          "frente",
+          "tres_quartos",
+          "lado",
+          "costas"
+        ]
+      },
+      "tamanho": {
+        "tipo": "inteiro",
+        "descricao": "lado de cada quadro, px",
+        "padrao": 512
+      },
+      "armadura": {
+        "tipo": "texto",
+        "descricao": "armadura do clipe"
+      },
+      "clipe": {
+        "tipo": "texto",
+        "descricao": "clipe a mostrar; cada ângulo é repetido em quatro instantes"
+      },
+      "estilo": {
+        "tipo": "texto",
+        "descricao": "como desenhar",
+        "padrao": "material",
+        "opcoes": [
+          "material",
+          "argila",
+          "arame"
+        ]
+      }
+    }
+  },
+  {
+    "nome": "rosto.expressoes",
+    "descricao": "Cria formas de fala e expressão numa malha com rosto, de frente para -y: visema_a, visema_e, visema_i, visema_o, visema_u, visema_m, visema_f, visema_l, visema_s, piscar.L, piscar.R, sorrir, triste, bravo, surpreso, abrir_boca. São aproximadas: confira com render.previa. Faça por último, depois de reduzir e ligar à armadura.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "malha com a cabeça",
+        "obrigatorio": true
+      },
+      "quais": {
+        "tipo": "lista",
+        "descricao": "formas; vazia = todas",
+        "padrao": []
+      },
+      "intensidade": {
+        "tipo": "numero",
+        "descricao": "multiplica os movimentos",
+        "padrao": 1.0
+      },
+      "marcos": {
+        "tipo": "objeto",
+        "descricao": "correções: boca, canto.L, canto.R, queixo, olho.L, olho.R... → [x, y, z]",
+        "padrao": {}
+      }
+    }
+  },
+  {
+    "nome": "rosto.pesos",
+    "descricao": "Define o peso das formas na cena, para conferir com render.previa. Zere antes de exportar.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "malha",
+        "obrigatorio": true
+      },
+      "pesos": {
+        "tipo": "objeto",
+        "descricao": "nome da forma → peso; as que faltarem voltam a zero",
+        "padrao": {}
+      }
+    }
+  },
+  {
+    "nome": "uv.abrir",
+    "descricao": "Abre a UV da malha automaticamente.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "nome",
+        "obrigatorio": true
+      },
+      "metodo": {
+        "tipo": "texto",
+        "descricao": "jeito de abrir",
+        "padrao": "inteligente",
+        "opcoes": [
+          "inteligente",
+          "cubo",
+          "cilindro",
+          "esfera"
+        ]
+      },
+      "angulo": {
+        "tipo": "numero",
+        "descricao": "ângulo limite do inteligente, graus",
+        "padrao": 66
+      },
+      "margem": {
+        "tipo": "numero",
+        "descricao": "folga entre ilhas, 0 a 1",
+        "padrao": 0.005
+      },
+      "camada": {
+        "tipo": "texto",
+        "descricao": "camada de UV; vazia = a ativa, criada se faltar"
+      }
+    }
+  },
+  {
+    "nome": "uv.assar",
+    "descricao": "Assa materiais, cor de vértice ou uma malha detalhada em texturas e troca o material do objeto por um PBR com elas.",
+    "argumentos": {
+      "objeto": {
+        "tipo": "texto",
+        "descricao": "malha que recebe as texturas, com UV sem sobreposição",
+        "obrigatorio": true
+      },
+      "pasta": {
+        "tipo": "texto",
+        "descricao": "pasta do projeto para as imagens",
+        "obrigatorio": true
+      },
+      "origem": {
+        "tipo": "texto",
+        "descricao": "malha detalhada de onde tirar os dados; vazia = o próprio objeto"
+      },
+      "mapas": {
+        "tipo": "lista",
+        "descricao": "quais: cor, normal, rugosidade, metalico, oclusao, emissao",
+        "padrao": [
+          "cor",
+          "rugosidade",
+          "metalico"
+        ]
+      },
+      "tamanho": {
+        "tipo": "inteiro",
+        "descricao": "lado da imagem, px",
+        "padrao": 1024
+      },
+      "margem": {
+        "tipo": "inteiro",
+        "descricao": "sangria, px",
+        "padrao": 8
+      },
+      "distancia": {
+        "tipo": "numero",
+        "descricao": "alcance dos raios com origem, fração do tamanho",
+        "padrao": 0.02
+      },
+      "amostras": {
+        "tipo": "inteiro",
+        "descricao": "qualidade da oclusão",
+        "padrao": 32
+      },
+      "cor_vertice": {
+        "tipo": "logico",
+        "descricao": "a cor vem da pintura dos vértices",
+        "padrao": false
+      }
+    }
+  }
+]

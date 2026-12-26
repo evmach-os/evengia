@@ -1,0 +1,204 @@
+//! Cor dos líquidos na imagem final. Precisa de placa de vídeo, por isso é pedido à parte:
+//!
+//! `cargo test --release -p render --test liquidos -- --ignored --nocapture`
+
+use glam::Vec3;
+use render::scene::Solidos;
+use render::{
+    CameraPose, ParticleKind, Projection, RenderParticle, RenderScene, Renderer, RgbaImage,
+    TerrainColoring, TerrainLayer, TerrainMesh,
+};
+use sim_core::{Collider, Heightfield, MaterialId, StaticCollider};
+use std::sync::Arc;
+
+const L: u32 = 320;
+const A: u32 = 240;
+
+/// Azul do material `agua` da engine, linear.
+const AZUL: [f32; 4] = [0.010, 0.084, 0.571, 1.0];
+
+fn cena(particulas: Vec<RenderParticle>) -> RenderScene {
+    let h = Heightfield {
+        origin: Vec3::new(-20.0, 0.0, -20.0),
+        cell: 1.0,
+        nx: 41,
+        nz: 41,
+        heights: vec![0.0; 41 * 41],
+    };
+    let chao = TerrainLayer {
+        color: [0.30, 0.24, 0.16, 1.0],
+        roughness: 0.9,
+    };
+    RenderScene {
+        terrain: Some(Arc::new(TerrainMesh::from_heightfield(
+            &h,
+            &TerrainColoring::Uniforme(chao),
+        ))),
+        solidos: Solidos {
+            lista: Arc::new(vec![StaticCollider {
+                shape: Collider::Heightfield(h),
+                material: MaterialId::default(),
+            }]),
+            revisao: 1,
+        },
+        particles: particulas,
+        ..RenderScene::default()
+    }
+}
+
+fn agua(p: Vec3, r: f32, v: Vec3) -> RenderParticle {
+    let mut x = RenderParticle::new(p, r, AZUL, ParticleKind::Liquido);
+    x.material.opacity = 0.55;
+    x.velocidade = v;
+    x
+}
+
+fn luz(p: [u8; 4]) -> f32 {
+    0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+}
+
+/// Cor média de onde a imagem mudou: (com, sem, quantos pixels).
+fn onde_mudou(com: &RgbaImage, sem: &RgbaImage) -> ([f32; 3], [f32; 3], usize) {
+    let (mut a, mut b, mut n) = ([0.0; 3], [0.0; 3], 0);
+    for (p, q) in com.pixels().zip(sem.pixels()) {
+        if (0..3).any(|i| p.0[i].abs_diff(q.0[i]) > 3) {
+            n += 1;
+            for i in 0..3 {
+                a[i] += f32::from(p.0[i]);
+                b[i] += f32::from(q.0[i]);
+            }
+        }
+    }
+    let m = n.max(1) as f32;
+    (a.map(|x| x / m), b.map(|x| x / m), n)
+}
+
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn gota_que_cai_e_clara_e_translucida() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let gota = Vec3::new(0.0, 2.0, 0.0);
+    for (fundo, olho) in [
+        ("céu", Vec3::new(0.0, 1.7, 1.2)),
+        ("chão", Vec3::new(0.0, 3.0, 0.7)),
+    ] {
+        let cam = CameraPose::look_at(olho, gota, Vec3::Y, Projection::default());
+        let com = cena(vec![agua(gota, 0.03, Vec3::NEG_Y * 7.0)]);
+        let com = r.render_to_rgba(&com, &cam, L, A).expect("print");
+        let sem = r
+            .render_to_rgba(&cena(Vec::new()), &cam, L, A)
+            .expect("print");
+        let (a, b, n) = onde_mudou(&com, &sem);
+        println!("{fundo}: gota {a:?} fundo {b:?} em {n} pixels");
+        assert!(n > 20, "{fundo}: a gota não aparece");
+        let cor = |c: [f32; 3]| luz([c[0] as u8, c[1] as u8, c[2] as u8, 255]);
+        assert!(cor(a) > 0.95 * cor(b), "{fundo}: gota escura");
+        // translúcida: não cobre o fundo com cor própria
+        for i in 0..3 {
+            assert!((a[i] - b[i]).abs() < 70.0, "{fundo}: gota opaca");
+        }
+    }
+}
+
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn agua_e_azul_esverdeada_lisa_e_deixa_ver_o_raso() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let poca = |camadas: i32| {
+        let mut v = Vec::new();
+        for z in -14..14 {
+            for y in 0..camadas {
+                for x in -14..14 {
+                    let k = v.len() as f32;
+                    let t = |m: f32| ((k * m).sin() * 43_758.547).fract() * 0.015;
+                    v.push(agua(
+                        Vec3::new(x as f32, y as f32, z as f32) * 0.1
+                            + Vec3::splat(0.05)
+                            + Vec3::new(t(12.9898), t(78.233), t(37.719)),
+                        0.05,
+                        Vec3::ZERO,
+                    ));
+                }
+            }
+        }
+        cena(v)
+    };
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 3.0, 2.2),
+        Vec3::ZERO,
+        Vec3::Y,
+        Projection::default(),
+    );
+    let mut meio = |c: &RenderScene| -> ([f32; 3], f32) {
+        let i = r.render_to_rgba(c, &cam, L, A).expect("print");
+        let (mut s, mut l, mut n) = ([0.0; 3], Vec::new(), 0.0);
+        for y in A / 2 - 20..A / 2 + 20 {
+            for x in L / 2 - 30..L / 2 + 30 {
+                let p = i.get_pixel(x, y).0;
+                (0..3).for_each(|k| s[k] += f32::from(p[k]));
+                l.push(luz(p));
+                n += 1.0;
+            }
+        }
+        // o granulado é a diferença entre pixels vizinhos
+        let g = l.windows(2).map(|w| (w[0] - w[1]).abs()).sum::<f32>() / l.len() as f32;
+        (s.map(|x| x / n), g)
+    };
+    let (chao, _) = meio(&cena(Vec::new()));
+    let (raso, _) = meio(&poca(1));
+    let (fundo, grao) = meio(&poca(8));
+    println!("chão {chao:?} raso {raso:?} fundo {fundo:?} granulado {grao}");
+    // azul-esverdeado: verde perto do azul, vermelho bem abaixo
+    let [r8, g, b] = fundo;
+    assert!(b > r8 && g > r8, "sem azul: {fundo:?}");
+    assert!(b < 1.7 * g, "azul demais: {fundo:?}");
+    let longe = |a: [f32; 3]| (0..3).map(|i| (a[i] - chao[i]).abs()).sum::<f32>();
+    assert!(longe(raso) < 0.75 * longe(fundo), "o raso esconde o chão");
+    assert!(grao < 3.0, "superfície granulada: {grao}");
+}
+
+/// O vento do quadro não pode mover o desenho das ondas: quem o move é a soma dele no tempo.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn vento_que_vira_nao_faz_a_agua_saltar() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let mut v = Vec::new();
+    for z in -20..20 {
+        for y in 0..3 {
+            for x in -20..20 {
+                let p = Vec3::new(x as f32, y as f32 + 0.5, z as f32) * 0.2;
+                v.push(agua(p, 0.1, Vec3::ZERO));
+            }
+        }
+    }
+    let mut c = cena(v);
+    c.environment.time_s = 600.0;
+    c.environment.wind = Vec3::X * 3.0;
+    let cam = CameraPose::look_at(
+        Vec3::new(0.0, 2.2, 5.0),
+        Vec3::ZERO,
+        Vec3::Y,
+        Projection::default(),
+    );
+    let base = r.render_to_rgba(&c, &cam, L, A).expect("print");
+    let mudou = |a: &RgbaImage| onde_mudou(a, &base).2;
+    for (nome, vento) in [
+        (
+            "10 graus",
+            Vec3::new(10f32.to_radians().cos(), 0.0, 10f32.to_radians().sin()) * 3.0,
+        ),
+        ("zero", Vec3::ZERO),
+        ("ao contrário", Vec3::X * -3.0),
+    ] {
+        c.environment.wind = vento;
+        let n = mudou(&r.render_to_rgba(&c, &cam, L, A).expect("print"));
+        println!("vento {nome}: {n} pixels mudaram");
+        assert!(n < 40, "vento {nome}: {n} pixels");
+    }
+    // e a soma move: sem isto o teste passaria com a água parada
+    c.environment.wind = Vec3::X * 3.0;
+    c.environment.deriva.ondas.x += 5.0;
+    let n = mudou(&r.render_to_rgba(&c, &cam, L, A).expect("print"));
+    println!("ondas 5 s adiante: {n} pixels mudaram");
+    assert!(n > 1000, "{n} pixels");
+}

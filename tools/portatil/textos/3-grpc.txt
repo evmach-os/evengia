@@ -1,0 +1,7 @@
+Grpc.Core.Api, Grpc.Net.Client e Grpc.Net.Common
+
+Copyright 2019 The gRPC Authors
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use these files except in compliance with the License. O texto completo da
+licença Apache 2.0 está reproduzido na seção do executável do jogo.

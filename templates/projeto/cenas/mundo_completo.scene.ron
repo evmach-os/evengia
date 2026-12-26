@@ -1,0 +1,138 @@
+// Mundo completo: terreno gerado (solo de terra em partículas só na região ativa, parte dela
+// pintada de areia), um pinheiro e uma rocha dos geradores, uma forma SDF e um modelo glTF das
+// amostras (com os marcadores de spawn e gatilho do arquivo), um humano do MPFB em pé
+// (controlador de equilíbrio) e uma nuvem chovendo sobre o solo. Uma rocha e um monte de areia
+// longe dos focos (câmera e jogador) ficam em regiões reduzidas. Entidades com a etiqueta
+// `no_chao` são assentadas sobre o que estiver embaixo ao montar o mundo.
+(
+    version: 2,
+    nome: "Mundo completo",
+    descricao: "Terreno, árvore, rocha, modelo importado, humano e chuva numa cena só.",
+    dim: D3,
+    seed: 11,
+    sim: (
+        dt: 0.016666668,
+        // 8 × 1 é o padrão; com corpo articulado a extensão de corpos sobe para o mínimo
+        // recomendado pelo `bodies` (16 subpassos × 3 iterações, sem subpassos adaptativos)
+        substeps: 8,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-40.0, -4.0, -40.0), max: (40.0, 24.0, 40.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 10.0,
+        dia_do_ano: 120.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 20.0,
+        amplitude_diaria: 6.0,
+        amplitude_sazonal: 5.0,
+        umidade_base: 0.7,
+        vento: (direcao: (1.0, 0.0, 0.3), velocidade: 1.5, rajada: 0.5),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 8.0, passo: 0.5, raio_gota: 0.06, max_gotas_por_passo: 24),
+    ),
+    entidades: [
+        (
+            id: "terreno",
+            nome: "Terreno",
+            kind: Gerador(
+                tipo: "terreno",
+                params: {
+                    "parametros": {
+                        "tamanho": (80.0, 80.0),
+                        "resolucao": 0.5,
+                        "origem": (x: -40.0, y: 0.0, z: -40.0),
+                        "seed": 5,
+                        "oitavas": 4,
+                        "frequencia": 0.04,
+                        "escala_altura": 1.5,
+                        "cristas": 0.2,
+                        "distorcao": 2.0,
+                        "rocha": "pedra",
+                        "camadas": [
+                            {"material": "terra", "espessura": 0.5, "variacao": 0.0, "inclinacao_max": 60.0, "granular": true},
+                        ],
+                    },
+                    "regiao_ativa": {"min": (x: -3.0, y: -4.0, z: -3.0), "max": (x: 3.0, y: 6.0, z: 3.0)},
+                    "espacamento_solo": 0.2,
+                },
+            ),
+        ),
+        (
+            id: "areal",
+            nome: "Faixa de areia",
+            kind: PinturaMaterial(regiao: Caixa(min: (0.5, -4.0, -3.0), max: (3.0, 6.0, -0.5)), material: "areia", apenas: Some("terra")),
+        ),
+        (
+            id: "pinheiro",
+            nome: "Pinheiro",
+            transform: (translation: (7.0, 0.0, -4.0)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 11, "folhas": true, "folhas_por_ponta": 2}),
+        ),
+        (
+            id: "rocha",
+            nome: "Rocha",
+            transform: (translation: (-6.0, 0.5, 3.0)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "rocha", params: {"tamanho": (x: 1.2, y: 0.8, z: 1.0), "espacamento": 0.1, "seed": 4}),
+        ),
+        (
+            id: "bloco_furado",
+            nome: "Bloco furado (SDF)",
+            transform: (translation: (-4.0, 0.6, -5.0)),
+            tags: ["no_chao"],
+            kind: Asset(caminho: "assets/amostras/forma.sdf.ron"),
+        ),
+        (
+            id: "modelo",
+            nome: "Modelo glTF das amostras",
+            transform: (translation: (5.0, 0.8, 5.0), rotation: (0.0, 1.0, 0.0, 0.0)),
+            tags: ["no_chao"],
+            kind: Asset(caminho: "assets/amostras/cena.glb"),
+        ),
+        (
+            id: "humano",
+            nome: "Humano do MPFB",
+            transform: (translation: (0.0, 0.02, 7.0)),
+            tags: ["no_chao", "jogador"],
+            kind: Corpo(def: "assets/amostras/humano.mhm", controlador: Some("equilibrio")),
+        ),
+        (
+            id: "rocha_distante",
+            nome: "Rocha distante (região reduzida)",
+            transform: (translation: (34.0, 0.6, -34.0)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "rocha", params: {"tamanho": (x: 1.6, y: 1.0, z: 1.4), "espacamento": 0.12, "seed": 9}),
+        ),
+        (
+            id: "monte_de_areia",
+            nome: "Monte de areia distante (fundido no nível reduzido)",
+            transform: (translation: (-34.0, 0.8, -34.0)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "bloco", params: {"tamanho": (x: 2.0, y: 1.0, z: 2.0), "material": "areia", "raio": 0.1}),
+        ),
+        (
+            id: "nuvem",
+            nome: "Nuvem de chuva",
+            kind: Fonte(Nuvem(umidade: 1.0, altitude: 7.0, area: (3.0, 3.0), taxa: 900.0, deriva: false)),
+        ),
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.97, 0.9), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_principal",
+            nome: "Principal",
+            kind: Camera((id: "cam_principal", name: "Principal", mode: Free(position: (0.0, 8.0, 18.0), yaw: 0.0, pitch: -20.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+    ],
+    camera_ativa: Some("cam_principal"),
+)

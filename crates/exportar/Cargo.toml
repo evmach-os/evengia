@@ -1,0 +1,25 @@
+[package]
+name = "exportar"
+description = "Exportação do jogo para Windows: executável com nome e ícone, dados e licenças, sem o editor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+world = { workspace = true }
+import = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }
+blake3 = { workspace = true }
+walkdir = { workspace = true }
+image = { workspace = true }
+dirs = { workspace = true }
+pastas = { workspace = true }
+serde_json = { workspace = true }

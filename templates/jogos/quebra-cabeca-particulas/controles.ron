@@ -1,0 +1,26 @@
+// Controles da Represa: teclado, mouse e controle para as mesmas ações.
+// As escolhas do jogador (menu de opções) ficam em %APPDATA%/Evengia/<projeto>/controles.ron.
+(
+    version: 1,
+    acoes: [
+        (
+            nome: "andar",
+            tipo: Eixo2D,
+            descricao: "Andar (relativo à câmera)",
+            ligacoes: [Composto2D(cima: "w", baixo: "s", esquerda: "a", direita: "d"), Stick2D(x: "lx", y: "ly")],
+        ),
+        (nome: "olhar", tipo: Eixo2D, descricao: "Girar a câmera", ligacoes: [Mouse2D(escala: 0.1), Stick2D(x: "rx", y: "ry")]),
+        (nome: "pular", tipo: Botao, descricao: "Pular", ligacoes: [Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "correr", tipo: Botao, descricao: "Correr", ligacoes: [Tecla(tecla: "shift_esq"), BotaoControle(botao: "l3")]),
+        (nome: "agachar", tipo: Botao, descricao: "Agachar", ligacoes: [Tecla(tecla: "ctrl_esq"), BotaoControle(botao: "leste")]),
+        (nome: "interagir", tipo: Botao, descricao: "Interagir", ligacoes: [Tecla(tecla: "e"), BotaoControle(botao: "oeste")]),
+        (nome: "inventario", tipo: Botao, descricao: "Abrir o inventário", ligacoes: [Tecla(tecla: "i"), BotaoControle(botao: "select")]),
+        (nome: "pausa", tipo: Botao, descricao: "Pausar", ligacoes: [Tecla(tecla: "esc"), BotaoControle(botao: "start")]),
+        (nome: "confirmar", tipo: Botao, descricao: "Confirmar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "enter"), Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "voltar", tipo: Botao, descricao: "Voltar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "esc"), Tecla(tecla: "retrocesso"), BotaoControle(botao: "leste")]),
+        (nome: "navegar_cima", tipo: Botao, descricao: "Navegar para cima (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_cima"), BotaoControle(botao: "dpad_cima")]),
+        (nome: "navegar_baixo", tipo: Botao, descricao: "Navegar para baixo (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_baixo"), BotaoControle(botao: "dpad_baixo")]),
+        (nome: "navegar_esquerda", tipo: Botao, descricao: "Navegar para a esquerda (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_esquerda"), BotaoControle(botao: "dpad_esquerda")]),
+        (nome: "navegar_direita", tipo: Botao, descricao: "Navegar para a direita (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_direita"), BotaoControle(botao: "dpad_direita")]),
+    ],
+)

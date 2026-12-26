@@ -1,0 +1,539 @@
+[
+ {
+  "id": "livre_01",
+  "pedido": "quero que chova",
+  "servem": [
+   "fonte_criar",
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_02",
+  "pedido": "deixa de noite",
+  "servem": [
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_03",
+  "pedido": "tira a nuvem daí",
+  "servem": [
+   "entidade_remover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "nuvem"
+   }
+  ]
+ },
+ {
+  "id": "livre_04",
+  "pedido": "muda o sol pra uma cor mais alaranjada",
+  "servem": [
+   "luz_criar",
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_05",
+  "pedido": "a casa de pedra fica mais velha, com musgo nas paredes",
+  "servem": [
+   "visual_criar",
+   "material_criar",
+   "material_pintar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_06",
+  "pedido": "coloca uma árvore do lado da casa",
+  "servem": [
+   "arvore_gerar",
+   "modelo_colocar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_07",
+  "pedido": "faz a criatura de lama andar mais devagar",
+  "servem": [
+   "entidade_propriedade",
+   "musculos_definir",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_08",
+  "pedido": "quero que a criatura de lama pule quando eu clicar",
+  "servem": [
+   "arquivo_escrever",
+   "jogo_regra",
+   "jogo_elemento",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_09",
+  "pedido": "troca a cor do chão pra um verde mais escuro",
+  "servem": [
+   "visual_criar",
+   "material_criar",
+   "material_pintar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_10",
+  "pedido": "bota uma fogueira perto da porta da casa",
+  "servem": [
+   "fonte_criar",
+   "emissor_criar",
+   "modelo_colocar",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_11",
+  "pedido": "faz nevar",
+  "servem": [
+   "fonte_criar",
+   "ambiente_definir",
+   "emissor_criar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_12",
+  "pedido": "quero ver tudo de cima",
+  "servem": [
+   "camera_definir",
+   "camera_ativar",
+   "print",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_13",
+  "pedido": "o que tem nessa cena?",
+  "servem": [
+   "cena_ler",
+   "entidades_listar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_14",
+  "pedido": "quantas câmeras tem aqui",
+  "servem": [
+   "cameras_listar",
+   "entidades_listar",
+   "cena_ler"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_15",
+  "pedido": "faz o sol nascer de novo",
+  "servem": [
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_16",
+  "pedido": "coloca um som de passarinho",
+  "servem": [
+   "asset_som",
+   "som_sintetizar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_17",
+  "pedido": "quero uma música mais calma de fundo",
+  "servem": [
+   "asset_musica",
+   "som_sintetizar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_18",
+  "pedido": "cria uma imagem de um castelo pra usar de fundo",
+  "servem": [
+   "asset_imagem"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "assets"
+    },
+    "contem": ".png"
+   }
+  ]
+ },
+ {
+  "id": "livre_19",
+  "pedido": "faz aparecer um botão de começar na tela",
+  "servem": [
+   "ui_escrever",
+   "arquivo_editar",
+   "arquivo_escrever"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_20",
+  "pedido": "escreve \"bem-vindo\" no topo da tela",
+  "servem": [
+   "ui_escrever",
+   "jogo_elemento",
+   "arquivo_editar",
+   "arquivo_escrever"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_21",
+  "pedido": "quero ganhar ponto toda vez que a criatura encostar na casa",
+  "servem": [
+   "jogo_gatilho",
+   "jogo_regra",
+   "jogo_elemento",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_22",
+  "pedido": "se o tempo acabar eu perco, pode ser?",
+  "servem": [
+   "jogo_regra",
+   "jogo_elemento",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_23",
+  "pedido": "zera os pontos e começa de novo",
+  "servem": [
+   "jogo_variavel",
+   "jogo_op",
+   "cena_carregar",
+   "sim_voltar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_24",
+  "pedido": "dá pra jogar isso agora?",
+  "servem": [
+   "jogo_abrir",
+   "projeto_validar",
+   "jogo_analisar",
+   "verificar_pronto",
+   "jogo_estado"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_25",
+  "pedido": "testa aí pra ver se tá funcionando",
+  "servem": [
+   "jogo_abrir",
+   "partidas_jogar",
+   "projeto_validar",
+   "verificar_pronto",
+   "jogo_analisar",
+   "fase_rodar_headless",
+   "jogo_robo"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_26",
+  "pedido": "salva o que eu fiz",
+  "servem": [
+   "cena_salvar"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "id": "livre_27",
+  "pedido": "desfaz a última coisa, eu me enrolei",
+  "servem": [
+   "desfazer"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "caixote"
+   }
+  ]
+ },
+ {
+  "id": "livre_28",
+  "pedido": "volta a cena pro jeito que tava antes da chuva",
+  "servem": [
+   "desfazer",
+   "entidade_remover",
+   "cena_carregar"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "fonte_criar",
+    "args": {
+     "tipo": "nuvem",
+     "id": "chuva",
+     "posicao": [
+      0,
+      20,
+      0
+     ],
+     "umidade": 0.9,
+     "area": [
+      20,
+      20
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "\"chuva\""
+   }
+  ]
+ },
+ {
+  "id": "livre_29",
+  "pedido": "exporta isso pra eu mandar pro meu amigo",
+  "servem": [
+   "jogo_exportar",
+   "projeto_empacotar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_30",
+  "pedido": "quero um bichinho de pelúcia que segue a criatura",
+  "servem": [
+   "modelo_colocar",
+   "asset_3d",
+   "asset_imagem",
+   "corpo_gerar",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ }
+]

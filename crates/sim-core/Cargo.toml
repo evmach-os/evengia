@@ -1,0 +1,37 @@
+[package]
+name = "sim-core"
+description = "Partículas, restrições, solver XPBD (CPU de referência + GPU), passo de tempo e determinismo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Porte do solver para compute shaders WGSL (wgpu). Sem esta feature nada de GPU é compilado.
+gpu = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+glam = { workspace = true }
+bytemuck = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+rayon = { workspace = true }
+tracing = { workspace = true }
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+postcard = { workspace = true }
+# só para testar o solver com o corpo humano de verdade (tests/corpo_humano.rs)
+bodies = { workspace = true }
+materials = { workspace = true }
+
+[[example]]
+name = "gpu_vs_cpu"
+required-features = ["gpu"]

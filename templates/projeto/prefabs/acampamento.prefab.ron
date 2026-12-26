@@ -1,0 +1,80 @@
+// Acampamento: fogueira (lenha de toras, acesa ou apagada), tendas de peças reais (esteios
+// fincados, travessas e lona amarrada com corda) e viajantes sorteados pelo seed.
+(
+    version: 2,
+    nome: "Acampamento",
+    descricao: "Fogueira, duas tendas e viajantes.",
+    categoria: "encontro",
+    params: {
+        "acesa": (tipo: Bool, padrao: true, descricao: "Fogueira acesa (ponto de ignição)"),
+        "tendas": (tipo: Inteiro, padrao: 2, min: Some(1.0), max: Some(3.0), descricao: "Quantidade de tendas"),
+        "era": (tipo: Texto, padrao: "medieval", opcoes: ["antiga", "medieval", "moderna"]),
+    },
+    entidades: [
+        (
+            id: "lenha",
+            nome: "Lenha da fogueira",
+            kind: Gerador(tipo: "construcao", params: {"montagem": "lenha", "material": "madeira", "comprimento": 0.7, "seed": "${seed}"}),
+        ),
+        (
+            id: "pedras_fogueira",
+            transform: (translation: (0.0, 0.1, 0.0)),
+            kind: Sdf(
+                forma: {
+                    "tipo": "subtracao",
+                    "a": {"tipo": "cilindro", "raio": 0.6, "altura": 0.2},
+                    "b": {"tipo": "cilindro", "raio": 0.45, "altura": 0.4},
+                    "raio_particula": 0.05,
+                    "rigido": true,
+                },
+                material: "pedra",
+            ),
+        ),
+        (
+            id: "fogo",
+            transform: (translation: (0.0, 0.2, 0.0)),
+            kind: Fonte(Ignicao(temperatura: 450.0, raio: 0.35, instante: 0.0)),
+            quando: Some("acesa"),
+        ),
+        (
+            id: "luz_fogo",
+            transform: (translation: (0.0, 0.8, 0.0)),
+            kind: Luz((tipo: Ponto, cor: (1.0, 0.55, 0.2), intensidade: 60.0, alcance: 8.0, angulo_deg: 45.0, sombras: true, acompanha_sol: false)),
+            quando: Some("acesa"),
+        ),
+        (
+            id: "tenda_1",
+            transform: (translation: (3.0, 0.0, 1.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "tenda", "material": "pinho", "seed": "${seed}"}),
+        ),
+        (
+            id: "tenda_2",
+            transform: (translation: (-2.8, 0.0, 1.4)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "tenda", "material": "pinho", "seed": "${seed}"}),
+            quando: Some("tendas >= 2"),
+        ),
+        (
+            id: "tenda_3",
+            transform: (translation: (0.2, 0.0, -3.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "tenda", "material": "pinho", "seed": "${seed}"}),
+            quando: Some("tendas >= 3"),
+        ),
+        (
+            id: "viajante_1",
+            transform: (translation: (1.2, 0.0, -1.0)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "viajante", "era": "${era}"}),
+        ),
+        (
+            id: "viajante_2",
+            transform: (translation: (-1.0, 0.0, -1.2)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "viajante", "era": "${era}"}),
+            chance: Some(0.6),
+        ),
+        (
+            id: "descanso",
+            transform: (translation: (0.0, 0.5, 0.0)),
+            tags: ["checkpoint"],
+            kind: Marcador(tipo: "checkpoint", props: {"raio": 4.0}),
+        ),
+    ],
+)

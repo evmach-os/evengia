@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+id = "evengia_blender"
+version = "1.0.0"
+name = "Evengia"
+tagline = "Liga o Blender ao editor da engine Evengia"
+maintainer = "EvMach"
+type = "add-on"
+blender_version_min = "5.0.0"
+license = ["SPDX:GPL-3.0-or-later"]
+tags = ["Import-Export", "Game Engine"]
+
+[permissions]
+network = "Liga so em 127.0.0.1, com o editor da Evengia"
+files = "Le e grava arquivos do projeto aberto na Evengia"

@@ -1,0 +1,20 @@
+[package]
+name = "nav"
+description = "Navegação: campos por região a partir do terreno e dos materiais, caminhos em 2D e 3D, atualização dinâmica e rotas entre regiões no nível agregado."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-core = { workspace = true }
+materials = { workspace = true }
+sim-lod = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+glam = { workspace = true }
+ron = { workspace = true }

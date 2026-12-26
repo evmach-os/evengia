@@ -1,0 +1,68 @@
+// Mercado: barracas de feira de peças reais (pilares e travessas pregados, bancada de prancha e
+// lona amarrada com corda), vendedores e um armazém (prefab de casa aninhado, que herda as
+// mudanças feitas no prefab da casa).
+(
+    version: 2,
+    nome: "Mercado",
+    descricao: "Barracas com vendedores e um armazém.",
+    categoria: "construcao",
+    params: {
+        "barracas": (tipo: Inteiro, padrao: 2, min: Some(1.0), max: Some(4.0), descricao: "Quantidade de barracas"),
+        "material": (tipo: Texto, padrao: "madeira", opcoes: ["madeira", "pedra", "tijolo"], descricao: "Material do armazém"),
+        "era": (tipo: Texto, padrao: "medieval", opcoes: ["antiga", "medieval", "moderna"]),
+    },
+    entidades: [
+        (
+            id: "barraca_1",
+            transform: (translation: (-4.5, 0.0, 0.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "barraca", "material": "pinho", "seed": "${seed}"}),
+        ),
+        (
+            id: "vendedor_1",
+            transform: (translation: (-4.5, 0.0, -1.0)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "vendedor", "mercadoria": "pao", "era": "${era}"}),
+        ),
+        (
+            id: "barraca_2",
+            transform: (translation: (-1.5, 0.0, 0.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "barraca", "material": "pinho", "seed": "${seed}"}),
+            quando: Some("barracas >= 2"),
+        ),
+        (
+            id: "vendedor_2",
+            transform: (translation: (-1.5, 0.0, -1.0)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "vendedor", "mercadoria": "peixe", "era": "${era}"}),
+            quando: Some("barracas >= 2"),
+        ),
+        (
+            id: "barraca_3",
+            transform: (translation: (1.5, 0.0, 0.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "barraca", "material": "pinho", "seed": "${seed}"}),
+            quando: Some("barracas >= 3"),
+        ),
+        (
+            id: "vendedor_3",
+            transform: (translation: (1.5, 0.0, -1.0)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "vendedor", "mercadoria": "ferramentas", "era": "${era}"}),
+            quando: Some("barracas >= 3 and era != 'antiga'"),
+        ),
+        (
+            id: "barraca_4",
+            transform: (translation: (4.5, 0.0, 0.0)),
+            kind: Gerador(tipo: "construcao", params: {"montagem": "barraca", "material": "pinho", "seed": "${seed}"}),
+            quando: Some("barracas >= 4"),
+        ),
+        (
+            id: "armazem",
+            nome: "Armazém",
+            transform: (translation: (0.0, 0.0, 6.0)),
+            kind: Prefab(caminho: "prefabs/casa.prefab.ron", params: {"material": "${material}", "era": "${era}"}),
+        ),
+        (
+            id: "praca",
+            transform: (translation: (0.0, 0.0, 2.5)),
+            tags: ["interagivel"],
+            kind: Marcador(tipo: "ponto_de_interesse", props: {"nome": "Praça do mercado"}),
+        ),
+    ],
+)

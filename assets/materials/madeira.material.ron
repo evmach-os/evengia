@@ -1,0 +1,60 @@
+// Madeira: Madeira genérica (tábuas, galhos).
+Material(
+    version: 1,
+    name: "madeira",
+    display_name: "Madeira",
+    sound: "madeira",
+    physics: (
+        density: 600.0, // kg/m³
+        stiffness: 0.8, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.14, // W/(m·K)
+        specific_heat: 1700.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 300.0, // °C (inf = não queima)
+        heat_value: 16000000.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.03, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.25, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.62, 0.46, 0.28),
+        wet_color: (0.45, 0.33, 0.19),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Fibra (materials::ligante): o que mantém uma peça de madeira inteira. Não solta com o calor
+    // em si; a peça parte onde a madeira queimou por `queima_da_peca_s` (carbonizou).
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 4000000.0, // resistência da fibra à tração (perpendicular), Pa
+        compressao: 30000000.0, // resistência à compressão, Pa
+        cisalhamento: 6000000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.5, // deformação de ruptura (impactos fortes partem a peça)
+        amolece_c: inf, // °C (a madeira não amolece: carboniza)
+        perde_c: inf, // °C
+        queima_da_peca_s: 20.0, // s queimando até a peça partir naquele ponto
+        umidade_residual: 0.7, // fração da resistência com a madeira encharcada
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 4.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.35, // 0 quebra .. 1 amassa
+        rigidez: 1.0e10, // Pa
+        espessura: 0.02, // m
+        esmagamento_max: 0.15, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.6, // 0 escorre .. 1 encharca
+        seca_em_s: 600.0,
+    ),
+)

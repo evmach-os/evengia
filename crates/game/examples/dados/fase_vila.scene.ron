@@ -1,0 +1,272 @@
+// Fase de exemplo da camada de jogo (3D): o jogador conversa com o velho, pega a chave, abre a
+// porta e sai da vila. Usa todos os blocos da seção `game`: movimento por ação, gatilhos,
+// spawn do jogador, checkpoint, objetivos com dependências (e um opcional), vitória e derrota
+// com interação de saída, roteiro de abertura, máquina de estados da missão, interações,
+// diálogo com opções, itens e inventário, música por regra, regra simples, entidade escondida
+// e uma ação extra de controle da fase. O baú é um prefab com regras próprias.
+(
+    version: 1,
+    nome: "Vila do portão",
+    descricao: "Fase de teste da camada de jogo.",
+    dim: D3,
+    seed: 7,
+    sim: (
+        dt: 0.016666668,
+        substeps: 2,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: false,
+        bounds: Some((min: (-20.0, -2.0, -30.0), max: (20.0, 12.0, 10.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    entidades: [
+        (id: "chao", nome: "Chão", kind: Gerador(tipo: "plano", params: {"material": "terra"})),
+        (
+            id: "player",
+            nome: "Jogador",
+            transform: (translation: (0.0, 1.0, 0.0)),
+            tags: ["jogador"],
+            kind: Marcador(tipo: "personagem", props: {"vida": 100.0}),
+        ),
+        (
+            id: "velho",
+            nome: "Velho da vila",
+            transform: (translation: (1.5, 1.0, -3.5)),
+            tags: ["npc"],
+            kind: Marcador(tipo: "personagem", props: {}),
+        ),
+        (
+            id: "chave",
+            nome: "Chave de ferro",
+            transform: (translation: (0.0, 1.0, -6.0)),
+            tags: ["coletavel"],
+            kind: Marcador(tipo: "item", props: {"item": "chave"}),
+        ),
+        (
+            id: "porta",
+            nome: "Porta da vila",
+            transform: (translation: (0.0, 1.0, -10.5)),
+            tags: ["porta"],
+            kind: Marcador(tipo: "porta", props: {"meia": (x: 1.0, y: 1.0, z: 0.2)}),
+        ),
+        (
+            id: "presente",
+            nome: "Presente do velho",
+            transform: (translation: (1.0, 1.0, -3.0)),
+            tags: ["coletavel"],
+            kind: Marcador(tipo: "item", props: {"item": "moeda"}),
+        ),
+        (
+            id: "bau1",
+            nome: "Baú do caminho",
+            transform: (translation: (-1.2, 1.0, -6.8)),
+            kind: Prefab(caminho: "prefabs/bau.prefab.ron", params: {"item": "rubi", "valor": 25}),
+        ),
+        (
+            id: "cam_principal",
+            nome: "Principal",
+            kind: Camera((id: "cam_principal", name: "Principal", mode: ThirdPerson(target: "player", distance: 5.0, height: 2.0, min_distance: 1.0, spring: 8.0, yaw: 0.0, pitch: -15.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_alto",
+            nome: "Vista do alto",
+            kind: Camera((id: "cam_alto", name: "Vista do alto", mode: Fixed(position: (0.0, 12.0, 4.0), rotation: (-0.5, 0.0, 0.0, 0.8660254)), fov_deg: 50.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_porta",
+            nome: "Porta",
+            kind: Camera((id: "cam_porta", name: "Porta", mode: FixedLookAt(position: (4.0, 3.0, -8.0), target: "porta"), fov_deg: 55.0, near: 0.05, far: 500.0)),
+        ),
+    ],
+    camera_ativa: Some("cam_principal"),
+    variaveis: {"reputacao": 0},
+    game: (
+        jogador: Some("player"),
+        variaveis: {"porta_aberta": false},
+        gatilhos: [
+            (
+                id: "saida",
+                nome: "Saída da vila",
+                volume: Caixa(centro: (0.0, 1.0, -13.0), meia: (3.0, 2.0, 1.0)),
+                ao_entrar: [Evento(tipo: "chegou_saida")],
+            ),
+            (
+                id: "perto_do_velho",
+                volume: Esfera(centro: (1.5, 1.0, -3.5), raio: 2.0),
+                ao_entrar: [Falar(falante: "velho", texto: "Ei, você! Venha cá.", duracao_s: 1.5)],
+                uma_vez: true,
+            ),
+        ],
+        spawns: [
+            (id: "inicio", tipo: Jogador, modelo: Entidade(id: "player"), ponto: (0.0, 1.0, 0.0)),
+        ],
+        checkpoints: [
+            (id: "meio", nome: "Meio do caminho", volume: Esfera(centro: (0.0, 1.0, -6.0), raio: 1.0)),
+        ],
+        respawn: (ativo: true, atraso_s: 1.0, vida: 100.0),
+        objetivos: [
+            (
+                id: "pegar_chave",
+                titulo: "Pegue a chave",
+                concluir: Some("has('player', 'chave')"),
+            ),
+            (
+                id: "abrir_porta",
+                titulo: "Abra a porta da vila",
+                depende_de: ["pegar_chave"],
+                ao_concluir: [DefinirVar(nome: "porta_aberta", valor: true)],
+            ),
+            (
+                id: "sair",
+                titulo: "Saia da vila",
+                depende_de: ["abrir_porta"],
+                concluir: Some("inside('player', 'saida')"),
+            ),
+            (
+                id: "conversar",
+                titulo: "Converse com o velho",
+                opcional: true,
+                concluir: Some("var('reputacao') != 0"),
+                ao_concluir: [SomarVar(nome: "pontos", delta: 50.0)],
+            ),
+        ],
+        vitoria: [
+            (
+                id: "fuga",
+                titulo: "Saiu da vila",
+                condicoes: ["objectives_done()", "inside('player', 'saida')"],
+                saida: (
+                    camera: Some("cam_porta"),
+                    transicao: Smooth(duration_s: 1.0),
+                    tela: Some("resultado"),
+                    proxima: Some("cenas/fase2.scene.ron"),
+                    musica: Some("vitoria"),
+                ),
+            ),
+        ],
+        derrota: [
+            (id: "tempo", titulo: "O tempo acabou", condicoes: ["time() > 120"], saida: (tela: Some("resultado"))),
+            (id: "mortes", titulo: "Morreu demais", condicoes: ["deaths() >= 3"], saida: (tela: Some("resultado"))),
+        ],
+        roteiros: [
+            (
+                id: "abertura",
+                nome: "Abertura",
+                cinematica: true,
+                iniciar_quando: Some("time() > 0"),
+                faixas: [
+                    (nome: "camera", chaves: [
+                        (t: 0.0, acao: Camera(camera: "cam_alto")),
+                        (t: 1.0, acao: Camera(camera: "cam_principal", transicao: Smooth(duration_s: 0.5))),
+                    ]),
+                    (nome: "falas", chaves: [
+                        (t: 0.2, acao: Fala(falante: "velho", texto: "Bem-vindo, viajante.", duracao_s: 0.8, audio: Some("audio/velho_01.ogg"))),
+                    ]),
+                    (nome: "anim:velho", chaves: [
+                        (t: 0.2, acao: Animacao(entidade: "velho", clipe: "acenar", peso: 1.0)),
+                        (t: 0.2, acao: Expressao(entidade: "velho", expressao: "sorriso", intensidade: 0.8, duracao_s: 1.0)),
+                    ]),
+                    (nome: "logica", chaves: [
+                        (t: 1.2, acao: Esperar(condicao: "distance('player', 'velho') < 4", limite_s: Some(10.0))),
+                        (t: 1.3, acao: Variavel(nome: "abertura_vista", valor: true)),
+                    ]),
+                ],
+            ),
+        ],
+        maquinas: [
+            (
+                id: "missao",
+                inicial: "explorar",
+                estados: [
+                    (id: "explorar", transicoes: [(para: "com_chave", condicao: Some("has('player', 'chave')"))]),
+                    (id: "com_chave", transicoes: [(para: "fuga", evento: Some("objective.done"), de: Some("abrir_porta"))]),
+                    (id: "fuga", ao_entrar: [Musica(estado: Some("fuga"))]),
+                ],
+            ),
+        ],
+        interacoes: [
+            (
+                id: "falar_velho",
+                tipo: Falar,
+                rotulo: "Falar com o velho",
+                entidade: Some("velho"),
+                alcance: 2.5,
+                efeitos: [IniciarDialogo(id: "velho")],
+            ),
+            (
+                id: "pegar_chave",
+                tipo: Pegar,
+                rotulo: "Pegar a chave",
+                entidade: Some("chave"),
+                alcance: 1.5,
+                prioridade: 1,
+                efeitos: [DarItem(item: "chave"), Esconder(entidade: "@alvo")],
+            ),
+            (
+                id: "pegar_presente",
+                tipo: Pegar,
+                rotulo: "Pegar o presente",
+                entidade: Some("presente"),
+                alcance: 1.5,
+                efeitos: [DarItem(item: "moeda", quantidade: 5), Remover(entidade: "@alvo")],
+            ),
+            (
+                id: "abrir_porta",
+                tipo: Abrir,
+                rotulo: "Abrir a porta",
+                entidade: Some("porta"),
+                condicao: Some("has('@ator', 'chave')"),
+                efeitos: [
+                    TirarItem(item: "chave"),
+                    ConcluirObjetivo(id: "abrir_porta"),
+                    Remover(entidade: "@alvo"),
+                    Falar(falante: "@ator", texto: "Aberta!", duracao_s: 0.5),
+                ],
+            ),
+        ],
+        dialogos: [
+            (
+                id: "velho",
+                nos: [
+                    (
+                        id: "oi",
+                        falante: "velho",
+                        texto: "A chave da porta caiu no caminho. Vai ajudar a vila?",
+                        expressao: Some("preocupado"),
+                        opcoes: [
+                            (texto: "Vou ajudar.", efeitos: [SomarVar(nome: "reputacao", delta: 1.0), Mostrar(entidade: "presente")], proximo: Some("obrigado")),
+                            (texto: "Não é problema meu.", efeitos: [SomarVar(nome: "reputacao", delta: -1.0)], proximo: Some("pena")),
+                            (texto: "Já tenho a chave.", condicao: Some("has('@ator', 'chave')"), proximo: Some("obrigado")),
+                        ],
+                    ),
+                    (id: "obrigado", falante: "velho", texto: "Obrigado! Leve este presente.", duracao_s: 1.0, animacao: Some("entregar")),
+                    (id: "pena", falante: "velho", texto: "Que pena.", duracao_s: 1.0),
+                ],
+                ao_terminar: [Evento(tipo: "conversa.fim")],
+            ),
+        ],
+        itens: [
+            (id: "chave", nome: "Chave de ferro", empilha: 1),
+            (id: "moeda", nome: "Moeda", empilha: 10),
+        ],
+        inventarios: {"player": [(item: "moeda", quantidade: 3)]},
+        musica: (
+            padrao: "exploracao",
+            transicao_s: 2.0,
+            regras: [
+                (estado: "tensao", condicao: "exists('porta') and distance('player', 'porta') < 3 and objective('abrir_porta') != 'done'", prioridade: 1, sair_apos_s: 0.5),
+            ],
+        ),
+        regras: [
+            (id: "bonus", quando: Some("var('reputacao') > 0"), efeitos: [Falar(falante: "velho", texto: "Você é bem-vindo aqui.", duracao_s: 1.0)]),
+            (id: "tesouro", quando: Some("var('bau1/aberto') == true and exists('bau1/bau')"), efeitos: [SomarVar(nome: "pontos", delta: 25.0)]),
+        ],
+        movimento: [(entidade: Some("player"), velocidade: 4.0)],
+        acoes_extras: [
+            (nome: "assobiar", tipo: Botao, descricao: "Assobiar para chamar o velho", ligacoes: [Tecla(tecla: "q"), BotaoControle(botao: "rb")]),
+        ],
+        escondidas: ["presente"],
+    ),
+)

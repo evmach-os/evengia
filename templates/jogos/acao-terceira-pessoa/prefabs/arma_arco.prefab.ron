@@ -1,0 +1,8 @@
+// Arco como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Arco no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_arco.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(0.8), forma: Caixa((0.02, 0.55, 0.12)), centro: (0.0, 0.0, -0.1)))))),
+    ],
+)

@@ -1,0 +1,42 @@
+// Ponte sobre um vão de 8 m feita de peças reais (generators::construcao). De madeira: encontros
+// de pedra presos, cavaletes (esteios sobre sapatas + travessa), três longarinas por trecho
+// aparafusadas, pranchas de 20 cm pregadas e corrimão. De pedra: arco de aduelas com argamassa e
+// guarda-corpo. Quebrada: o trecho do meio (ou o fecho do arco) falta, algumas pranchas sumiram
+// e há destroços no chão (sorteados pelo seed).
+(
+    version: 2,
+    nome: "Ponte",
+    descricao: "Ponte de madeira ou de pedra, inteira ou quebrada no meio.",
+    categoria: "construcao",
+    params: {
+        "material": (tipo: Texto, padrao: "madeira", opcoes: ["madeira", "pedra"], descricao: "Material da ponte (madeira: longarinas e pranchas; pedra: arco)"),
+        "quebrada": (tipo: Bool, padrao: false, descricao: "Ponte quebrada no meio"),
+        "corrimao": (tipo: Bool, padrao: true, descricao: "Corrimão dos dois lados (madeira)"),
+    },
+    entidades: [
+        (
+            id: "construcao",
+            nome: "Ponte de ${material}",
+            kind: Gerador(
+                tipo: "construcao",
+                params: {
+                    "montagem": "ponte",
+                    "material": "${material}",
+                    "quebrada": "${quebrada}",
+                    "corrimao": "${corrimao}",
+                    "comprimento": 8.0,
+                    "largura": 2.0,
+                    "altura": 2.1,
+                    "seed": "${seed}",
+                },
+            ),
+        ),
+        (
+            id: "travessia",
+            nome: "Travessia",
+            transform: (translation: (0.0, 2.4, 0.0)),
+            tags: ["gatilho"],
+            kind: Marcador(tipo: "gatilho", props: {"evento": "travessia_${id}", "raio": 1.5, "quebrada": "${quebrada}"}),
+        ),
+    ],
+)

@@ -1,0 +1,46 @@
+// Concha coletável com a própria regra de jogo: a interação "pegar" é local à instância (na cena
+// vira "<instância>/pegar"), dá o item, soma na variável global "conchas" e tira a concha do
+// mundo. O parâmetro "tipo" muda o nome e o rótulo; "brilha" acende uma luz pequena.
+(
+    version: 2,
+    nome: "Concha",
+    descricao: "Concha coletável (objetivo opcional da fase).",
+    categoria: "jogo",
+    params: {
+        "tipo": (tipo: Texto, padrao: "rajada", opcoes: ["rajada", "perolada", "espiral"], descricao: "Tipo da concha (aparece no rótulo)"),
+        "brilha": (tipo: Bool, padrao: false, descricao: "Concha que brilha no escuro (luz de ponto)"),
+    },
+    entidades: [
+        (
+            id: "concha",
+            nome: "Concha ${tipo}",
+            tags: ["concha", "coletavel"],
+            kind: Marcador(tipo: "item", props: {"item": "concha", "tipo": "${tipo}"}),
+        ),
+        (
+            id: "brilho",
+            nome: "Brilho da concha",
+            transform: (translation: (0.0, 0.3, 0.0)),
+            kind: Luz((tipo: Ponto, cor: (0.6, 0.85, 1.0), intensidade: 40.0, alcance: 2.0, angulo_deg: 45.0, sombras: false, acompanha_sol: false)),
+            quando: Some("brilha == true"),
+        ),
+    ],
+    game: (
+        interacoes: [
+            (
+                id: "pegar",
+                tipo: Pegar,
+                rotulo: "Pegar a concha ${tipo}",
+                entidade: Some("concha"),
+                alcance: 1.2,
+                efeitos: [
+                    DarItem(item: "concha"),
+                    SomarVar(nome: "conchas", delta: 1.0),
+                    Remover(entidade: "@alvo"),
+                    Falar(falante: "@ator", texto: "Uma concha ${tipo}!", duracao_s: 1.0),
+                ],
+                uma_vez: true,
+            ),
+        ],
+    ),
+)

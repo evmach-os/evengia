@@ -1,0 +1,40 @@
+// Controles globais da Enseada do Farol (formato v1). Ações nomeadas: o jogador, a IA, os
+// scripts e o teste automático mandam as mesmas. Em 2D, `andar` é o eixo x (direita).
+// W e seta para cima pulam, como o espaço. Por isso não estão em `andar`: apertar W correndo viraria
+// diagonal e tiraria velocidade da corrida. Não há escada na fase.
+// Numa conversa, espaço e o botão sul são da caixa de diálogo (continuar, escolher). Falas soltas não prendem
+// ninguém: a Lia pula durante elas.
+// A ação extra da fase ("chamar", tecla Q / botão RB) fica na cena (game.acoes_extras).
+// As escolhas do jogador (remapeamento no menu de opções) vão para
+// %APPDATA%/Evengia/<projeto>/controles.ron e não mexem neste arquivo.
+(
+    version: 1,
+    acoes: [
+        (
+            nome: "andar",
+            tipo: Eixo2D,
+            descricao: "Andar (esquerda/direita)",
+            ligacoes: [
+                Composto2D(cima: "", baixo: "", esquerda: "a", direita: "d"),
+                Composto2D(cima: "", baixo: "", esquerda: "seta_esquerda", direita: "seta_direita"),
+                Stick2D(x: "lx", y: "ly"),
+            ],
+        ),
+        (
+            nome: "pular",
+            tipo: Botao,
+            descricao: "Pular",
+            ligacoes: [Tecla(tecla: "espaco"), Tecla(tecla: "w"), Tecla(tecla: "seta_cima"), BotaoControle(botao: "sul")],
+        ),
+        (nome: "correr", tipo: Botao, descricao: "Correr", ligacoes: [Tecla(tecla: "shift_esq"), BotaoControle(botao: "l3")]),
+        (nome: "interagir", tipo: Botao, descricao: "Interagir (pegar, falar, usar)", ligacoes: [Tecla(tecla: "e"), BotaoControle(botao: "oeste")]),
+        (nome: "inventario", tipo: Botao, descricao: "Abrir o inventário", ligacoes: [Tecla(tecla: "i"), BotaoControle(botao: "select")]),
+        (nome: "pausa", tipo: Botao, descricao: "Pausar o jogo", ligacoes: [Tecla(tecla: "esc"), BotaoControle(botao: "start")]),
+        (nome: "confirmar", tipo: Botao, descricao: "Confirmar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "enter"), Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "voltar", tipo: Botao, descricao: "Voltar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "esc"), Tecla(tecla: "retrocesso"), BotaoControle(botao: "leste")]),
+        (nome: "navegar_cima", tipo: Botao, descricao: "Navegar para cima (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_cima"), BotaoControle(botao: "dpad_cima")]),
+        (nome: "navegar_baixo", tipo: Botao, descricao: "Navegar para baixo (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_baixo"), BotaoControle(botao: "dpad_baixo")]),
+        (nome: "navegar_esquerda", tipo: Botao, descricao: "Navegar para a esquerda (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_esquerda"), BotaoControle(botao: "dpad_esquerda")]),
+        (nome: "navegar_direita", tipo: Botao, descricao: "Navegar para a direita (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_direita"), BotaoControle(botao: "dpad_direita")]),
+    ],
+)

@@ -1,0 +1,545 @@
+[
+ {
+  "id": "livre_01",
+  "pedido": "a casa de pedra tá muito grande, diminui ela pela metade",
+  "servem": [
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_02",
+  "pedido": "bota o montinho de terra do lado direito do chão",
+  "servem": [
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_03",
+  "pedido": "quero que o chão fique com grama verde no lugar da terra",
+  "servem": [
+   "visual_criar",
+   "material_criar",
+   "material_pintar",
+   "terreno_gerar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_04",
+  "pedido": "a nuvem tá meio cinza, deixa ela mais branquinha",
+  "servem": [
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_05",
+  "pedido": "vó quer que o sol fique mais alto no céu, tipo meio-dia",
+  "servem": [
+   "ambiente_definir",
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_06",
+  "pedido": "faz o sol nascer devagar, tipo amanhecer",
+  "servem": [
+   "ambiente_definir",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_07",
+  "pedido": "qual é a cor da casa agora?",
+  "servem": [
+   "entidade_inspecionar",
+   "cena_ler",
+   "material_inspecionar",
+   "arquivo_ler"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_08",
+  "pedido": "tem quantos objetos na cena no total?",
+  "servem": [
+   "cena_ler",
+   "entidades_listar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_09",
+  "pedido": "muda a câmera pra ficar olhando a casa de cima",
+  "servem": [
+   "camera_definir",
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_10",
+  "pedido": "aproxima a câmera da pedra pfv",
+  "servem": [
+   "camera_definir",
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_11",
+  "pedido": "cria um pássaro voando por cima da casa",
+  "servem": [
+   "modelo_colocar",
+   "corpo_gerar",
+   "asset_3d",
+   "asset_imagem",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_12",
+  "pedido": "coloca um guerreiro em pé em cima do montinho de terra",
+  "servem": [
+   "corpo_gerar",
+   "modelo_colocar",
+   "asset_3d",
+   "asset_imagem",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_13",
+  "pedido": "quero um cachorro andando pelo chão",
+  "servem": [
+   "corpo_gerar",
+   "modelo_colocar",
+   "asset_3d",
+   "asset_imagem",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_14",
+  "pedido": "faz a pedra cair do céu e bater no chão",
+  "servem": [
+   "entidade_mover",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_15",
+  "pedido": "bota um som de vento baixinho de fundo",
+  "servem": [
+   "asset_som",
+   "som_sintetizar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_16",
+  "pedido": "gera uma música de aventura calma pra tocar no jogo",
+  "servem": [
+   "asset_musica",
+   "som_sintetizar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_17",
+  "pedido": "faz uma voz de narrador falando: bem-vindo à vila",
+  "servem": [
+   "asset_voz"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_18",
+  "pedido": "quero um som de passo na terra quando o personagem andar",
+  "servem": [
+   "asset_som",
+   "som_sintetizar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "audio"
+    },
+    "contem": ".wav"
+   }
+  ]
+ },
+ {
+  "id": "livre_19",
+  "pedido": "põe um título na tela escrito Vila Perdida",
+  "servem": [
+   "ui_escrever",
+   "jogo_elemento",
+   "arquivo_editar",
+   "arquivo_escrever"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_20",
+  "pedido": "o jogo precisa ter um botão de começar no menu",
+  "servem": [
+   "ui_escrever",
+   "arquivo_editar",
+   "arquivo_escrever",
+   "arquivo_ler"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_21",
+  "pedido": "faz o jogador ter três vidas",
+  "servem": [
+   "jogo_gatilho",
+   "jogo_regra",
+   "jogo_elemento",
+   "jogo_variavel",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_22",
+  "pedido": "quando o tempo acabar em sessenta segundos, o jogador perde",
+  "servem": [
+   "jogo_gatilho",
+   "jogo_regra",
+   "jogo_elemento",
+   "jogo_variavel",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_23",
+  "pedido": "se o jogador pegar cinco moedas ele ganha, tmb quero isso",
+  "servem": [
+   "jogo_gatilho",
+   "jogo_regra",
+   "jogo_elemento",
+   "jogo_variavel",
+   "cena_aplicar_ops"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_24",
+  "pedido": "roda o jogo pra eu ver como fica",
+  "servem": [
+   "jogo_abrir"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_25",
+  "pedido": "posso andar com o personagem usando as setas do teclado?",
+  "servem": [
+   "jogo_estado",
+   "projeto_info",
+   "arquivo_ler",
+   "arquivo_listar",
+   "guia",
+   "cena_ler"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_26",
+  "pedido": "salva o que eu fiz até agora",
+  "servem": [
+   "cena_salvar"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "id": "livre_27",
+  "pedido": "desfaz a última coisa que eu mudei, me arrependi",
+  "servem": [
+   "desfazer"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "caixote"
+   }
+  ]
+ },
+ {
+  "id": "livre_28",
+  "pedido": "exporta o jogo pra eu mandar pro meu neto",
+  "servem": [
+   "jogo_exportar",
+   "projeto_empacotar"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_29",
+  "pedido": "tem como deixar a casa de pedra com janela de madeira?",
+  "servem": [
+   "modelo_colocar",
+   "sdf_editar",
+   "visual_criar",
+   "arquivo_editar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ },
+ {
+  "id": "livre_30",
+  "pedido": "o chão tá muito escuro, clareia um pouco sem mexer no sol",
+  "servem": [
+   "visual_criar",
+   "material_criar",
+   "luz_criar",
+   "cena_aplicar_ops",
+   "entidade_propriedade"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "historico_edicao",
+    "args": {},
+    "nao_contem": "vazio"
+   }
+  ]
+ }
+]

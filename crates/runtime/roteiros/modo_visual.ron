@@ -1,0 +1,16 @@
+// Malhas ↔ partículas no runtime: F3 abre o painel de depuração e F4 (só com ele aberto)
+// alterna o modo visual. Rode com `--print-a-cada 1000 <pasta>` (prints pelos nomes abaixo).
+(
+    version: 1,
+    passo_fixo: true,
+    passos: [
+        (quadro: 20, teclas: ["enter"], nota: "joga"),
+        (quadro: 120, teclas: ["f4"], nota: "F4 sem o painel F3: nada muda"),
+        (quadro: 130, print: "01_malhas"),
+        (quadro: 140, teclas: ["f3"], nota: "abre o painel de depuração"),
+        (quadro: 150, teclas: ["f4"], nota: "partículas"),
+        (quadro: 160, print: "02_particulas"),
+        (quadro: 170, teclas: ["f4"], nota: "malhas de novo"),
+        (quadro: 180, print: "03_malhas"),
+    ],
+)

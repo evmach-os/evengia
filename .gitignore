@@ -1,0 +1,15 @@
+/target/
+**/bin/Debug/
+**/bin/Release/
+**/obj/
+*.user
+.vs/
+.idea/
+__pycache__/
+*.pyc
+*.pyd
+.evengia/
+/dist/
+/TestResults/
+*.log
+/saida/

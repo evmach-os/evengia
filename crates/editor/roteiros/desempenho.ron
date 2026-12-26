@@ -1,0 +1,28 @@
+// Desempenho do editor: abre um projeto de exemplo, gira a câmera no modo de edição (cada
+// quadro refaz extração e render) e depois toca a simulação, gravando o desempenho (o resumo
+// `.md` e o `.csv` ficam em `exemplos/vale-v1/.evengia/desempenho/`). Com `EVENGIA_PERFIL=1`, o
+// detalhe do quadro também vai para o log a cada 60 quadros:
+//   EVENGIA_PERFIL=1 evengia-editor --roteiro crates/editor/roteiros/desempenho.ron
+(
+    saida: Some("{temp}/evengia-roteiro-desempenho"),
+    continuar_em_erro: true,
+    passos: [
+        AbrirProjeto(pasta: "{roteiro}/../../../exemplos/vale-v1"),
+        Esperar(30),
+        IniciarDesempenho,
+        Orbitar(0.5, 0.0),
+        Esperar(60),
+        Orbitar(0.5, 0.0),
+        Esperar(60),
+        Orbitar(0.5, 0.0),
+        Esperar(60),
+        Tocar,
+        Esperar(120),
+        Orbitar(0.5, 0.0),
+        Esperar(120),
+        Pausar,
+        PararDesempenho,
+        Print("desempenho.png"),
+        Sair,
+    ],
+)

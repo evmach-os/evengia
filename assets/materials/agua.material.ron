@@ -1,0 +1,40 @@
+// Água: Água líquida: escoa, molha o que é poroso, congela a 0 °C e ferve a 100 °C.
+Material(
+    version: 1,
+    name: "agua",
+    display_name: "Água",
+    sound: "agua",
+    physics: (
+        density: 1000.0, // kg/m³
+        stiffness: 0.0, // 0 mole .. 1 rígido
+        friction: 0.02, // coeficiente de atrito
+        cohesion: 0.1, // coesão seca 0..1
+        wet_cohesion: 0.1, // coesão encharcado 0..1
+        viscosity: 0.02, // 0..1 (líquidos)
+        thermal_conductivity: 0.6, // W/(m·K)
+        specific_heat: 4186.0, // J/(kg·K)
+        melting_point: 0.0, // °C
+        boiling_point: 100.0, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 1.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        adhesion: 5.0, // Pa que o líquido gruda em superfícies (vezes a molhabilidade delas)
+        restitution: 0.0, // quique 0..1
+        default_phase: Liquid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.10, 0.32, 0.78),
+        wet_color: (0.10, 0.32, 0.78),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.80, 0.90, 0.97),
+        roughness: 0.05,
+        emissive: 0.0,
+        opacity: 0.55,
+    ),
+    superficie: (
+        suja: Some((canal: Molhado, adere: 1.0)),
+        lava: 0.8, // 0..1
+    ),
+)

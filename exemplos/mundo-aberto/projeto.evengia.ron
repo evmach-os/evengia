@@ -1,0 +1,36 @@
+// Manifesto do projeto "Mundo aberto (16 km²)". Todos os caminhos são relativos a esta pasta.
+(
+    version: 1,
+    nome: "Mundo aberto",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado: o mundo vem do gerador de mundo"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: false, uso: "Não usado"),
+        "opensim": (usada: false, uso: "Não usado"),
+    },
+    cena_inicial: "cenas/mundo.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+        "worldgen_seed": 1627,
+        // Níveis de detalhe: regiões de 8 m; ativas (física completa) até 4 m do viajante,
+        // reduzidas até 32 m (construções e árvores paradas ficam congeladas), agregadas além
+        // disso e em disco além de 64 m. O mundo nasce assim: o que fica longe não é construído
+        // ao abrir, só quando o viajante chega perto (no máximo 2 regiões sobem de nível por
+        // passo). Cada casa tem uns 22 mil partículas: a área ativa é pequena para o passo
+        // caber no tempo real.
+        "lod": {
+            "tamanho_regiao": 8.0,
+            "politica": {
+                "active_radius": 4.0,
+                "reduced_radius": 32.0,
+                "hysteresis": 4.0,
+                "unload_radius": 64.0,
+                "load_radius": 48.0,
+            },
+            "orcamento_subidas": 2,
+        },
+    },
+)

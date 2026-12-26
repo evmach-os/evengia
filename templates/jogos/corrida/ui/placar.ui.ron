@@ -1,0 +1,40 @@
+// Placar: posição, nome e resultado, com a linha do jogador destacada.
+(
+    version: 1,
+    telas: [
+        (
+            id: "placar",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "placar_voltar",
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(1000),
+                altura: Fixo(860),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        altura: Preencher,
+                        espacamento: 24,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Placar", estilo: "subtitulo", alinhamento: Centro)),
+                            Lista((
+                                id: "linhas_placar",
+                                fonte: Placar,
+                                altura: Preencher,
+                                altura_linha: 64,
+                                titulo: "${item.posicao}º   ${item.nome}",
+                                direita: "${item.valor}",
+                                destaque: "item.jogador",
+                                vazio: "Ainda não há resultados.",
+                            )),
+                            Botao((id: "placar_voltar", texto: "Voltar", acao: Voltar)),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

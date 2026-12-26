@@ -1,0 +1,14 @@
+// Porta de 1 m com um morto no vão: o outro inimigo tem de atravessar.
+(
+    version: 1,
+    cena: Some("cenas/porta.scene.ron"),
+    espera: Vitoria,
+    limite_s: 90.0,
+    passos: [
+        Lutar(tag: "porteiro", distancia: 12.0, ate: "dead('porteiro')", limite_s: 10.0),
+        Esperar(condicao: "distance('jogador', 'outro') < 2.0", limite_s: 25.0),
+        Conferir(condicao: "distance('porteiro', 'jogador') > 5.0 and exists('porteiro')"),
+        Lutar(tag: "outro", distancia: 6.0, ate: "dead('outro')", limite_s: 15.0),
+        Ir(ponto: Some((0.0, 0.0, -9.0)), distancia: 0.8, limite_s: 25.0),
+    ],
+)

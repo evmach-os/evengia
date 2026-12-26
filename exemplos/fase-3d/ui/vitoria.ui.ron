@@ -1,0 +1,38 @@
+// Tela de vitória (saída da condição "viveiro_salvo"): resumo ligado às variáveis de jogo.
+(
+    version: 1,
+    telas: [
+        (
+            id: "vitoria",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "vitoria_repetir",
+            ao_voltar: Some(Nenhuma),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(780),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 18,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "O viveiro está salvo!", estilo: "titulo", cor: "sucesso", alinhamento: Centro, tamanho_fonte: 72)),
+                            Texto((texto: "Sementes plantadas: 3", alinhamento: Centro)),
+                            Texto((texto: "Quedas no remanso: ${var.mortes}", alinhamento: Centro, estilo: "rodape", visivel: "var.mortes > 0")),
+                            Texto((
+                                texto: "Objetivos concluídos: ${objetivos.concluidos} de ${objetivos.quantidade}",
+                                alinhamento: Centro,
+                                estilo: "rodape",
+                            )),
+                            Espaco((altura: Fixo(12))),
+                            Botao((id: "vitoria_repetir", texto: "Jogar de novo", acao: IniciarJogo("cenas/vale.scene.ron"))),
+                            Botao((id: "vitoria_menu", texto: "Menu principal", acao: EmitirEvento("ir_menu_principal", {}))),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

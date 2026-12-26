@@ -1,0 +1,63 @@
+// Versão 2: entidades com malha, arquivos soltos na cena com desfazer único, jogo no viewport com
+// interface e controles, e a janela do jogo de verdade.
+//
+// cargo run -p editor -- --roteiro crates/editor/roteiros/jogo_e_assets.ron --saida <pasta>
+(
+    saida: Some("{temp}/evengia-roteiro-jogo"),
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-jogo-projeto", nome: "Jogo e assets", substituir: true),
+        Esperar(20),
+        Adicionar(tipo: Modelo, id: Some("caixa"), posicao: Some((2.0, 0.0, 0.0))),
+        Adicionar(tipo: Veiculo, id: Some("carro"), posicao: Some((5.0, 0.0, 0.0))),
+        Adicionar(tipo: Emissor, id: Some("fumaca"), posicao: Some((0.0, 0.0, 2.0))),
+        Esperar(5),
+        Conferir(Tipo(id: "caixa", tipo: "modelo")),
+        Conferir(Tipo(id: "carro", tipo: "modelo")),
+        Conferir(Tipo(id: "fumaca", tipo: "emissor")),
+        Selecionar("carro"),
+        MostrarAba("Inspetor"),
+        Esperar(5),
+        PrintJanela("01_inspetor_veiculo.png"),
+
+        // Soltar uma imagem: copia e vira sprite; um só Ctrl+Z tira a entidade e o arquivo.
+        SoltarArquivos(arquivos: ["{saida}/01_inspetor_veiculo.png"], posicao: Some((0.0, 0.0, 0.0))),
+        Esperar(8),
+        Conferir(ArquivoExiste("assets/01_inspetor_veiculo.png")),
+        Conferir(Tipo(id: "01_inspetor_veiculo", tipo: "sprite")),
+        Desfazer,
+        Esperar(5),
+        Conferir(NaoExiste("01_inspetor_veiculo")),
+        Conferir(ArquivoNaoExiste("assets/01_inspetor_veiculo.png")),
+        MostrarAba("Historico"),
+        Esperar(3),
+        PrintJanela("02_historico.png"),
+
+        // Jogo no viewport.
+        Jogar,
+        Esperar(10),
+        Conferir(JogoNoViewport(true)),
+        TeclasDoJogo(teclas: ["W"], quadros: 30),
+        Print("03_jogando.png"),
+        TeclasDoJogo(teclas: ["Escape"], quadros: 2),
+        Esperar(5),
+        Print("04_pausa.png"),
+        PararJogo,
+        Esperar(5),
+        Conferir(JogoNoViewport(false)),
+        Conferir(PassoMaximo(5)),
+
+        // Janela do jogo.
+        SalvarCena(""),
+        JogarEmJanela,
+        EsperarSegundos(30.0),
+        Conferir(JanelaDoJogoAberta(true)),
+        PrintJanela("05_janela_do_jogo.png"),
+        FecharJanelaJogo,
+        EsperarSegundos(10.0),
+        Conferir(JanelaDoJogoAberta(false)),
+        DialogoExportar,
+        Esperar(3),
+        PrintJanela("06_exportar.png"),
+        Sair,
+    ],
+)

@@ -1,0 +1,15 @@
+(
+    version: 1,
+    cena: Some("cenas/vao_cheio.scene.ron"),
+    espera: Vitoria,
+    limite_s: 90.0,
+    passos: [
+        Lutar(tag: "porteiro", distancia: 12.0, ate: "count_alive('porteiro') == 0", limite_s: 10.0),
+        // o outro inimigo atravessa a porta por cima dos três mortos até encostar no jogador
+        Esperar(condicao: "distance('jogador', 'outro') < 2.0", limite_s: 25.0),
+        Conferir(condicao: "distance('porteiro_2', 'jogador') > 5.0 and exists('porteiro_1') and exists('porteiro_2') and exists('porteiro_3')"),
+        Lutar(tag: "outro", distancia: 6.0, ate: "dead('outro')", limite_s: 15.0),
+        // e o jogador atravessa também
+        Ir(ponto: Some((0.0, 0.0, -9.0)), distancia: 0.8, limite_s: 25.0),
+    ],
+)

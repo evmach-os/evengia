@@ -1,0 +1,28 @@
+// Barra de vida do chefe: some quando `chefe_vida` é zero (a variável vem de scripts/BarraDoChefe.cs).
+(
+    version: 1,
+    telas: [
+        (
+            id: "chefe",
+            tipo: Hud,
+            raiz: Painel((
+                estilo: "camada",
+                largura: Preencher,
+                altura: Preencher,
+                filhos: [
+                    Coluna((
+                        ancora: Topo,
+                        deslocamento: (0, 40),
+                        espacamento: 6,
+                        alinhamento: Centro,
+                        visivel: "var.chefe_vida > 0",
+                        filhos: [
+                            Texto((texto: "Comandante Brasa", estilo: "secao")),
+                            Barra((estilo: "barra_vida", largura: Fixo(760), altura: Fixo(26), valor: "var.chefe_vida", maximo: "100", faixas: [(ate: 0.33, cor: "perigo"), (ate: 0.66, cor: "aviso")], texto: "")),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

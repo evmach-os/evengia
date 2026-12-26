@@ -1,0 +1,26 @@
+// Fase 2: duas cisternas, placa, fonte e cristal.
+(
+    version: 1,
+    cena: Some("cenas/fase2.scene.ron"),
+    espera: Vitoria,
+    limite_s: 300.0,
+    passos: [
+        Andar(ponto: (-2.0, 0.0, 1.4), distancia: 0.4, limite_s: 15.0),
+        Interagir(id: Some("abrir_oeste"), alvo: Some("alavanca_o")),
+        Andar(ponto: (2.0, 0.0, 1.4), distancia: 0.4, limite_s: 15.0),
+        Interagir(id: Some("abrir_leste"), alvo: Some("alavanca_l")),
+        Esperar(condicao: "var('ponte_pronta') == true", limite_s: 60.0),
+        Rodar(segundos: 2.0),
+        Andar(ponto: (0.0, 0.0, 1.0), distancia: 0.4, limite_s: 15.0),
+        Andar(ponto: (0.0, 0.0, -6.4), distancia: 0.5, limite_s: 25.0),
+        Andar(ponto: (-1.5, 0.0, -7.6), distancia: 0.4, limite_s: 15.0),
+        Interagir(id: Some("desviar_agua"), alvo: Some("alavanca_desvio")),
+        Andar(ponto: (1.5, 0.0, -7.6), distancia: 0.4, limite_s: 15.0),
+        Interagir(id: Some("abrir_fonte"), alvo: Some("alavanca_fonte")),
+        Esperar(condicao: "var('fogo_apagado') == true", limite_s: 90.0),
+        Rodar(segundos: 1.0),
+        Andar(ponto: (0.0, 0.0, -9.5), distancia: 0.4, limite_s: 15.0),
+        Andar(ponto: (0.0, 0.0, -14.2), distancia: 0.4, limite_s: 20.0),
+        Interagir(id: Some("pegar_cristal"), alvo: Some("cristal")),
+    ],
+)

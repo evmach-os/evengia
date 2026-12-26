@@ -1,0 +1,23 @@
+<Project>
+  <!-- Gerenciamento central de versões (mesmas versões do host do ModBridge). -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- gRPC / protobuf -->
+    <PackageVersion Include="Grpc.Net.Client" Version="2.85.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
+    <!-- Só na FakeEngine (servidor gRPC em memória): mesma família do Grpc.Net.Client. -->
+    <PackageVersion Include="Grpc.AspNetCore.Server" Version="2.85.0" />
+    <!-- Compilação dos scripts em memória (host). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <!-- Verificações de tempo e pilha no IL dos scripts (host). -->
+    <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
+    <!-- Testes: declarados agora, usados só na Fase 10. -->
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,89 @@
+// Cena inicial 3D do projeto, leve de propósito: chão, um monte de terra, uma pedra
+// (asset de partículas), o sol e um protagonista que anda, corre e pula, com a câmera dele. Para um projeto sem protagonista, apague `jogador` e `cam_jogador`: sobra a câmera
+// livre `cam_principal`. Casa, vila, ponte e o mais estão prontos em `prefabs/`: é só arrastar.
+(
+    version: 2,
+    nome: "Cena inicial",
+    descricao: "Chão, um monte de terra, uma pedra e o protagonista, com tempo limpo.",
+    dim: D3,
+    seed: 1,
+    sim: (
+        dt: 0.016666668,
+        substeps: 8,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-32.0, -4.0, -32.0), max: (32.0, 32.0, 32.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 9.0,
+        dia_do_ano: 120.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 20.0,
+        amplitude_diaria: 6.0,
+        amplitude_sazonal: 5.0,
+        umidade_base: 0.65,
+        vento: (direcao: (1.0, 0.0, 0.3), velocidade: 2.0, rajada: 1.0),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 16.0, passo: 1.0),
+    ),
+    entidades: [
+        (
+            id: "chao",
+            nome: "Chão",
+            kind: Gerador(tipo: "plano", params: {"material": "terra"}),
+        ),
+        (
+            id: "monte",
+            nome: "Monte de terra",
+            transform: (translation: (5.0, 0.5, -3.0)),
+            kind: Gerador(tipo: "bloco", params: {"tamanho": (x: 2.0, y: 1.0, z: 2.0), "material": "terra", "raio": 0.1}),
+        ),
+        (
+            id: "pedra",
+            nome: "Pedra solta",
+            transform: (translation: (0.0, 3.0, 2.0)),
+            kind: Asset(caminho: "assets/pedra.asset.ron"),
+        ),
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.97, 0.9), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_principal",
+            nome: "Principal",
+            kind: Camera((id: "cam_principal", name: "Principal", mode: Free(position: (0.0, 6.0, 18.0), yaw: 0.0, pitch: -15.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        (
+            id: "jogador",
+            nome: "Protagonista",
+            transform: (translation: (0.0, 0.05, 8.0)),
+            tags: ["jogador"],
+            kind: Modelo((
+                caminho: "assets/pessoas/visitante.gltf",
+                material: "carne",
+                personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.6, corrida: 6.0, pulo: 1.1)),
+                animacao: Some((inicial: "parado", clipes: {"andar": "trotar"})),
+            )),
+        ),
+        (
+            id: "cam_jogador",
+            nome: "Atrás do protagonista",
+            kind: Camera((id: "cam_jogador", name: "Atrás do protagonista", mode: ThirdPerson(target: "jogador", distance: 5.0, height: 1.7, min_distance: 0.8, spring: 8.0, yaw: 0.0, pitch: -14.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        (
+            id: "spawn_jogador",
+            nome: "Início do jogador",
+            transform: (translation: (0.0, 0.0, 8.0)),
+            kind: Marcador(tipo: "spawn", props: {"quem": "jogador"}),
+        ),
+    ],
+    camera_ativa: Some("cam_jogador"),
+    variaveis: {"chaves": 0, "reputacao": 0.0},
+)

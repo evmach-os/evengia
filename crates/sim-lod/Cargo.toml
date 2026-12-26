@@ -1,0 +1,20 @@
+[package]
+name = "sim-lod"
+description = "Níveis de detalhe da simulação, regiões, agregação e desagregação, streaming."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-core = { workspace = true }
+materials = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+postcard = { workspace = true }
+zstd = { workspace = true }

@@ -1,0 +1,10 @@
+// Fase 1: anda para fora do piso e cai.
+(
+    version: 1,
+    cena: Some("cenas/fase1.scene.ron"),
+    espera: Derrota,
+    limite_s: 60.0,
+    passos: [
+        Andar(ponto: (-7.5, 0.0, 6.5), distancia: 0.4, limite_s: 12.0),
+    ],
+)

@@ -1,0 +1,37 @@
+[package]
+name = "import"
+description = "Importação glTF, .mhm (MPFB) e .osim (OpenSim), voxelização, cache binário e file watcher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-core = { workspace = true }
+materials = { workspace = true }
+bodies = { workspace = true }
+generators = { workspace = true }
+visual = { workspace = true }
+blender = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ron = { workspace = true }
+rayon = { workspace = true }
+thiserror = { workspace = true }
+glam = { workspace = true }
+gltf = { workspace = true }
+roxmltree = { workspace = true }
+notify = { workspace = true }
+postcard = { workspace = true }
+zstd = { workspace = true }
+blake3 = { workspace = true }
+tracing = { workspace = true }
+bytemuck = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true }
+meshopt = { workspace = true }
+mikktspace = { workspace = true }

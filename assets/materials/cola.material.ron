@@ -1,0 +1,59 @@
+// Cola de madeira: Cola de madeira (PVA/cola animal): mais forte que a própria madeira enquanto ela está íntegra; amolece no calor e queima.
+Material(
+    version: 1,
+    name: "cola",
+    display_name: "Cola de madeira",
+    sound: "madeira",
+    physics: (
+        density: 1100.0, // kg/m³
+        stiffness: 0.6, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.2, // W/(m·K)
+        specific_heat: 1500.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 260.0, // °C (inf = não queima)
+        heat_value: 20000000.0, // J/kg de combustível
+        water_absorption: 0.3, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.05, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.1, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.90, 0.85, 0.65),
+        wet_color: (0.80, 0.76, 0.60),
+        burnt_color: (0.12, 0.09, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.5,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Propriedades de ligação (materials::ligante). Linha de cola: ~2,5 MPa à tração, ~5 MPa ao cisalhamento.
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 2500000.0, // resistência à tração, Pa
+        compressao: 10000000.0, // resistência à compressão (esmagamento), Pa
+        cisalhamento: 5000000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.1, // deformação relativa da ligação ao romper por tração
+        amolece_c: 90.0, // °C em que começa a perder resistência (inf = nunca)
+        perde_c: 220.0, // °C em que a ligação se perde de vez (inf = nunca)
+        queima_da_peca_s: 6.0, // s de queima da peça em volta até soltar (inf = não depende)
+        umidade_residual: 0.4, // fração da resistência com as peças encharcadas
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.0e6, // Pa; 0 = nunca marca
+        ductilidade: 0.8, // 0 quebra .. 1 amassa
+        rigidez: 5.0e8, // Pa
+        espessura: 0.001, // m
+        esmagamento_max: 0.4, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Extra, cor: (0.809, 0.701, 0.437), adere: 0.5)),
+        seca_em_s: 1200.0,
+    ),
+)

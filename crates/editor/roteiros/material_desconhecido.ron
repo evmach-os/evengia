@@ -1,0 +1,36 @@
+// Material sem tabela: um bloco de "unobtanio" aparece em rosa (material `desconhecido`); o bloco
+// é selecionado com um clique e movido com o gizmo pelo mouse (eventos sintéticos), o movimento
+// é desfeito, e o pincel pinta areia (operação PintarMaterial com desfazer).
+(
+    saida: Some("{temp}/evengia-roteiro-material"),
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-material-projeto", nome: "Material", substituir: true),
+        Esperar(20),
+        OlharPara(posicao: (4.0, 4.0, 9.0), alvo: (0.0, 0.5, 0.0)),
+        Aplicar("{\"AdicionarEntidade\":{\"entidade\":{\"id\":\"bloco_rosa\",\"nome\":\"Sem tabela\",\"transform\":{\"translation\":[0.0,1.0,0.0],\"rotation\":[0.0,0.0,0.0,1.0],\"scale\":[1.0,1.0,1.0]},\"kind\":{\"Gerador\":{\"tipo\":\"bloco\",\"params\":{\"tamanho\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"material\":\"unobtanio\",\"raio\":0.1}}}}}}"),
+        Esperar(10),
+        Conferir(Existe("bloco_rosa")),
+        // Seleção e gizmo com o mouse (eventos sintéticos): clique no vazio limpa, clique no
+        // bloco seleciona pelo raio na simulação (o céu não tem nada), arrasto no eixo x move ao soltar.
+        ClicarViewport(0.5, 0.04),
+        Esperar(2),
+        ClicarEntidade("bloco_rosa"),
+        Esperar(2),
+        Conferir(Selecionada("bloco_rosa")),
+        Print("01_desconhecido_rosa.png"),
+        ArrastarGizmo(eixo: "x", pixels: 90.0),
+        Esperar(6),
+        Conferir(Moveu(id: "bloco_rosa", de: (0.0, 1.0, 0.0))),
+        Print("01b_arrastado.png"),
+        Desfazer,
+        Esperar(6),
+        Conferir(Posicao(id: "bloco_rosa", posicao: (0.0, 1.0, 0.0))),
+        Pintar(centro: (2.0, 0.5, 1.0), raio: 1.0, material: "areia"),
+        Esperar(8),
+        Print("02_pintado.png"),
+        Desfazer,
+        Esperar(6),
+        Print("03_pintura_desfeita.png"),
+        Sair,
+    ],
+)

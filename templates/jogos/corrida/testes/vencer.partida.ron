@@ -1,0 +1,14 @@
+// Vence a Volta do Lago: o piloto automático corre no limite do carro (cerca de 60 s de corrida) e
+// chega no pódio.
+(
+    version: 1,
+    cena: Some("cenas/pista1.scene.ron"),
+    espera: Vitoria,
+    limite_s: 160.0,
+    passos: [
+        Pilotar(corrida: "gp_lago", habilidade: 1.0),
+        Esperar(condicao: "race_lap('jogador', 'gp_lago') >= 1", limite_s: 60.0),
+        Conferir(condicao: "race_position('jogador', 'gp_lago') <= 3"),
+        Esperar(condicao: "race_finished('jogador', 'gp_lago')", limite_s: 140.0),
+    ],
+)

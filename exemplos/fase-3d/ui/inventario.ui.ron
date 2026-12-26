@@ -1,0 +1,52 @@
+// Inventário do jogador: grade de itens ligada ao inventário da entidade "jogador".
+// Confirmar num item emite UsarItem(id); as sementes vêm da variável de jogo.
+(
+    version: 1,
+    telas: [
+        (
+            id: "inventario",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(1180),
+                altura: Fixo(820),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        altura: Preencher,
+                        espacamento: 24,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Linha((
+                                alinhamento: Centro,
+                                filhos: [
+                                    Texto((texto: "Inventário", estilo: "subtitulo")),
+                                    Espaco((largura: Preencher)),
+                                    Texto((texto: "Sementes: ${var.sementes} de 3", estilo: "secao")),
+                                ],
+                            )),
+                            ListaItens((
+                                id: "itens",
+                                entidade: "jogador",
+                                colunas: 6,
+                                tamanho_celula: (164, 164),
+                                espacamento: 16,
+                                altura: Preencher,
+                                vazio: "A mochila está vazia.",
+                            )),
+                            Linha((
+                                filhos: [
+                                    Texto((texto: "${inventario.jogador.quantidade} tipos de item", estilo: "rodape")),
+                                    Espaco((largura: Preencher)),
+                                    Botao((id: "inventario_voltar", texto: "Voltar", largura: Fixo(240), acao: Voltar)),
+                                ],
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

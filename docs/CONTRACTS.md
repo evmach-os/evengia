@@ -1,0 +1,396 @@
+# Evengia — Contratos entre módulos
+
+Fonte da verdade para quem implementa um módulo: nomes, formatos, endereços e fronteiras do código
+atual (versão 2). Como as peças funcionam por dentro está em [`ARQUITETURA.md`](ARQUITETURA.md); os
+campos de cada arquivo, em [`FORMATOS.md`](FORMATOS.md).
+
+## 1. Módulos e dependências
+
+As dependências só apontam para baixo. Um módulo nunca importa um que esteja acima dele. A coluna da
+direita é o `[dependencies]` de cada `Cargo.toml` (sem as de teste).
+
+| Crate (pasta `crates/`) | Responsabilidade | Depende de |
+| --- | --- | --- |
+| `pastas` | Onde ficam os dados do usuário (`EVENGIA_DADOS`, `portatil.txt` ou `%APPDATA%\Evengia`); só ela procura a pasta. Em desenvolvimento, a árvore de que o programa foi compilado | nada da engine |
+| `sim-core` | Partículas, restrições, solver XPBD (CPU de referência + GPU), sono, passo, determinismo | nada da engine |
+| `materials` | Tabelas de material (RON), transições, compostos, recarga a quente | `sim-core` |
+| `visual` | Malha, material PBR, textura, esqueleto, clipe e formas de expressão (só dados) | `sim-core` |
+| `rigid` | Corpos rígidos, juntas, personagem e veículo sobre o Rapier, em 3D e 2D | `sim-core`, `visual` |
+| `blender` | Localizar, abrir e comandar o Blender pelo add-on próprio | `visual` |
+| `motor` | Cliente gRPC do motor-llm: conversa, imagem, 3D, voz, transcrição, música, efeitos, modelos | nada da engine |
+| `sim-lod` | Níveis de detalhe, regiões, agregação, streaming | `sim-core`, `materials` |
+| `nav` | Campos de navegação, caminhos 2D/3D, rotas no agregado | `sim-core`, `materials`, `sim-lod` |
+| `bodies` | Esqueleto, músculos (Hill), carne, gerador de corpos, equilíbrio, sensores, animação como alvo | `sim-core`, `materials` |
+| `generators` | SDF, terreno, árvores, rochas, construções, `ParticleAsset` | `sim-core`, `materials`, `bodies` |
+| `import` | Modelos com malha (GLB, glTF, FBX, OBJ, `.blend`), `.mhm`, `.osim`, voxelização, caches, observador de arquivos | `sim-core`, `materials`, `bodies`, `generators`, `visual`, `blender` |
+| `world` | Cena autoral, `World` e extensões, quadro publicado, snapshot, replay, clima, prefabs, projeto, histórico de edição | `sim-core`, `materials`, `sim-lod`, `bodies`, `generators`, `import`, `visual`, `rigid` |
+| `game` | Regras da fase: gatilhos, objetivos, combate, inimigos, sobrevivência, corrida, sensores, diálogo, controles | `world`, `bodies`, `sim-core` |
+| `ui` | Interface do jogo em `*.ui.ron` | `world` |
+| `render` | wgpu: partículas, superfícies, modelos, sprites, emissores, luzes, câmeras, depuração | `world`, `visual`, `import`, `bodies`, `generators`, `materials`, `sim-core` |
+| `audio` | Sons físicos e de regra, música dinâmica, vozes, mixagem | `world`, `materials`, `sim-core` |
+| `api` | `Engine` em processo, gRPC local, memória compartilhada, navegação no mundo, adaptador do ModBridge | `pastas`, `world`, `game`, `nav`, `sim-lod`, `sim-core` |
+| `exportar` | Exportação do jogo para Windows, procedência e licenças | `world`, `import` |
+| `agents` | Agentes, neuroevolução, ONNX; com `construcao` (padrão), teste de fases e construção assistida | `sim-core`, `bodies`, `world`, `materials`, `sim-lod`; opcionais: `motor` (`llm`), `api`, `game`, `nav` (`construcao`) |
+| `agents-py` | Módulo Python `evengia_gym` | `agents` |
+| `runtime` | Bin `evengia-runtime` (feature padrão `jogo`) e a biblioteca `runtime::controle`, o protocolo do canal de controle, que não depende de crate da engine | com `jogo`: `render`, `audio`, `game`, `api`, `scripts`, `agents`, `world`, `ui`, `sim-core`, `exportar`, `import`, `motor` |
+| `mcp` | Servidor MCP, permissões, tarefas longas, desfazer de arquivos, livro de gastos | `api`, `scripts`, `world`, `game`, `ui`, `materials`, `bodies`, `generators`, `audio`, `sim-core`, `runtime` (só a biblioteca), `exportar`, `visual`, `blender`, `import`, `motor`; opcional: `agents` (`ia`, padrão) |
+| `estudio` | Agente que cria jogos: conversa, ferramentas, orçamento, verificação | `motor`, `mcp`, `api`, `world`, `agents` |
+| `exemplos-verif` | Verificação dos exemplos e dos modelos de jogo; tocador de `*.partida.ron` | `pastas`, `import`, `world`, `game`, `api`, `ui`, `materials`, `audio`, `agents`, `generators`, `sim-core`, `sim-lod` |
+| `editor` | Bin `evengia-editor` | `render`, `api`, `scripts`, `world`, `game`, `import`, `materials`, `motor`, `blender`, `estudio`, `mcp`, `ui`, `audio`, `exportar`, `runtime` (só a biblioteca), `agents`, `sim-core`, `generators` |
+| `cli` | Bins `evengia` e `evengia-mcp` | `api`, `scripts`, `mcp`, `exportar`, `motor`, `estudio`, `exemplos-verif`, `agents`, `world`, `game`, `render`, `generators`, `sim-core` |
+| `scripts` | Scripts do jogo no processo: C# (hostfxr), Lua e TypeScript ([CONTRATO-SCRIPTS.md](CONTRATO-SCRIPTS.md)) | `api`, `world` |
+| `scripting/` (C#) | Host Roslyn com hot reload (`Evengia.ScriptHost`) e SDK (`Evengia.Sdk`) | carregado por `scripts` |
+
+Regras:
+
+- `sim-core` não conhece render, editor, jogo nem IA e roda sozinho headless.
+- `render` e `audio` só leem o quadro publicado (§15); nenhuma lógica de jogo ou simulação mora neles.
+- Tudo que scripts, IA, editor, ModBridge e MCP fazem passa por `api`. Se algum precisar de algo,
+  vira chamada da `api`, não acesso direto ao `world`.
+- Toda IA de linguagem e de geração passa por `motor`. `agents::llm` é reexportação de `motor::llm`.
+- `mcp` e `agents` não podem depender de `estudio` (fecharia um ciclo).
+- Formatos de arquivo têm número de versão e leitura conferida (§18).
+- Bevy fica só na casca: o editor usa `bevy_ecs` para o seu modelo de entidades de interface;
+  janela e app vêm do `eframe` (winit + wgpu).
+- Dependências externas só pelo `[workspace.dependencies]` do `Cargo.toml` da raiz. Licença
+  permissiva; nada de GPL ligado à engine (o add-on do Blender é GPL e roda em outro processo).
+
+## 2. Convenções
+
+- Unidades SI: metros, quilogramas, segundos, newtons; temperatura em °C; ângulos em radianos no
+  código e em graus só em câmeras e dados de autor.
+- Eixos: Y para cima, mão direita. Modo 2D: plano travado em `z = plane_z` (0), X horizontal,
+  Y vertical; toda partícula tem `z = plane_z` e `vz = 0`.
+- Determinismo: nada de `HashMap`/`HashSet` com iteração que afete o resultado (use `BTreeMap`,
+  `Vec` ordenado ou `IndexMap`); nada de relógio do sistema na simulação; todo sorteio sai de
+  `sim_core::DetRng`. Paralelismo só onde a ordem das somas é fixa.
+- Texto de interface, logs, comentários e documentação em português do Brasil.
+- Sem `unwrap()` em caminho de usuário (arquivos, rede, entrada); erros com `thiserror` nos
+  crates de biblioteca e `anyhow` nos binários.
+- Validação de toda mudança: a sequência do `CLAUDE.md` e o validador de esquema dos arquivos
+  (`evengia validar`, apelido `validate`).
+- Frente de modelos, personagens, veículos e câmeras: **-Z**. O importador vira o glTF (frente +Z).
+  Os corpos simulados do `bodies` continuam com a frente em +X no referencial deles.
+- Testes: unitários em módulos `testes` (`#[cfg(test)]`), integração e aceite em `crates/<crate>/tests/`
+  (critérios do solver em `crates/sim-core/tests/aceite.rs`), tudo em `cargo test --workspace`.
+  Cada módulo continua entregando exemplos executáveis (`cargo run -p <crate> --example ...`)
+  que montam a cena da fase; os projetos de exemplo são conferidos por
+  `cargo run -p exemplos-verif --release --example verificar_projetos` (inclusive os modelos de jogo).
+- **Nunca abrir laço paralelo com trava na mão** (`Mutex`, `RwLock`, `OnceLock::get_or_init`, `LazyLock`). Enquanto
+  espera o próprio laço, a thread do rayon pega trabalho de outro; se ele pedir a mesma trava, ela para para sempre e
+  leva as outras. Calcule fora da trava e só guarde com ela, e prepare antes do laço o que é montado na primeira
+  consulta (ex.: a grade de vizinhança, `SpatialGrid::montar_agora`). Teste de concorrência tem prazo: falha, não pendura.
+
+## 3. `sim-core`
+
+Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId`, `Constraints`,
+`MaterialId`, `MaterialTable`, `Phase`, `StaticCollider`, `ColisorMovel`, `CampoDistancia`,
+`ImpulsoColisor`, `ForceField`, `SimEvent`, `SimMetrics`, `DetRng`, `Transform`, `Aabb`.
+
+- `Sim::step()` avança `config.dt` em subpassos, em ordem fixa ([ARQUITETURA §4.4](ARQUITETURA.md)).
+  O solver é Gauss-Seidel por cores (coloração gulosa determinística), o mesmo na CPU e na GPU.
+- `Sim::state_hash()` compara execuções bit a bit. `Sim` é `Serialize`/`Deserialize`.
+- **Motor** (`sim.motor`): CPU ou GPU é **estado** da simulação. `Sim::escolher_motor` mede as duas em
+  cópias da cena ao abrir (abaixo de 1500 partículas vivas, CPU) e grava a escolha no snapshot e no
+  replay, e os dois voltam nele, sem medir de novo; `definir_motor` a impõe. Em jogo só muda por erro
+  da GPU, com registro no log e o evento `simulacao.motor_trocado`. CPU e GPU não dão o mesmo
+  resultado bit a bit: replay gravado na GPU e aberto sem ela roda na CPU e diz isso
+  (`ReplayReport::outro_motor`).
+- **Quem muda o resultado da simulação sobe `sim_core::REVISAO_FISICA`**, em qualquer crate, no mesmo
+  commit: solver, colisão, nível de detalhe, tudo o que faça a mesma cena com as mesmas entradas dar outro
+  estado. O replay a guarda; tocado em outra revisão, ele roda e avisa que pode divergir
+  (`ReplayReport::outra_fisica`), no Studio, no MCP e no gRPC. Desenho e desempenho não contam.
+- **Teste de determinismo fixa o motor** com `definir_motor`. A medida usa o relógio, e duas aberturas
+  da mesma cena podem escolher motores diferentes.
+- **GPU** (feature `gpu`): um `GpuSolver` por `Sim`, buffers permanentes, envio só do que mudou. A
+  leitura tem atraso fixo de um passo: cada `step` aplica o passo lançado no anterior e lança o próximo.
+- **Dispositivo**: `sim_core::gpu::Contexto`, dividido com o render por
+  `Contexto::definir_compartilhado`, chamado **antes** de abrir a cena. `Sim::posicoes_gpu(passo)`
+  devolve o buffer de posições (`vec4`: xyz e raio).
+- **Sono** (`SimConfig::sono`): ilhas de partículas ligadas ou em contato dormem depois de
+  `tempo_sono` (0,5 s) abaixo de `limiar_sono` (0,03 m/s) e acordam por contato, força, calor, edição ou colisor móvel.
+- **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
+- **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
+  `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
+  (`CampoPosto` sobre um `CampoDistancia`).
+
+**Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
+raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
+recipiente sente a **massa das partículas**, como sente a da areia: calibre balanças, cochos e contrapesos por
+ela. Num recipiente que boia, o que está dentro conta pelo **cubo**, a mesma conta do empuxo de fora; assim o
+barco afunda quando enche. Só retém água e ar o vão fechado por baixo e pelos lados, até a borda mais baixa na
+direção atual do corpo; vale para campo de distância e para corpo de várias formas (`Decomposto`), com furos
+menores que 1/28 do maior lado contando como fechados.
+
+## 4. `materials`
+
+- Arquivo `*.material.ron`, um material por arquivo (`MaterialDef`, com `version: 1`).
+  Biblioteca padrão em `assets/materials/`; materiais do projeto em `<projeto>/materiais/`
+  (substituem os padrão de mesmo nome).
+- O que a engine não conhece num `*.material.ron`:
+
+  | Caso | O que acontece |
+  |---|---|
+  | campo desconhecido | aviso com arquivo, linha e campo; o resto do arquivo vale |
+  | nome a uma letra (ou duas vizinhas trocadas) de um campo que existe | arquivo recusado |
+  | `version` mais nova | arquivo recusado |
+  | valor inválido | arquivo recusado |
+
+  Os avisos e recusas aparecem em Problemas no Studio, na faixa de erros do jogo de desenvolvimento e no
+  `evengia validar` (código `material-campo-desconhecido` para os dois primeiros casos); no jogo exportado,
+  só no registro. Com um campo desconhecido, o jogo não é exportado, e nenhuma ferramenta regrava o arquivo
+  por cima, porque o campo se perderia. Nos pontos de `rheology`, o engano
+  de digitação também só avisa, com o ponto e a linha, e o resto da curva vale: a engine sempre ignorou esse
+  engano ali, e recusar agora faria um material que abre deixar de abrir. A exportação é recusada do mesmo
+  jeito. (Até o `RheologyPoint` do `sim-core` recusar o que não conhece, esses campos seguem sem aviso.) Compostos e regras com campo desconhecido são recusados.
+- Transições em `*.rules.ron` (`assets/rules/transicoes.ron`): `gelo → agua` a 0 °C,
+  `madeira + calor > ignição → brasa + fumaça`, `terra + umidade > 0,4 → lama` etc.
+- Compostos em `*.composite.ron`: camadas por profundidade (`casca`/`cerne`;
+  `pele`/`gordura`/`musculo`).
+- Prefixo `mb:` vindo de Blender/MPFB é removido; nome sem tabela → `desconhecido` (id 0, rosa).
+
+## 5. `bodies`
+
+Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `MuscleDef`,
+`FleshDef`, `BodyParams`, `Species`). Corpos em RON: `*.body.ron`.
+
+## 6. `generators` e `import`
+
+- `generators::ParticleAsset`: paleta de materiais por nome, partículas locais, ligações, grupos
+  rígidos, corpos e marcadores. Spawn com `Transform`.
+- **Partículas**: cache `<projeto>/.evengia/cache/particles/<blake3>.evpart` (postcard + zstd,
+  cabeçalho `EVPA`), invalidado pelo hash da origem e pelas versões do asset e do importador.
+- **Modelos com malha** (`import::modelo`): `carregar(raiz, caminho) -> Arc<visual::Modelo>`. GLB e
+  glTF são lidos direto; FBX, OBJ e `.blend` são convertidos pelo Blender; `forma:<nome>` é gerada.
+  Cache `<projeto>/.evengia/cache/modelos/<blake3>.evmodelo`. O que não cabe no formato vira aviso.
+- Nomes com significado: nó terminado em `_col` é só colisor; `_lod1`, `_lod2`... são níveis de detalhe
+  prontos; nó com `evengia_tipo` (ou `evengia_type`) é marcador e não é desenhado.
+- `import::BancoModelos` guarda modelos e `*.visual.ron` com recarga a quente.
+- `EntityKind::Asset` voxeliza o GLB em partículas; `EntityKind::Modelo` nunca voxeliza.
+
+## 7. `world`
+
+- Cena autoral `*.scene.ron` e prefab `*.prefab.ron` (formato 2). A seção de regras de jogo é genérica
+  no `world` (`Scene<G>`) e tipada no `game`.
+- Snapshot `*.evsnap` (`EVSN`) e replay `*.evreplay` (`EVRP`): cabeçalho legível sem abrir o corpo,
+  corpo postcard comprimido com zstd.
+- Operações do compositor: enum `world::edit::SceneOp` (serde, JSON na `api`), cada uma com
+  desfazer; histórico com autor (`user`, `claude`, `script`, `ai-builder`).
+- Extensões padrão, nesta ordem: `materiais`, `assets`, `corpos`, `rigidos`, `lod`; depois as da `api`
+  (`jogo`, `api`, `nav`) e as extras.
+- `world::Tarefa`: trabalho fora do passo. O passo em que o resultado entra é marcado na hora do
+  pedido, nunca "quando ficar pronto".
+- Projeto portátil: manifesto `projeto.evengia.ron`; caminhos relativos à pasta do projeto; pacote
+  `*.evpack` (zip sem `.evengia/`, caches e temporários).
+
+## 8. `api`
+
+- gRPC local em `127.0.0.1:47960` (`EVENGIA_API`), em dois arquivos do pacote `evengia.v1`:
+  `proto/evengia/v1/engine.proto` (`Engine`, `Simulation`, `Entities`, `Scene`, `Cameras`, `Game`,
+  `Snapshots`, `Media`, `Events`, `Scripts`) e `gameplay.proto` (`Input`, `Audio`, `Ui`, `Physics`,
+  `Animation`, `Gameplay`). `Input` e `Ui` dependem da janela, que preenche `api::PonteJogo`.
+- **Chave:** cada `GrpcServer` sorteia uma chave de 256 bits e a exige em toda chamada, no metadado
+  `evengia-chave`; sem ela, `UNAUTHENTICATED`. O host de scripts a recebe na primeira linha da entrada
+  padrão (`--chave-stdin`), nunca na linha de comando nem em variável de ambiente. No editor, no runtime
+  de desenvolvimento e no `evengia servidor`, endereço e chave ficam em `<projeto>/.evengia/api.json`
+  (`{"endereco", "chave", "pid"}`; `api-<pid>.json` se outro já atende no projeto), apagado ao fechar e
+  fora do alcance das ferramentas de arquivo do MCP. O jogo exportado não grava o arquivo nem
+  abre porta: os scripts rodam no processo. Em Rust: `api::Acesso` e `api::ChaveApi` (interceptador do
+  cliente). No SDK C#: `EngineClientOptions.Key` e `EngineKey.Find`.
+- Memória compartilhada: arquivo mapeado em `<projeto>/.evengia/shm/particles.bin`, reescrito a
+  cada passo depois do primeiro `OpenSharedMemory`.
+  §8.2 Layout v1 (little-endian): cabeçalho de 64 bytes — `EVSM` (0), versão u32 (4), contador de
+  escrita u64 (8; seqlock: ímpar = escrita em andamento, releia), passo u64 (16), quantidade u32
+  (24), capacidade do arquivo u32 (28), sinais u32 (32; bit 0 = arquivo substituído por um maior no
+  mesmo caminho: reabra), reservado u32 (36), tempo simulado f64 (40), reservado (48..64) —
+  seguido de `count` × (x, y, z, temperatura) em f32 e `count` × u16 de material. O índice é o id
+  da partícula no `Sim`; slot livre tem material `0xFFFF`.
+- Autor das operações de cena: campo `author` do `ApplyOps`; nas chamadas sem esse campo, metadado
+  gRPC `evengia-autor` (padrão `script`). Mudanças do mundo vivo sem operação de cena viajam como
+  `InputEvent::Jogo` com os prefixos `api.`, `rigidos.` e `jogo.` e entram no replay.
+- **Leitura sem travar**: `EngineHandle::quadro()` e `EngineHandle::painel()` (§15). `with`/`with_mut`
+  ficam para edição.
+- **Condições sem trava**: `EngineHandle::avaliar(expr)` responde pelo quadro publicado;
+  `Resposta::Desconhecido` pede a avaliação na engine (`evaluate_bool`).
+- **Captura e som**: `FrameCapture::capture_bgra` para captura contínua; `AudioTap` e
+  `EngineHandle::ler_audio` para a mistura final (hoje só com `--audio-offline` no runtime).
+- **Projetos**: `api::modelos_de_jogo()`, `api::criar_projeto(pasta, nome, modelo)`,
+  `EngineHandle::abrir_projeto`. Os modelos são procurados em `EVENGIA_MODELOS`, em `templates/jogos/`
+  ao lado ou acima do executável e no repositório.
+- **Desfazer com arquivos**: `Engine::editar_arquivos` e `registrar_arquivos`; `iniciar_grupo` e
+  `encerrar_grupo` juntam cena e arquivos num passo só.
+- **Navegação** (extensão `nav`): ação `andar_ate` (params `destino` vec3 ou `alvo` entidade,
+  `distancia`, `max_distancia`, `velocidade`, `seguir`, `perfil`, `parar`); eventos `nav.started`,
+  `nav.arrived`, `nav.failed`, `nav.stopped` e `nav.unreachable` (segue alguém sem caminho até ele: continua
+  tentando). Numa entidade com personagem ela escreve a ação `mover`.
+  Corpo dinâmico e veículo são da física: a navegação nunca grava a pose deles, nenhuma ação os vira
+  (`olhar` num veículo é da câmera), e `andar_ate` sem regra de movimento responde `nav.failed` com
+  `motivo` `movida_pela_fisica`. Para levar um carro, mande `acelerar` e `virar`.
+- **ModBridge** (**alpha**): serve o Control API de `proto/modbridge/v1/control.proto` (cópia do
+  repositório `modbridge`, protocolo 1.9) em `127.0.0.1:47910` (`EVENGIA_MODBRIDGE`). Capacidades e
+  limites em [IA.md §13](IA.md#13-adaptador-nativo-do-modbridge).
+
+### Ritmos
+
+Três ritmos desacoplados:
+
+1. **Simulação** — passo (`dt`) entre as predefinições **100 / 75 / 50 / 33 / 25 / 16 / 10 ms**;
+   abaixo de 10 ms o passo é **livre** (contínuo, resolução 0,5 ms) até o piso técnico de
+   **2 ms**; 100 ms é o teto (`world::ritmo`). Ritmo `EngineConfig::ritmo`: `Adaptativo` (padrão
+   do Editor e do Runtime) ou `Fixo(dt)` (`Fixo(0)` = passo da cena, padrão do Headless e do
+   treino). O governador (`api::RateGovernor`) mede o custo de parede de cada passo numa janela
+   (120 passos) e escolhe o **menor** passo cujo p99 previsto ocupe até 80% do passo ÷
+   velocidade (p99 60 ms → 75 ms); sobe na hora quando o p99 desde a última troca passa do passo
+   ou passos são descartados; desce só depois de 3 s de folga (a espera dobra, até 48 s, quando
+   uma descida é desfeita em menos de 10 s). Com folga sobrando, não desce de 1/60 s, a menos que a cena
+   peça um passo menor, e reserva o tempo que o quadro usa na mesma placa
+   (`EngineHandle::informar_quadro`). Toda troca é a entrada
+   `InputEvent::Sistema { dt_ms }`, gravada no replay e no voltar no tempo; o passo vai no
+   snapshot (`SimConfig`). Subpassos (`world::ritmo::substeps_for`): até o passo base da cena o
+   subpasso `h` fica igual ao da base; acima dele `h` pode crescer linearmente até 2× no teto
+   (troca de precisão documentada; corpos articulados recebem mais subpassos só para si, por `Sim::definir_subpassos`).
+2. **Entradas e salvamento** — o quadro enfileira as entradas do jogador
+   (`EngineHandle::queue_input` / `Engine::queue_input`, sem esperar o passo em andamento); elas
+   são aplicadas e gravadas no começo do próximo passo (latência ≤ 1 passo). Salvamento
+   automático (`EngineConfig::salvamento_automatico`): copia o estado no fim de um passo a cada
+   intervalo e comprime/grava em `snapshots/<nome>_<k>.evsnap` (rodízio) numa thread própria.
+3. **Quadros** — a tela desenha entre os dois últimos passos publicados (§15), com o `alpha` do
+   próprio par, sem esperar o passo. O quadro fica até um passo atrás da simulação.
+
+Métricas: `Engine::rhythm_metrics()` (passo, predefinição ou livre, subpassos, custo p50/p99,
+carga, passos/s, latência média e máxima das entradas, trocas, salvamento) e os campos novos de
+`SimMetrics` (10–18) e `SimState.step_dt_ms` (12) no gRPC.
+
+## 9. `game`
+
+- Regras em dados na seção `game` da cena: campos, efeitos, eventos e condições em
+  [FORMATOS.md §5 e §6](FORMATOS.md#5-seção-de-jogo-game).
+- Pedidos do jogador que passam pelas regras são eventos `jogo.*` (`jogo.atacar`, `jogo.recarregar`,
+  `jogo.equipar`, `jogo.fabricar`, `jogo.comprar`, `jogo.vender`, `jogo.construir`, `jogo.usar_item`,
+  `jogo.largar`...). `game::comando` devolve o resultado ou o motivo da recusa; na tela, a recusa é
+  o evento `game.refused`.
+- UI de jogo: `*.ui.ron`, recarga a quente.
+- Controles: ações nomeadas, globais em `<projeto>/controles.ron`, extras por fase na cena; escolhas do
+  jogador em `%APPDATA%/Evengia/<projeto>/controles.ron`.
+
+## 10. `mcp`
+
+- `.mcp.json` do modelo de projeto registra o servidor `evengia` (comando `evengia-mcp`, stdio, bin do
+  crate `cli`). Ele conecta ao editor aberto pelo HTTP local (`127.0.0.1:47961`, anunciado em
+  `<projeto>/.evengia/editor.json`) ou abre a engine em modo headless.
+- Permissão por grupo (`permitir`, `confirmar`, `bloquear`), modo somente leitura e, só pelo usuário,
+  modo autônomo. O que age fora da pasta do projeto pede confirmação sempre.
+- Edições de cena e de arquivo entram no mesmo desfazer, com autor `claude`.
+- `mcp::Catalogo` oferece as mesmas ferramentas em processo, com as mesmas permissões e histórico.
+- Catálogo, permissões e segurança em [MCP.md](MCP.md).
+
+## 11. IA de linguagem e geração (motor-llm)
+
+- Contrato `proto/motorllm/v1/motorllm.proto` (protocolo 8). Endereço: pipe `\\.\pipe\motor-llm`
+  (preferido) ou `127.0.0.1:47950`; variável `MOTORLLM_ENDERECO` (`pipe://nome` ou
+  `tcp://host:porta`, só nesta máquina). Motor mais antigo: `ErroMotor::RecursoAusente`.
+- Tudo opcional: sem o motor, a engine funciona e a construção assistida usa o planejador por regras.
+- O motor roda aqui, mas o **modelo pode ser online**: cada resposta traz `Origem` e `Custo`.
+- Modelo por função (`Funcao`: conversa, imagem, modelo 3D, voz, transcrição, música, efeitos) em
+  `<projeto>/.evengia/ia-modelos.json`; `Escolha::Padrao` não envia modelo.
+- `motor::Fiscal` autoriza toda conversa e geração. **Sem fiscal, o `Motor` recusa** o que não roda
+  comprovadamente neste computador.
+- `mcp::Consentimento` é o único livro de gastos do projeto (modo autônomo, teto em dólares e tokens,
+  gasto e reservas), em `%APPDATA%/Evengia/ia/<blake3 do caminho>.ron`, fora da pasta do projeto.
+  Geração reserva o custo antes; sem teto, nada pago passa. Conversa sem preço conhecido conta só
+  tokens e exige limite deles; geração sem preço conhecido é recusada.
+- Nenhuma ferramenta MCP muda o teto ou o modo autônomo, baixa modelo, aceita licença ou decide o uso
+  online.
+
+## 12. Portas e arquivos
+
+| O quê | Endereço / caminho |
+| --- | --- |
+| API gRPC | `127.0.0.1:47960` (jogo exportado: porta livre), chave por execução em `<projeto>/.evengia/api.json` |
+| MCP HTTP | `127.0.0.1:47961` |
+| ModBridge Control API (adaptador) | `127.0.0.1:47910` |
+| motor-llm | `\\.\pipe\motor-llm` ou `127.0.0.1:47950` |
+| Canal de controle do jogo aberto | `127.0.0.1`, porta livre, chave por sessão em `EVENGIA_CONTROLE_CHAVE` |
+| Blender | `127.0.0.1`, porta livre, chave por sessão |
+| Estado do editor aberto | `<projeto>/.evengia/editor.json` |
+| Caches, snapshots, replays, sessões do estúdio | `<projeto>/.evengia/` (fora do pacote) |
+| Decisões do usuário sobre IA e gastos | `%APPDATA%/Evengia/ia/` |
+
+A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas-e-arquivos).
+
+## 13. `blender` e `exportar`
+
+- **Blender** 5.0 ou mais novo, achado por `EVENGIA_BLENDER`, pelo caminho de Ferramentas
+  externas do editor ou sozinho, nesta ordem. O add-on
+  `tools/evengia-blender/` (GPL, processo separado; `EVENGIA_BLENDER_ADDON` troca a pasta) recebe JSON por linha. Operações
+  e argumentos em `tools/evengia-blender/operacoes.json`. Móveis e construções saem por receita (`peca.montar`,
+  `peca.mudar`, `peca.levar`; medidas em `receitas.json`, os dois arquivos feitos por `gerar_catalogo.py`): a ficha
+  fica na propriedade `evengia_peca` do objeto, e o que mudou é medido na malha. `python.executar` só roda com o modo autônomo
+  ou confirmação.
+- **Exportar** (`exportar::exportar`): pasta com `<Nome>.exe`, `jogo.ron`, `dados.evpack`, `assets/`,
+  `scripts/` (se houver C#, só a DLL compilada) e `LICENCAS.txt`. O jogo exportado não abre canal de
+  controle nem ModBridge e só aceita `--janela`, `--qualidade`, `--placa` e `--sem-vsync`.
+- **Procedência**: `<projeto>/assets/procedencia.ron`. Restrição ou licença desconhecida gera aviso ao
+  gerar e ao exportar, sem bloquear.
+
+## 14. Entidades híbridas
+
+- `EntityKind::Modelo`, `Sprite` e `Emissor` (`world::scene::hibrido`;
+  [FORMATOS.md §4.9](FORMATOS.md#49-modelos-sprites-e-emissores)). A extensão `rigidos` mantém o mundo
+  rígido no mesmo `dt` do `Sim` e entra no snapshot, no replay e no hash. Emissor é só visual.
+- **Acoplamento**: corpo com `particulas: true` vira colisor do `Sim`; o impulso das partículas volta
+  ao corpo. Terreno, construções e partículas sólidas viram colisores rígidos, refeitos só onde mudaram.
+- **Consultas** (`World` e `Engine`): `raio`, `varredura`, `sobreposicao`, `sobreposicao_caixa`,
+  `no_chao`, `velocidade`. **Comandos** (entram no replay): `impulso`, `impulso_em`,
+  `definir_velocidade`, `teleportar`, `tocar_animacao`, `parar_animacao`, `encaixar`, `desencaixar`,
+  `definir_expressao`. De um quadro, enfileire `api::hibrido::comando_*` com `queue_input`.
+- **Ações** de personagem: `mover`, `olhar`, `pular`, `correr`, `agachar`, `subir`; de veículo:
+  `acelerar`, `virar`, `frear` ou `freio_mao`, `desvirar`.
+- **Eventos**: `contato.inicio`, `contato.fim`, `sensor.entrou`, `sensor.saiu`, `animacao.fim`,
+  `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `veiculo.desvirou`, `entity.lost`.
+- Longe dos focos (`distancia_suspensao`, 45 m por padrão) e fora das regiões ativas, o corpo fica suspenso; a etiqueta ou
+  propriedade viva `sempre_ativo` o mantém.
+
+## 15. Quadro publicado
+
+Ao fim de cada passo a simulação publica um `Arc<QuadroMundo>` (`world::quadro`).
+`EngineHandle::quadro() -> QuadroPar` devolve o último e o anterior sem esperar a trava.
+
+- Pegue o par **uma vez por quadro** e use o mesmo `par.alpha()` na câmera, na extração e na interface.
+- Por passo: partículas, estado das entidades, modelos, sprites, emissores, luzes, matrizes, clima,
+  relógio e sons. Em `Versao<T>`, compartilhado e com número de revisão: materiais, terreno, entidades,
+  grupos, conteúdo fora do `Sim`.
+- `par.atual.jogo::<api::QuadroJogo>()` traz o que a interface do jogo mostra.
+- `posicoes_gpu` só vem quando as posições da placa são exatamente as do quadro.
+- Extensões completam o quadro em `WorldExtension::publicar`. Nada dele volta para a simulação.
+- `EngineHandle::painel() -> Arc<Painel>`: cena autoral, histórico, métricas e scripts, para o editor.
+
+## 16. Render
+
+- `render::extract_quadro(&QuadroPar, &ExtractOptions, &mut ExtractCache) -> RenderScene`.
+  `extract_scene(&World)` é atalho para ferramentas sem janela.
+- Placa: a mais potente, ou a que contém o nome dado (`EVENGIA_PLACA`, `--placa`, opções do jogador).
+- Qualidades `baixa`, `media` (padrão), `alta`, `ultra` e `auto` (começa em `alta` e ajusta a escala de
+  resolução). Os nomes antigos (`baixo`, `medio`, `alto`) são aceitos.
+- Meta: 1920×1080, 99% dos quadros em até 16,7 ms; `alta` na RTX 3080 Ti e `media` na GTX 1660 Super.
+  Resultado: a medir (fase 11).
+
+## 17. Estúdio e teste automático
+
+- `estudio::Estudio`: o agente do chat do editor. Usa o `mcp::Catalogo` em processo; registra cada
+  sessão em `<projeto>/.evengia/estudio/<id>/`.
+- **Critério de pronto**: medido pela engine, não declarado pelo modelo ([IA.md §10](IA.md)).
+- Dois formatos de teste jogado: `testes/*.partida.ron` (intenções; `evengia playtest --gravadas`,
+  `exemplos-verif`) e `testes/*.roteiro.json` (entradas reais na janela; `jogo_roteiro` e o estúdio).
+
+## 18. Versões de formato
+
+| Versão atual | Formatos |
+| --- | --- |
+| 1 | manifesto, material, composto, regras, corpo, gerador, UI, controles, música, `*.visual.ron`, procedência, partida, pacote, contêiner do snapshot, memória compartilhada |
+| 2 | cena e prefab, replay, simulação (`SIM_FORMAT_VERSION`), `ParticleAsset` |
+| 3 | modelo em cache (`visual::VERSAO_FORMATO`) |
+
+Cenas e prefabs antigos são migrados na leitura. Snapshots de outra versão da simulação e replays do
+formato 1 **não** abrem: o erro diz a versão, e o arquivo é preservado. Tabela completa em
+[FORMATOS.md §2](FORMATOS.md#2-versões).

@@ -1,0 +1,25 @@
+// MCP com o editor aberto: o roteiro abre o projeto e espera; nesse meio tempo um cliente MCP
+// (o Claude Code, ou `curl` como em `mcp_cliente.sh`) chama as ferramentas pelo HTTP local
+// 127.0.0.1:47961 (anunciado em <projeto>/.evengia/editor.json). Depois o roteiro confere que a
+// nuvem criada pelo Claude está na cena e no histórico marcada como "Claude", desfaz com o
+// mesmo desfazer do editor (Ctrl+Z) e salva os prints.
+(
+    saida: Some("{temp}/evengia-roteiro-mcp"),
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-mcp-projeto", nome: "MCP", substituir: true),
+        Esperar(10),
+        Log("pronto para o cliente MCP"),
+        MostrarAba("Claude"),
+        EsperarSegundos(40.0),
+        PrintJanela("01_painel_claude.png"),
+        Conferir(Existe("nuvem_claude")),
+        MostrarAba("Historico"),
+        Esperar(4),
+        PrintJanela("02_historico_claude.png"),
+        Desfazer,
+        Esperar(6),
+        Conferir(NaoExiste("nuvem_claude")),
+        PrintJanela("03_desfeito.png"),
+        Sair,
+    ],
+)

@@ -1,0 +1,10 @@
+// Tronco de árvore: casca nos primeiros 2 cm a partir da superfície, cerne no resto.
+Composite(
+    version: 1,
+    name: "tronco",
+    display_name: "Tronco de árvore",
+    layers: [
+        (material: "casca", max_depth: Some(0.02)),
+        (material: "cerne", max_depth: None),
+    ],
+)

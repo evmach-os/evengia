@@ -1,0 +1,13 @@
+// Vence o Barranco da Lama: o piloto automático no limite passa o atoleiro quatro vezes (cerca de
+// 71 s de corrida) e chega em primeiro.
+(
+    version: 1,
+    cena: Some("cenas/pista2.scene.ron"),
+    espera: Vitoria,
+    limite_s: 200.0,
+    passos: [
+        Pilotar(corrida: "gp_barranco", habilidade: 1.0),
+        Esperar(condicao: "race_lap('jogador', 'gp_barranco') >= 1", limite_s: 80.0),
+        Esperar(condicao: "race_finished('jogador', 'gp_barranco')", limite_s: 180.0),
+    ],
+)

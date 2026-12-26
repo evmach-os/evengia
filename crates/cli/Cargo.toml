@@ -1,0 +1,59 @@
+[package]
+name = "cli"
+description = "CLI evengia: projeto novo, headless, validação, empacotamento, benchmark, teste de fases e servidor MCP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "evengia"
+path = "src/main.rs"
+
+# Servidor MCP do Claude Code (registrado no `.mcp.json` dos projetos). Fica aqui, e não no
+# crate `mcp`, porque precisa do render para os prints no modo headless.
+[[bin]]
+name = "evengia-mcp"
+path = "src/bin/evengia-mcp.rs"
+
+[features]
+default = ["ia"]
+# Liga as ferramentas MCP de IA (rascunho de fase, playtest, experimentos) do crate `agents`.
+ia = ["mcp/ia"]
+
+[dependencies]
+api = { workspace = true }
+scripts = { workspace = true }
+mcp = { workspace = true }
+exportar = { workspace = true }
+motor = { workspace = true }
+estudio = { workspace = true }
+# Só o tocador das partidas gravadas (`testes/*.partida.ron`), para o `evengia playtest --gravadas`.
+exemplos-verif = { workspace = true }
+agents = { workspace = true }
+world = { workspace = true }
+pastas = { workspace = true }
+game = { workspace = true }
+render = { workspace = true }
+generators = { workspace = true }
+materials = { workspace = true }
+sim-core = { workspace = true, features = ["gpu"] }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true }
+walkdir = { workspace = true }
+zip = { workspace = true }
+parking_lot = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

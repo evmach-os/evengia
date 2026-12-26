@@ -1,0 +1,8 @@
+// Machado como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Machado no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_machado.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(2.6), forma: Caixa((0.2, 0.43, 0.03)), centro: (0.0, 0.12, 0.0)))))),
+    ],
+)

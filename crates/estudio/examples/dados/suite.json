@@ -1,0 +1,1612 @@
+[
+ {
+  "ferramenta": "engine_info",
+  "pedido": "Qual é a versão da engine que está rodando? Consulte as informações da engine.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "projeto_info",
+  "pedido": "Resuma este projeto: nome, cenas e pastas.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "cena_ler",
+  "pedido": "Leia a cena aberta inteira e me diga o que há nela.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "entidades_listar",
+  "pedido": "Liste os objetos da cena.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "entidade_inspecionar",
+  "pedido": "Mostre os detalhes do objeto `caixote`.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "corpo_inspecionar",
+  "pedido": "Inspecione o corpo da `criatura`: massa, estado e músculos.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "particulas_ler",
+  "pedido": "Que partículas existem perto do ponto [0, 0, 0], num raio de 2 metros?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "material_inspecionar",
+  "pedido": "Mostre as propriedades do material `pedra`.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "simulacao_estado",
+  "pedido": "Como está a simulação agora: tempo, quantidade de partículas?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "logs_ler",
+  "pedido": "Leia as últimas mensagens do log.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "historico_edicao",
+  "pedido": "Que mudanças foram feitas na cena até agora? Veja o histórico de edição.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "cameras_listar",
+  "pedido": "Quais câmeras existem na cena?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_estado",
+  "pedido": "Qual é o estado do jogo: objetivos, variáveis e jogador?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_avaliar",
+  "pedido": "Avalie a expressão `1 + 2 > 2` nas regras do jogo e diga o resultado.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "snapshots_listar",
+  "pedido": "Liste os instantâneos (snapshots) salvos.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "scripts_estado",
+  "pedido": "Como estão os scripts do projeto? Veja o estado deles.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "eras_linha_do_tempo",
+  "pedido": "Mostre a linha do tempo das eras.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "guia",
+  "pedido": "Consulte o guia da engine e me diga como declarar gatilhos.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "licencas_listar",
+  "pedido": "Que licenças têm os arquivos do projeto?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "modelos_de_jogo",
+  "pedido": "Quais modelos de jogo prontos existem?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "modelo_colocar",
+  "pedido": "Coloque uma esfera com o id `bola` na posição [3, 0, 2].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "bola"
+    },
+    "contem": "bola"
+   }
+  ]
+ },
+ {
+  "ferramenta": "sprite_colocar",
+  "pedido": "Coloque a imagem `assets/moeda.png` como sprite, id `moeda_1`, em [2, 1, 0].",
+  "preparo": [
+   {
+    "nome": "asset_imagem",
+    "args": {
+     "descricao": "a gold coin",
+     "largura": 256,
+     "altura": 256,
+     "transparente": true,
+     "nome": "moeda"
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "moeda_1"
+    },
+    "contem": "Sprite"
+   }
+  ]
+ },
+ {
+  "ferramenta": "emissor_criar",
+  "pedido": "Crie um emissor de fumaça cinza com id `fumaca` em [0, 1, 0].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "fumaca"
+    },
+    "contem": "fumaca"
+   }
+  ]
+ },
+ {
+  "ferramenta": "cena_aplicar_ops",
+  "pedido": "Numa única chamada com várias operações, mova o `caixote` para [3, 0.5, 0] e renomeie-o para `Baú`.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "caixote"
+    },
+    "contem": "Baú"
+   }
+  ]
+ },
+ {
+  "ferramenta": "prefab_colocar",
+  "pedido": "Coloque o prefab `prefabs/casa.prefab.ron` com id `casa_1` em [10, 0, 4].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "casa_1"
+   }
+  ]
+ },
+ {
+  "ferramenta": "entidade_mover",
+  "pedido": "Mova o `caixote` para a posição [7, 0.5, 1].",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "caixote"
+    },
+    "contem": "7"
+   }
+  ]
+ },
+ {
+  "ferramenta": "entidade_remover",
+  "pedido": "Remova o objeto `caixote` da cena.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "caixote"
+   }
+  ]
+ },
+ {
+  "ferramenta": "entidade_propriedade",
+  "pedido": "No objeto `caixote`, mude a propriedade `transform.translation.y` para 1.5.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "caixote"
+    },
+    "contem": "1.5"
+   }
+  ]
+ },
+ {
+  "ferramenta": "entidade_renomear",
+  "pedido": "Renomeie o objeto `caixote` para `Caixote velho`.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "caixote"
+    },
+    "contem": "Caixote velho"
+   }
+  ]
+ },
+ {
+  "ferramenta": "material_pintar",
+  "pedido": "Pinte com o material `lama` a região de [-1, -1, -1] a [1, 1, 1].",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "ambiente_definir",
+  "pedido": "Mude o ambiente: a cena deve começar às 17.5 horas.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "17.5"
+   }
+  ]
+ },
+ {
+  "ferramenta": "fonte_criar",
+  "pedido": "Crie uma nuvem de chuva com id `chuva_leve` em [0, 20, 0].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "chuva_leve"
+    },
+    "contem": "chuva_leve"
+   }
+  ]
+ },
+ {
+  "ferramenta": "luz_criar",
+  "pedido": "Crie uma luz pontual amarela com id `tocha` em [0, 2, 0].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "tocha"
+    },
+    "contem": "tocha"
+   }
+  ]
+ },
+ {
+  "ferramenta": "camera_definir",
+  "pedido": "Crie uma câmera em terceira pessoa com id `cam_nova` seguindo a `criatura`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cameras_listar",
+    "args": {},
+    "contem": "cam_nova"
+   }
+  ]
+ },
+ {
+  "ferramenta": "camera_ativar",
+  "pedido": "Ative a câmera `cam_criatura`.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "marcador_criar",
+  "pedido": "Crie um marcador de início com id `nascimento` em [0, 0, 5].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "nascimento"
+   }
+  ]
+ },
+ {
+  "ferramenta": "cena_nova",
+  "pedido": "Crie uma cena nova em `cenas/fase9.scene.ron` chamada `Fase 9`, em 3D, com chão.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "cenas"
+    },
+    "contem": "fase9"
+   }
+  ]
+ },
+ {
+  "ferramenta": "cena_salvar",
+  "pedido": "Salve a cena.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "cena_carregar",
+  "pedido": "Abra a cena `cenas/criatura_lama.scene.ron`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "projeto_info",
+    "args": {},
+    "contem": "criatura_lama"
+   }
+  ]
+ },
+ {
+  "ferramenta": "desfazer",
+  "pedido": "Desfaça a última mudança da cena.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "nao_contem": "caixote"
+   }
+  ]
+ },
+ {
+  "ferramenta": "refazer",
+  "pedido": "Refaça a mudança que foi desfeita.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   },
+   {
+    "nome": "desfazer",
+    "args": {}
+   }
+  ],
+  "depois": [
+   {
+    "nome": "entidades_listar",
+    "args": {},
+    "contem": "caixote"
+   }
+  ]
+ },
+ {
+  "ferramenta": "snapshot_salvar",
+  "pedido": "Salve um instantâneo da simulação com o nome `antes`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "snapshots_listar",
+    "args": {},
+    "contem": "antes"
+   }
+  ]
+ },
+ {
+  "ferramenta": "snapshot_carregar",
+  "pedido": "Volte ao instantâneo `antes`.",
+  "preparo": [
+   {
+    "nome": "snapshot_salvar",
+    "args": {
+     "nome": "antes"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "sdf_criar",
+  "pedido": "Crie uma forma SDF: uma caixa de pedra com id `bloco`, meias medidas [1, 0.5, 1], em [0, 0.5, 6].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "bloco"
+    },
+    "contem": "bloco"
+   }
+  ]
+ },
+ {
+  "ferramenta": "sdf_editar",
+  "pedido": "Edite a forma SDF `bloco`: faça um furo esférico de raio 0.4 no centro.",
+  "preparo": [
+   {
+    "nome": "sdf_criar",
+    "args": {
+     "forma": {
+      "Caixa": {
+       "meia": [
+        1.0,
+        0.5,
+        1.0
+       ]
+      }
+     },
+     "material": "pedra",
+     "posicao": [
+      0,
+      0.5,
+      6
+     ],
+     "id": "bloco"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "terreno_gerar",
+  "pedido": "Gere um terreno com id `colinas`, 64 por 64 metros, com 4 metros de altura.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "colinas"
+   }
+  ]
+ },
+ {
+  "ferramenta": "arvore_gerar",
+  "pedido": "Gere um pinheiro de 20 anos com id `pinheiro_1` em [4, 0, -3].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "pinheiro_1"
+    },
+    "contem": "pinheiro_1"
+   }
+  ]
+ },
+ {
+  "ferramenta": "rocha_gerar",
+  "pedido": "Gere uma rocha com id `rocha_1` em [2, 0, 1].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "rocha_1"
+    },
+    "contem": "rocha_1"
+   }
+  ]
+ },
+ {
+  "ferramenta": "corpo_gerar",
+  "pedido": "Gere um corpo humano com id `pessoa` em [5, 0, 5].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "pessoa"
+    },
+    "contem": "pessoa"
+   }
+  ]
+ },
+ {
+  "ferramenta": "gerador_criar",
+  "pedido": "Crie um gerador do tipo `plano`, id `chao_novo`, com o material `terra`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "chao_novo"
+   }
+  ]
+ },
+ {
+  "ferramenta": "modelo_importar",
+  "pedido": "Importe para a cena o modelo `assets/amostras/cena.glb` com id `peca` em [3, 0, 0].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "entidade_inspecionar",
+    "args": {
+     "id": "peca"
+    },
+    "contem": "peca"
+   }
+  ]
+ },
+ {
+  "ferramenta": "mundo_gerar",
+  "pedido": "Gere um mundo novo inteiro, com semente 7.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "material_criar",
+  "pedido": "Crie um material novo chamado `tijolo_azul` a partir da `pedra`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "material_inspecionar",
+    "args": {
+     "material": "tijolo_azul"
+    },
+    "contem": "tijolo_azul"
+   }
+  ]
+ },
+ {
+  "ferramenta": "visual_criar",
+  "pedido": "Crie um visual chamado `metal_azul`: azul, metálico e pouco rugoso.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "metal_azul"
+   }
+  ]
+ },
+ {
+  "ferramenta": "prefab_criar",
+  "pedido": "Transforme o `caixote` num prefab chamado `Caixa simples`.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "caminho": "prefabs"
+    },
+    "contem": "caixa_simples"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_importar",
+  "pedido": "Importe o arquivo `assets/amostras/cena.glb` como `peca`, com a licença CC0.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "peca"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_imagem",
+  "pedido": "Gere a imagem de um escudo de madeira, 256 por 256, com o nome `escudo`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "escudo.png"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_3d",
+  "pedido": "Gere um modelo 3D rascunho a partir da imagem `assets/barril.png`, com o nome `barril`.",
+  "preparo": [
+   {
+    "nome": "asset_imagem",
+    "args": {
+     "descricao": "a wooden barrel, plain white background",
+     "largura": 512,
+     "altura": 512,
+     "nome": "barril"
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "barril.glb"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_aperfeicoar",
+  "pedido": "Melhore a textura do modelo `assets/amostras/cena.glb`: deixe com cara de madeira velha. Grave com o nome `melhor`, usando a imagem `assets/madeira.png` como referência.",
+  "preparo": [
+   {
+    "nome": "asset_imagem",
+    "args": {
+     "descricao": "old wood texture",
+     "largura": 512,
+     "altura": 512,
+     "nome": "madeira"
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "melhor.glb"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_musica",
+  "pedido": "Componha uma música calma de 10 segundos com o nome `calma`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "calma"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_som",
+  "pedido": "Gere o efeito sonoro de uma espada batendo num escudo, 1 segundo, com o nome `golpe`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "golpe"
+   }
+  ]
+ },
+ {
+  "ferramenta": "asset_voz",
+  "pedido": "Gere a fala `Traga o medalhão de volta.` em português, com o nome `fala_1`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "fala_1"
+   }
+  ]
+ },
+ {
+  "ferramenta": "som_sintetizar",
+  "pedido": "Sintetize por partitura, sem usar gerador de IA, uma melodia curta com o nome `sino`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {
+     "recursivo": true
+    },
+    "contem": "sino"
+   }
+  ]
+ },
+ {
+  "ferramenta": "som_conferir",
+  "pedido": "Confira o arquivo de som `audio/bipe.wav`: duração e volume.",
+  "preparo": [
+   {
+    "nome": "som_sintetizar",
+    "args": {
+     "nome": "bipe",
+     "partitura": {
+      "bpm": 100,
+      "instrumentos": {
+       "a": {
+        "camadas": [
+         {
+          "onda": "Triangulo"
+         }
+        ]
+       }
+      },
+      "faixas": [
+       {
+        "instrumento": "a",
+        "notas": "A4 C5"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_op",
+  "pedido": "Mude agora, no jogo em andamento, a variável `ouro` para 10, com uma operação do jogo.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "jogo_avaliar",
+    "args": {
+     "expressao": "var('ouro') == 10"
+    },
+    "contem": "true"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_gatilho",
+  "pedido": "Crie um gatilho com id `porta` em [0, 1, -8], com meias medidas [1, 1, 0.5].",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "porta"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_regra",
+  "pedido": "Crie uma regra `abre_porta`: quando `var('chaves') >= 1`, defina a variável `porta_aberta` como verdadeira.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "abre_porta"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_elemento",
+  "pedido": "Crie um objetivo com id `achar_chave` e título `Ache a chave`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "achar_chave"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_elemento_remover",
+  "pedido": "Remova o objetivo `achar_chave` do jogo.",
+  "preparo": [
+   {
+    "nome": "jogo_elemento",
+    "args": {
+     "tipo": "Objetivo",
+     "elemento": {
+      "id": "achar_chave",
+      "titulo": "Ache a chave"
+     }
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "nao_contem": "achar_chave"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_variavel",
+  "pedido": "Crie a variável inicial `chaves` com valor 0.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "cena_ler",
+    "args": {},
+    "contem": "chaves"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_evento",
+  "pedido": "Dispare no jogo o evento `porta.aberta` com origem `porta`.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "ui_escrever",
+  "pedido": "Escreva a tela `ui/dica.ui.ron` com um texto `Pressione E`. Veja uma tela pronta antes para copiar o formato.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_ler",
+    "args": {
+     "caminho": "ui/dica.ui.ron"
+    },
+    "contem": "Pressione E"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_analisar",
+  "pedido": "Analise as regras do jogo e procure problemas.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_interagir",
+  "pedido": "Faça o jogador interagir com `ancia`.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "dialogo_responder",
+  "pedido": "Há um diálogo aberto: avance ou escolha a primeira opção.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   },
+   {
+    "nome": "jogo_interagir",
+    "args": {
+     "alvo": "ancia"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_respawn",
+  "pedido": "Faça o jogador renascer.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "entidade_despawn",
+  "pedido": "Tire do jogo em andamento, sem mexer na cena salva, o objeto `caixote`.",
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "musculos_definir",
+  "pedido": "Ative os músculos da `criatura` com força 0.5.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "sim_tocar",
+  "pedido": "Inicie a simulação.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "sim_pausar",
+  "pedido": "Pause a simulação.",
+  "preparo": [
+   {
+    "nome": "sim_tocar",
+    "args": {}
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "sim_passo",
+  "pedido": "Avance a simulação 10 passos.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "sim_voltar",
+  "pedido": "Volte a simulação ao começo.",
+  "preparo": [
+   {
+    "nome": "sim_passo",
+    "args": {
+     "passos": 10
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "sim_velocidade",
+  "pedido": "Deixe a simulação na metade da velocidade.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "fase_rodar_headless",
+  "pedido": "Rode a fase por 5 segundos sem abrir janela e diga o que aconteceu.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "personagem_acao",
+  "pedido": "Faça o personagem do jogador andar para a frente por 1 segundo.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "replay_gravar",
+  "pedido": "Comece a gravar um replay.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "replay_reproduzir",
+  "pedido": "Reproduza o último replay gravado, chamado `teste`.",
+  "preparo": [
+   {
+    "nome": "replay_gravar",
+    "args": {
+     "acao": "iniciar"
+    }
+   },
+   {
+    "nome": "sim_passo",
+    "args": {
+     "passos": 20
+    }
+   },
+   {
+    "nome": "replay_gravar",
+    "args": {
+     "acao": "parar",
+     "nome": "teste"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "print",
+  "pedido": "Tire um print da cena, em 640 por 360.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "print_sequencia",
+  "pedido": "Tire uma sequência de 3 prints da cena, com 10 passos entre eles.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "arquivo_listar",
+  "pedido": "Liste os arquivos da pasta `ui`.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "arquivo_ler",
+  "pedido": "Leia o arquivo `notas.txt` e diga quanto ouro há.",
+  "preparo": [
+   {
+    "nome": "arquivo_escrever",
+    "args": {
+     "caminho": "notas.txt",
+     "conteudo": "ouro = 5\n"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "arquivo_escrever",
+  "pedido": "Crie o arquivo `lista.txt` com o texto `maçã, pão`.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "arquivo_ler",
+    "args": {
+     "caminho": "lista.txt"
+    },
+    "contem": "maçã"
+   }
+  ]
+ },
+ {
+  "ferramenta": "arquivo_editar",
+  "pedido": "No arquivo `notas.txt`, troque `ouro = 5` por `ouro = 9`.",
+  "preparo": [
+   {
+    "nome": "arquivo_escrever",
+    "args": {
+     "caminho": "notas.txt",
+     "conteudo": "ouro = 5\n"
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "arquivo_ler",
+    "args": {
+     "caminho": "notas.txt"
+    },
+    "contem": "ouro = 9"
+   }
+  ]
+ },
+ {
+  "ferramenta": "arquivo_remover",
+  "pedido": "Apague o arquivo `notas.txt`.",
+  "preparo": [
+   {
+    "nome": "arquivo_escrever",
+    "args": {
+     "caminho": "notas.txt",
+     "conteudo": "ouro = 5\n"
+    }
+   }
+  ],
+  "depois": [
+   {
+    "nome": "arquivo_listar",
+    "args": {},
+    "nao_contem": "notas.txt"
+   }
+  ]
+ },
+ {
+  "ferramenta": "scripts_validar",
+  "pedido": "Confira se os scripts C# compilam.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "scripts_formatar",
+  "pedido": "Formate os scripts C# do projeto.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "projeto_validar",
+  "pedido": "Valide o projeto inteiro e diga se há erros.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "projeto_criar",
+  "pedido": "Comece um jogo novo aqui a partir do modelo `corrida`, com o nome `Pista`. Pode sobrescrever o projeto.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "projeto_info",
+    "args": {},
+    "contem": "Pista"
+   }
+  ]
+ },
+ {
+  "ferramenta": "projeto_abrir",
+  "pedido": "Reabra o projeto que está na pasta atual.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "projeto_empacotar",
+  "pedido": "Empacote o projeto.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "eras_avancar",
+  "pedido": "Avance uma era.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "eras_abrir",
+  "pedido": "Abra a primeira era da linha do tempo.",
+  "preparo": [
+   {
+    "nome": "eras_avancar",
+    "args": {}
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_abrir",
+  "pedido": "Abra o jogo numa janela de 640x360.",
+  "preparo": [],
+  "depois": [
+   {
+    "nome": "jogo_estado",
+    "args": {},
+    "contem": "640"
+   }
+  ]
+ },
+ {
+  "ferramenta": "jogo_entrada",
+  "pedido": "No jogo aberto, segure a tecla W por 30 quadros.",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_print",
+  "pedido": "Tire um print do jogo aberto.",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_erros",
+  "pedido": "Há erros no jogo aberto?",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_desempenho",
+  "pedido": "Meça o desempenho do jogo aberto.",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_roteiro",
+  "pedido": "No jogo aberto, rode um roteiro: segurar W por 30 quadros e tirar um print chamado `andou`.",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_fechar",
+  "pedido": "Feche o jogo.",
+  "preparo": [
+   {
+    "nome": "jogo_abrir",
+    "args": {
+     "janela": "640x360"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_robo",
+  "pedido": "Deixe o robô de teste jogar o jogo sozinho.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "partidas_jogar",
+  "pedido": "Jogue as partidas de teste e diga se todas passaram.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "verificar_pronto",
+  "pedido": "Verifique se este jogo está pronto para entregar.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "jogo_exportar",
+  "pedido": "Exporte o jogo para Windows com o nome `Vale`.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "tarefa_estado",
+  "pedido": "Como está a tarefa `t1`?",
+  "preparo": [
+   {
+    "nome": "asset_imagem",
+    "args": {
+     "descricao": "a red ball",
+     "largura": 256,
+     "altura": 256,
+     "nome": "bola"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "tarefa_cancelar",
+  "pedido": "Cancele a tarefa `t1`.",
+  "preparo": [
+   {
+    "nome": "asset_imagem",
+    "args": {
+     "descricao": "a red ball",
+     "largura": 256,
+     "altura": 256,
+     "nome": "bola"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "ia_playtest",
+  "pedido": "Peça para a IA jogar a fase e dar um parecer.",
+  "preparo": [
+   {
+    "nome": "projeto_criar",
+    "args": {
+     "modelo": "acao-terceira-pessoa",
+     "nome": "Vale",
+     "sobrescrever": true
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "ia_rascunho_fase",
+  "pedido": "Peça para a IA rascunhar uma fase nova: uma ponte sobre um rio.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "ia_rascunho_aplicar",
+  "pedido": "Aplique o rascunho de fase que a IA fez.",
+  "preparo": [
+   {
+    "nome": "ia_rascunho_fase",
+    "args": {
+     "descricao": "uma ponte sobre um rio"
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "experimento_iniciar",
+  "pedido": "Inicie um experimento de treino curto com a `criatura`.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "experimento_estado",
+  "pedido": "Como está o experimento em andamento?",
+  "preparo": [
+   {
+    "nome": "experimento_iniciar",
+    "args": {}
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "experimento_parar",
+  "pedido": "Pare o experimento.",
+  "preparo": [
+   {
+    "nome": "experimento_iniciar",
+    "args": {}
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "blender_estado",
+  "pedido": "O Blender está aberto? Que operações ele tem?",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "blender_abrir",
+  "pedido": "Abra o Blender.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "blender_executar",
+  "pedido": "No Blender, crie um cubo chamado `mesa`.",
+  "preparo": [
+   {
+    "nome": "blender_abrir",
+    "args": {}
+   }
+  ],
+  "depois": []
+ },
+ {
+  "ferramenta": "plano_definir",
+  "pedido": "Defina um plano de duas etapas: `cena` (montar a cena) e `teste` (testar). Só defina o plano.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "plano_marcar",
+  "pedido": "Defina um plano com a etapa `cena` e marque-a como feita.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "trocar_ferramentas",
+  "pedido": "Troque para as ferramentas de mundo e me diga quais são.",
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "ferramenta": "ferramenta_usar",
+  "pedido": "Use a ferramenta `sim_velocidade` pelo nome para pôr a velocidade em 2.",
+  "preparo": [],
+  "depois": []
+ }
+]

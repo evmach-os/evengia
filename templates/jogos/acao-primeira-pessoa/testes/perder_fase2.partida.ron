@@ -1,0 +1,11 @@
+// Perde a fase 2 sem trapaça: vai para o meio do corredor e não atira.
+(
+    version: 1,
+    cena: Some("cenas/fase2.scene.ron"),
+    espera: Derrota,
+    limite_s: 400.0,
+    passos: [
+        Ir(ponto: Some((0.0, 0.0, 14.0)), distancia: 1.0, limite_s: 30.0, opcional: true),
+        Esperar(condicao: "dead('jogador')", limite_s: 240.0),
+    ],
+)

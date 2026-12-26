@@ -1,0 +1,228 @@
+// Vale do critério de pronto da v1.0: "uma cena 3D com terreno, árvores, rio, chuva, vento e fogo
+// interagindo sem nada programado caso a caso". Não há regra de jogo nenhuma (sem seção
+// `game`): só o terreno, os materiais e as fontes e condições de clima. O resto é simulação.
+//
+// - Terreno: mapa de alturas de 40 × 30 m (canal do rio descendo 4,5% para +X entre dois
+//   terraços planos a 2,6 m e morros nas bordas; alturas na lista abaixo, geradas por fórmula).
+// - Rio: trecho de água ao longo do canal (gerador `agua`, tipo `rio`) alimentado por uma
+//   nascente na cabeceira; a água desce pelo canal e sai pela borda leste do mundo.
+// - Vegetação: um tapete fino de capim seco (grama, 15 × 2,4 m) no terraço norte com quatro árvores em cima
+//   (pinheiros, carvalho, bétula) e uma árvore no terraço sul, assentadas no chão (`no_chao`: a
+//   altura da transformação é a folga sobre o que estiver embaixo). As árvores são vivas: folhas, casca e
+//   lenho com umidade de tecido verde (0,6; a seiva repõe a das folhas e da casca), então só
+//   acendem depois que o calor do fogo de capim embaixo as seca; o capim seco acende direto.
+// - Solo: um canteiro de terra solta (granular, já úmida de chuvas anteriores: 38%) no terraço sul.
+// - Fontes e condições: vento predominante de oeste (para +X) com rajadas, uma rajada regional
+//   no fim do vale, uma nuvem carregada parada sobre a metade leste e um ponto de ignição no
+//   capim seco a 1,3 m a oeste do pinheiro do oeste, aos 3 s (a árvore só pega pelo fogo do
+//   capim).
+//
+// O que se espera ver (e o que `verificar_projetos -- vale-v1` mede): o capim pega fogo e a frente
+// avança no sentido do vento (dezenas de cm/s; contra o vento, poucos cm/s); a chama deitada pelo
+// vento e a coluna de gases quentes secam e acendem as copas em cima do capim queimando (folhas e
+// galhos finos primeiro, o tronco verde depois e devagar); a fumaça é levada para leste; a chuva
+// encharca o capim e as árvores da metade leste e o fogo apaga quando chega lá; a chuva engrossa
+// o rio e transforma o canteiro de terra em lama.
+(
+    version: 2,
+    nome: "Vale (critério v1.0)",
+    descricao: "Terreno, árvores, rio, chuva, vento e fogo interagindo só pela simulação.",
+    dim: D3,
+    seed: 101,
+    sim: (
+        dt: 0.016666668,
+        substeps: 4,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-20.0, -2.0, -15.0), max: (20.0, 16.0, 15.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 14.0,
+        dia_do_ano: 240.0,
+        ano_inicial: 0,
+        latitude: -15.0,
+        clima: Arido,
+        temperatura_media: 30.0,
+        amplitude_diaria: 8.0,
+        amplitude_sazonal: 4.0,
+        umidade_base: 0.3,
+        vento: (direcao: (1.0, 0.0, 0.0), velocidade: 3.0, rajada: 1.5),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 4.0, passo: 0.5, raio_gota: 0.06, max_gotas_por_passo: 32),
+    ),
+    entidades: [
+        (
+            id: "vale",
+            nome: "Vale (mapa de alturas)",
+            transform: (translation: (-20.0, 0.0, -15.0)),
+            kind: Gerador(
+                tipo: "mapa_alturas",
+                params: {
+                    "material": "terra",
+                    "celula": 1.0,
+                    "nx": 41,
+                    "nz": 31,
+                    "alturas": [
+                        5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000,
+                        4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200,
+                        3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.425, 2.414, 2.402, 2.391, 2.380, 2.369, 2.357, 2.346, 2.335, 2.324, 2.312, 2.301, 2.290, 2.279, 2.268, 2.256, 2.245, 2.234, 2.223, 2.211, 2.200, 2.189, 2.178, 2.166, 2.155, 2.144, 2.133, 2.121, 2.110, 2.099, 2.087, 2.076, 2.065, 2.054, 2.042, 2.031, 2.020, 2.009, 1.998, 1.986, 1.975,
+                        2.075, 2.041, 2.008, 1.974, 1.940, 1.906, 1.873, 1.839, 1.805, 1.771, 1.738, 1.704, 1.670, 1.636, 1.603, 1.569, 1.535, 1.501, 1.468, 1.434, 1.400, 1.366, 1.333, 1.299, 1.265, 1.231, 1.198, 1.164, 1.130, 1.096, 1.062, 1.029, 0.995, 0.961, 0.927, 0.894, 0.860, 0.826, 0.793, 0.759, 0.725,
+                        1.900, 1.855, 1.810, 1.765, 1.720, 1.675, 1.630, 1.585, 1.540, 1.495, 1.450, 1.405, 1.360, 1.315, 1.270, 1.225, 1.180, 1.135, 1.090, 1.045, 1.000, 0.955, 0.910, 0.865, 0.820, 0.775, 0.730, 0.685, 0.640, 0.595, 0.550, 0.505, 0.460, 0.415, 0.370, 0.325, 0.280, 0.235, 0.190, 0.145, 0.100,
+                        1.900, 1.855, 1.810, 1.765, 1.720, 1.675, 1.630, 1.585, 1.540, 1.495, 1.450, 1.405, 1.360, 1.315, 1.270, 1.225, 1.180, 1.135, 1.090, 1.045, 1.000, 0.955, 0.910, 0.865, 0.820, 0.775, 0.730, 0.685, 0.640, 0.595, 0.550, 0.505, 0.460, 0.415, 0.370, 0.325, 0.280, 0.235, 0.190, 0.145, 0.100,
+                        1.900, 1.855, 1.810, 1.765, 1.720, 1.675, 1.630, 1.585, 1.540, 1.495, 1.450, 1.405, 1.360, 1.315, 1.270, 1.225, 1.180, 1.135, 1.090, 1.045, 1.000, 0.955, 0.910, 0.865, 0.820, 0.775, 0.730, 0.685, 0.640, 0.595, 0.550, 0.505, 0.460, 0.415, 0.370, 0.325, 0.280, 0.235, 0.190, 0.145, 0.100,
+                        2.075, 2.041, 2.008, 1.974, 1.940, 1.906, 1.873, 1.839, 1.805, 1.771, 1.738, 1.704, 1.670, 1.636, 1.603, 1.569, 1.535, 1.501, 1.468, 1.434, 1.400, 1.366, 1.333, 1.299, 1.265, 1.231, 1.198, 1.164, 1.130, 1.096, 1.062, 1.029, 0.995, 0.961, 0.927, 0.894, 0.860, 0.826, 0.793, 0.759, 0.725,
+                        2.425, 2.414, 2.402, 2.391, 2.380, 2.369, 2.357, 2.346, 2.335, 2.324, 2.312, 2.301, 2.290, 2.279, 2.268, 2.256, 2.245, 2.234, 2.223, 2.211, 2.200, 2.189, 2.178, 2.166, 2.155, 2.144, 2.133, 2.121, 2.110, 2.099, 2.087, 2.076, 2.065, 2.054, 2.042, 2.031, 2.020, 2.009, 1.998, 1.986, 1.975,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600, 2.600,
+                        3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400, 3.400,
+                        4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200, 4.200,
+                        5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000, 5.000
+                    ],
+                },
+            ),
+        ),
+        (
+            id: "rio",
+            nome: "Rio",
+            kind: Gerador(
+                tipo: "agua",
+                params: {
+                    "tipo": "rio",
+                    "pontos": [(x: -18.5, y: 0.0, z: 0.0), (x: 0.0, y: 0.0, z: 0.0), (x: 19.5, y: 0.0, z: 0.0)],
+                    "larguras": [2.4, 2.6, 2.8],
+                    "profundidade": 0.3,
+                    "espacamento": 0.25,
+                },
+            ),
+        ),
+        (
+            id: "nascente",
+            nome: "Nascente",
+            transform: (translation: (-18.8, 2.3, 0.0)),
+            kind: Fonte(Nascente(taxa: 90.0, material: "agua", velocidade: (0.6, 0.0, 0.0))),
+        ),
+        (
+            id: "capim",
+            nome: "Capim seco (terraço norte)",
+            transform: (translation: (-2.5, 2.65, 6.5)),
+            kind: Gerador(tipo: "bloco", params: {"material": "grama", "tamanho": (x: 15.0, y: 0.1, z: 2.4), "raio": 0.05}),
+        ),
+        (
+            id: "pinheiro_oeste",
+            nome: "Pinheiro (oeste)",
+            transform: (translation: (-8.0, 0.0, 6.2)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 6.0, "seed": 3, "folhas": true, "folhas_por_ponta": 2, "umidade": 0.6}),
+        ),
+        (
+            id: "carvalho_norte",
+            nome: "Carvalho (norte)",
+            transform: (translation: (-3.0, 0.0, 6.8)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 6.0, "seed": 5, "folhas": true, "folhas_por_ponta": 2, "umidade": 0.6}),
+        ),
+        (
+            id: "pinheiro_leste",
+            nome: "Pinheiro (leste)",
+            transform: (translation: (1.5, 0.0, 6.2)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 6.0, "seed": 8, "folhas": true, "folhas_por_ponta": 2, "umidade": 0.6}),
+        ),
+        (
+            id: "betula",
+            nome: "Bétula (leste, na chuva)",
+            transform: (translation: (4.5, 0.0, 6.8)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Betula", "idade_anos": 6.0, "seed": 13, "folhas": true, "folhas_por_ponta": 2, "umidade": 0.6}),
+        ),
+        (
+            id: "carvalho_sul",
+            nome: "Carvalho (sul)",
+            transform: (translation: (-6.0, 0.0, -7.0)),
+            tags: ["no_chao"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 5.0, "seed": 21, "folhas": true, "folhas_por_ponta": 2, "umidade": 0.6}),
+        ),
+        (
+            id: "canteiro",
+            nome: "Canteiro de terra solta (terraço sul)",
+            transform: (translation: (6.0, 2.82, -6.5)),
+            kind: Gerador(tipo: "bloco", params: {"material": "terra", "tamanho": (x: 8.0, y: 0.4, z: 4.0), "raio": 0.1, "umidade": 0.38}),
+        ),
+        (
+            id: "nuvem",
+            nome: "Nuvem de tempestade (metade leste)",
+            transform: (translation: (5.0, 2.6, 0.0)),
+            kind: Fonte(Nuvem(umidade: 1.0, altitude: 7.0, area: (9.0, 12.0), taxa: 900.0, deriva: false)),
+        ),
+        (
+            id: "rajada_leste",
+            nome: "Rajada no fim do vale",
+            transform: (translation: (15.0, 4.0, 0.0)),
+            kind: Fonte(Vento(direcao: (1.0, 0.0, 0.2), velocidade: 6.0, rajada: 3.0, area: Some((5.0, 6.0, 15.0)))),
+        ),
+        (
+            id: "raio",
+            nome: "Ponto de ignição (raio no capim seco, 1,3 m a oeste do pinheiro)",
+            transform: (translation: (-9.3, 2.75, 6.2)),
+            kind: Fonte(Ignicao(temperatura: 900.0, raio: 0.6, instante: 3.0)),
+        ),
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.96, 0.88), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_vale",
+            nome: "Vale inteiro",
+            kind: Camera((id: "cam_vale", name: "Vale inteiro", mode: Free(position: (-6.0, 14.0, 26.0), yaw: 10.0, pitch: -25.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_fogo",
+            nome: "Frente de fogo",
+            kind: Camera((id: "cam_fogo", name: "Frente de fogo", mode: FixedLookAt(position: (-4.0, 7.0, 16.0), target: "carvalho_norte"), fov_deg: 55.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_orbita",
+            nome: "Órbita do vale",
+            kind: Camera((id: "cam_orbita", name: "Órbita do vale", mode: Orbit(center: Point((0.0, 2.0, 0.0)), radius: 28.0, height: 14.0, speed_deg_s: 6.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        // ---------------------------------------------------------------- visitante
+        // personagem híbrido para andar pela cena; a câmera `cam_visitante` o segue
+        (
+            id: "visitante",
+            nome: "Visitante",
+            transform: (translation: (-17.0, 0.05, 11.0)),
+            tags: ["jogador", "no_chao"],
+            kind: Modelo((caminho: "assets/pessoas/visitante.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.0, corrida: 6.0)), animacao: Some((inicial: "parado", clipes: {"andar": "trotar"})))),
+        ),
+        (
+            id: "cam_visitante",
+            nome: "Segue o visitante",
+            kind: Camera((id: "cam_visitante", name: "Visitante", mode: ThirdPerson(target: "visitante", distance: 5.0, height: 1.8, min_distance: 1.0, spring: 6.0, yaw: 0.0, pitch: -15.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        // campo em volta do terreno, só visual: a cena não acaba no vazio
+        (id: "arredores_visual", transform: (translation: (0.0, -1.1, 0.0), scale: (1600.0, 1.0, 1600.0)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.24, 0.19, 0.09, 1.0)), sem_sombra: true))),
+    ],
+    camera_ativa: Some("cam_vale"),
+)

@@ -1,0 +1,49 @@
+// Vala de lama da corrida (pista 2) antes de 23/12: 5 m de fundo plano, 0,36 m de profundidade, duas camadas de lama.
+// O carro (900 kg, 7000 N) entra acelerando e tem de sair do outro lado, com ou sem o freio do jogo.
+(
+    version: 2,
+    nome: "Vala",
+    dim: D3,
+    seed: 5,
+    sim: (substeps: 4, thermal: false, bounds: Some((min: (-9.0, -4.0, -50.0), max: (9.0, 8.0, 40.0)))),
+    entidades: [
+        (id: "antes", transform: (translation: (0.0, -0.5, 21.5), scale: (16.0, 1.0, 30.0)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "depois", transform: (translation: (0.0, -0.5, -26.5), scale: (16.0, 1.0, 40.0)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "fundo", transform: (translation: (0.0, -0.86, 0.0), scale: (16.0, 1.0, 6.0)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "rampa_entra", transform: (translation: (0.0, -0.2796, 4.5), rotation: (-0.044864, 0.0, 0.0, 0.998993), scale: (16.0, 0.2, 4.1162)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "rampa_sai", transform: (translation: (0.0, -0.2796, -4.5), rotation: (0.044864, 0.0, 0.0, 0.998993), scale: (16.0, 0.2, 4.1162)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "borda_e", transform: (translation: (-7.9, 0.5, -5.0), scale: (0.4, 2.0, 84.0)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "borda_d", transform: (translation: (7.9, 0.5, -5.0), scale: (0.4, 2.0, 84.0)), kind: Modelo((caminho: "forma:caixa", material: "terra", fisica: Some((tipo: Estatico))))),
+        (id: "lama", transform: (translation: (0.0, -0.11, 0.0)), kind: Gerador(tipo: "bloco", params: {"material": "lama", "tamanho": (x: 14.76, y: 0.48, z: 5.0), "raio": 0.12, "umidade": 0.5})),
+        (
+            id: "jogador",
+            tags: ["jogador", "carro"],
+            transform: (translation: (0.0, 0.1, 30.0)),
+            kind: Modelo((
+                caminho: "forma:caixa",
+                material: "ferro",
+                fisica: Some((tipo: Dinamico, massa: Some(900.0), forma: Caixa((0.8, 0.3, 2.0)), centro: (0.0, 0.63, 0.0))),
+                veiculo: Some((rodas: [
+                    (posicao: (-0.78, 0.465, -1.25), raio: 0.3, direcao: true, tracao: false),
+                    (posicao: (0.78, 0.465, -1.25), raio: 0.3, direcao: true, tracao: false),
+                    (posicao: (-0.78, 0.465, 1.2), raio: 0.3, direcao: false, tracao: true),
+                    (posicao: (0.78, 0.465, 1.2), raio: 0.3, direcao: false, tracao: true),
+                ], forca_motor: 7000.0, forca_freio: 14000.0, angulo_max: 23.0, velocidade_max: 28.0, suspensao: 0.25, rigidez: 30.0, amortecimento: 0.6, aderencia: 2.8)),
+            )),
+        ),
+    ],
+    game: (
+        jogador: Some("jogador"),
+        gatilhos: [
+            // o freio antigo do jogo: mergulho 1,0 por 0,6 s e depois 0,35
+            (id: "atoleiro", filtro: (tags: ["carro"]), volume: Caixa(centro: (0.0, 0.0, 0.0), meia: (9.0, 1.5, 6.5)),
+             ao_entrar: [Se(condicao: "var('freio') == true", entao: [Acao(entidade: "@ator", acao: "frear", valor: 1.0)])],
+             ao_permanecer: Some((segundos: 0.6, efeitos: [Se(condicao: "var('freio') == true", entao: [Acao(entidade: "@ator", acao: "frear", valor: 0.35)])])),
+             ao_sair: [Acao(entidade: "@ator", acao: "frear", valor: 0.0)]),
+            (id: "outro_lado", volume: Caixa(centro: (0.0, 1.0, -20.0), meia: (8.0, 2.0, 3.0))),
+        ],
+        variaveis: {"freio": false},
+        vitoria: [(id: "saiu", titulo: "Saiu da lama", condicoes: ["inside('jogador', 'outro_lado')"])],
+        respawn: (ativo: false),
+    ),
+)

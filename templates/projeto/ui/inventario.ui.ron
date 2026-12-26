@@ -1,0 +1,83 @@
+// Inventário do jogador: grade de itens ligada ao inventário da entidade "jogador" e, em jogos
+// com combate, as armas (confirmar empunha). Confirmar num item emite UsarItem(id).
+(
+    version: 1,
+    telas: [
+        (
+            id: "inventario",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            raiz: Linha((
+                ancora: Centro,
+                altura: Fixo(820),
+                espacamento: 24,
+                filhos: [
+                    Painel((
+                        largura: Fixo(1180),
+                        altura: Preencher,
+                        filhos: [
+                            Coluna((
+                                largura: Preencher,
+                                altura: Preencher,
+                                espacamento: 24,
+                                alinhamento: Esticar,
+                                filhos: [
+                                    Linha((
+                                        alinhamento: Centro,
+                                        filhos: [
+                                            Texto((texto: "Inventário", estilo: "subtitulo")),
+                                            Espaco((largura: Preencher)),
+                                            Texto((texto: "${var.ouro} ${tema.moeda}", estilo: "secao", visivel: "var.ouro >= 0")),
+                                        ],
+                                    )),
+                                    ListaItens((
+                                        id: "itens",
+                                        entidade: "jogador",
+                                        colunas: 6,
+                                        tamanho_celula: (164, 164),
+                                        espacamento: 16,
+                                        altura: Preencher,
+                                        vazio: "A mochila está vazia.",
+                                    )),
+                                    Linha((
+                                        alinhamento: Centro,
+                                        filhos: [
+                                            Texto((texto: "${inventario.jogador.quantidade} tipos de item", estilo: "rodape")),
+                                            Espaco((largura: Preencher)),
+                                            Botao((id: "inventario_voltar", texto: "Voltar", largura: Fixo(240), acao: Voltar)),
+                                        ],
+                                    )),
+                                ],
+                            )),
+                        ],
+                    )),
+                    Painel((
+                        largura: Fixo(480),
+                        altura: Preencher,
+                        visivel: "combate.armas > 0",
+                        filhos: [
+                            Coluna((
+                                largura: Preencher,
+                                altura: Preencher,
+                                espacamento: 24,
+                                alinhamento: Esticar,
+                                filhos: [
+                                    Texto((texto: "Armas", estilo: "subtitulo")),
+                                    Lista((
+                                        id: "armas",
+                                        fonte: Armas,
+                                        altura: Preencher,
+                                        icones: true,
+                                        destaque: "item.empunhada",
+                                        acao: Empunhar,
+                                    )),
+                                ],
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

@@ -1,0 +1,116 @@
+// Roteiro completo do editor: cria o projeto do modelo numa pasta temporária, acrescenta uma
+// árvore e uma nuvem, move com o gizmo, desfaz e refaz, troca visualizações de depuração e
+// câmeras (com transição), toca por 2 s, volta no tempo e salva prints em cada etapa.
+//
+// cargo run -p editor -- --roteiro crates/editor/roteiros/completo.ron --saida <pasta>
+(
+    saida: Some("{temp}/evengia-roteiro-completo"),
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-projeto", nome: "Roteiro do editor", substituir: true),
+        Esperar(20),
+        MostrarAba("Hierarquia"),
+        OlharPara(posicao: (6.0, 7.0, 16.0), alvo: (0.0, 1.0, 0.0)),
+        Esperar(10),
+        Print("01_aberto.png"),
+        PrintJanela("01_janela.png"),
+
+        // Árvore e nuvem novas.
+        Adicionar(tipo: Arvore, id: Some("arvore_nova"), posicao: Some((3.0, 0.0, 3.0))),
+        Adicionar(tipo: Nuvem, id: Some("nuvem_nova"), posicao: Some((-3.0, 0.0, 2.0))),
+        Esperar(15),
+        Conferir(Existe("arvore_nova")),
+        Conferir(Existe("nuvem_nova")),
+        Selecionar("arvore_nova"),
+        MostrarAba("Inspetor"),
+        Esperar(5),
+        PrintJanela("02_arvore_e_nuvem.png"),
+
+        // Mover pelo gizmo, desfazer e refazer.
+        Mover(id: "arvore_nova", delta: (2.0, 0.0, -1.0)),
+        Esperar(10),
+        Conferir(Posicao(id: "arvore_nova", posicao: (5.0, 0.0, 2.0))),
+        Print("03_movida.png"),
+        Desfazer,
+        Esperar(8),
+        Conferir(Posicao(id: "arvore_nova", posicao: (3.0, 0.0, 3.0))),
+        Print("04_desfeita.png"),
+        Refazer,
+        Esperar(8),
+        Conferir(Posicao(id: "arvore_nova", posicao: (5.0, 0.0, 2.0))),
+        MostrarAba("Historico"),
+        Esperar(4),
+        PrintJanela("05_historico.png"),
+
+        // Visualizações de depuração.
+        Visualizacao("temperatura"),
+        Esperar(6),
+        Print("06_temperatura.png"),
+        Visualizacao("umidade"),
+        Esperar(6),
+        Print("07_umidade.png"),
+        Visualizacao("tensao"),
+        Esperar(6),
+        Print("08_tensao.png"),
+        Visualizacao("vento"),
+        Esperar(6),
+        Print("09_vento.png"),
+        Visualizacao("lod"),
+        Esperar(6),
+        Print("10_lod.png"),
+        Visualizacao("nenhuma"),
+
+        // Câmeras: da cena com transição, ativa do jogo, 2D.
+        Adicionar(tipo: Camera, id: Some("camera_roteiro")),
+        Esperar(5),
+        OlharPara(posicao: (-14.0, 4.0, 6.0), alvo: (0.0, 1.0, 0.0)),
+        Esperar(3),
+        CameraCena(id: "cam_principal", transicao_s: 3.0),
+        EsperarSegundos(1.2),
+        Print("11_transicao_meio.png"),
+        EsperarSegundos(2.5),
+        Print("12_cam_principal.png"),
+        AtivarCamera(id: "camera_roteiro", transicao_s: 0.8),
+        CameraAtiva,
+        EsperarSegundos(1.2),
+        Conferir(CameraAtiva("camera_roteiro")),
+        Print("13_camera_ativa.png"),
+        CameraEditor(0.5),
+        Vista("2d"),
+        EsperarSegundos(0.7),
+        Print("14_vista_2d.png"),
+        Vista("3d"),
+        EsperarSegundos(0.7),
+
+        // Tocar por 2 s e voltar no tempo.
+        Tocar,
+        EsperarSegundos(2.0),
+        Pausar,
+        Esperar(3),
+        Conferir(PassoMinimo(2)),
+        Print("15_depois_de_2s.png"),
+        // Volta alguns passos (o anel re-simula a partir do snapshot mais próximo com as
+        // mesmas entradas, inclusive as edições feitas antes de tocar).
+        VoltarNoTempo(10),
+        Esperar(5),
+        Print("16_voltou.png"),
+
+        // Prints pela captura da engine (o caminho do MCP) e a medida do tempo.
+        PrintCaptura(arquivo: "17_captura_editor.png", camera: "editor"),
+        PrintCaptura(arquivo: "18_captura_ativa.png", camera: ""),
+        PrintCaptura(arquivo: "19_captura_temperatura.png", camera: "cam_principal", visualizacao: "temperature"),
+        MedirCaptura(5),
+        SalvarCena(""),
+
+        // Ferramentas externas: tela das configurações e o assistente da primeira abertura.
+        FerramentasExternas(true),
+        Esperar(4),
+        PrintJanela("20_ferramentas_externas.png"),
+        FerramentasExternas(false),
+        Assistente(Some(3)),
+        Esperar(4),
+        PrintJanela("21_assistente_claude.png"),
+        Assistente(None),
+        Log("roteiro completo terminado"),
+        Sair,
+    ],
+)

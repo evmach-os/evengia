@@ -1,0 +1,11 @@
+# Complementa o .editorconfig da raiz do repositório (root = true lá).
+
+# Windows PowerShell 5.1 lê script sem BOM como ANSI e estraga os acentos: os .ps1 daqui levam BOM.
+[*.ps1]
+charset = utf-8-bom
+end_of_line = crlf
+
+[*.cs]
+# Diretivas using do System primeiro, como no restante do código C#.
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:suggestion

@@ -1,0 +1,27 @@
+[package]
+name = "audio"
+description = "Áudio: sons de eventos físicos, música dinâmica, vozes e mixagem por canais."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Do `world` só entram dados (`WorldEvent`, `Value`, `ProjectPaths`): o áudio nunca abre nem trava o
+# mundo, recebe os eventos já copiados.
+[dependencies]
+sim-core = { workspace = true }
+materials = { workspace = true }
+world = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+hound = { workspace = true }
+lewton = { workspace = true }
+cpal = { workspace = true }
+crossbeam-channel = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+glam = { workspace = true }

@@ -1,0 +1,23 @@
+[package]
+name = "rigid"
+description = "Física rígida: corpos, colisores, personagem cinemático e veículos sobre o Rapier, com determinismo e acoplamento às partículas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-core = { workspace = true }
+visual = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+rapier3d = { workspace = true }
+rapier2d = { workspace = true }
+
+[dev-dependencies]
+postcard = { workspace = true }

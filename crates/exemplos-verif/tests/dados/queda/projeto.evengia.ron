@@ -1,0 +1,14 @@
+// Projeto de teste: para que lado cai quem morre.
+(
+    version: 1,
+    nome: "Queda",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {},
+    cena_inicial: "cenas/patio.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+        "lod": {"politica": {"active_radius": 140.0, "reduced_radius": 200.0, "load_radius": 260.0, "unload_radius": 360.0}},
+    },
+)

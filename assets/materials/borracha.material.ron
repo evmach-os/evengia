@@ -1,0 +1,47 @@
+// Borracha: pneu, sola e vedação. Cede na pancada e volta inteira.
+Material(
+    version: 1,
+    name: "borracha",
+    display_name: "Borracha",
+    sound: "tecido",
+    physics: (
+        density: 1150.0, // kg/m³
+        stiffness: 0.35, // 0 mole .. 1 rígido
+        friction: 0.9, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.1, // 0..1 (líquidos)
+        thermal_conductivity: 0.16, // W/(m·K)
+        specific_heat: 1900.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 320.0, // °C (inf = não queima)
+        heat_value: 3.2e7, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: 1.5, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.75, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.10, 0.10, 0.10),
+        wet_color: (0.05, 0.05, 0.05),
+        burnt_color: (0.04, 0.04, 0.04),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.85,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 1.5e7, // Pa; 0 = nunca marca
+        ductilidade: 1.0, // 0 quebra .. 1 amassa
+        rigidez: 1.0e7, // Pa
+        espessura: 0.01, // m
+        esmagamento_max: 0.0, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.35, // 0 escorre .. 1 encharca
+        seca_em_s: 150.0,
+    ),
+)

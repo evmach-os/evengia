@@ -1,0 +1,95 @@
+// Critério de pronto da v1.0: "um humano importado do MPFB com músculos do OpenSim, andando por
+// controlador treinado".
+//
+// O corpo do `humano` junta os dois arquivos importados: `assets/humano.mhm` (personagem do
+// MPFB/MakeHuman: altura, massa, proporções e carne) e `assets/humano_corpo.osim` (modelo do
+// OpenSim: pelve, pernas e tronco com 14 músculos de Thelen — iliopsoas, glúteo máximo,
+// isquiotibiais, vastos, gastrocnêmio e tibial anterior de cada lado, eretor da espinha e reto
+// abdominal). O controlador é a política treinada `politicas/humano.onnx` (rede de 32 neurônios
+// que modula um padrão de marcha de duas pernas; ver README.md). O humano anda para +X (a frente
+// do OpenSim) sobre chão plano, com marcos a cada 2 m.
+//
+// O `humano_mpfb` ao lado é o mesmo personagem do MPFB gerado só pelo .mhm (esqueleto e músculos
+// do gerador de corpos da engine), em pé pelo controlador de equilíbrio, para comparar.
+//
+// Câmeras: terceira pessoa seguindo o humano, a cabeça dele (o corpo simulado move a visão) e uma
+// fixa de lado olhando para ele (vista sagital, a do modelo do OpenSim).
+(
+    version: 2,
+    nome: "Humano anda",
+    descricao: "Humano do MPFB com músculos do OpenSim andando por controlador treinado.",
+    dim: D3,
+    seed: 5,
+    sim: (
+        dt: 0.016666668,
+        substeps: 16,
+        iterations: 3,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: false,
+        bounds: Some((min: (-20.0, -4.0, -10.0), max: (80.0, 10.0, 10.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 10.0,
+        dia_do_ano: 120.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 20.0,
+        amplitude_diaria: 5.0,
+        amplitude_sazonal: 5.0,
+        umidade_base: 0.6,
+        vento: (direcao: (1.0, 0.0, 0.0), velocidade: 0.5, rajada: 0.2),
+        aceleracao_tempo: 1.0,
+    ),
+    entidades: [
+        (id: "chao", nome: "Pista", kind: Gerador(tipo: "plano", params: {"material": "terra"})),
+        (
+            id: "humano",
+            nome: "Humano do MPFB com músculos do OpenSim",
+            transform: (translation: (0.0, 0.03, 0.0)),
+            tags: ["no_chao", "importante"],
+            kind: Corpo(
+                // a política foi treinada com os músculos do arquivo, sem a recalibração da
+                // importação: mantém os músculos crus até ser treinada de novo
+                def: {"osim": "assets/humano_corpo.osim", "mhm": "assets/humano.mhm", "seed": 1, "recalibrar_musculos": false},
+                controlador: Some("ia:politicas/humano.onnx"),
+            ),
+        ),
+        (
+            id: "humano_mpfb",
+            nome: "O mesmo personagem do MPFB (gerador de corpos), em pé",
+            transform: (translation: (0.0, 0.03, -3.0)),
+            tags: ["no_chao"],
+            kind: Corpo(def: "assets/humano.mhm", controlador: Some("equilibrio")),
+        ),
+        (id: "marco_2m", nome: "2 m", transform: (translation: (2.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 2.0})),
+        (id: "marco_4m", nome: "4 m", transform: (translation: (4.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 4.0})),
+        (id: "marco_6m", nome: "6 m", transform: (translation: (6.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 6.0})),
+        (id: "marco_8m", nome: "8 m", transform: (translation: (8.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 8.0})),
+        (id: "marco_10m", nome: "10 m", transform: (translation: (10.0, 0.0, 1.2)), kind: Marcador(tipo: "marco", props: {"distancia": 10.0})),
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.97, 0.9), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_segue",
+            nome: "Terceira pessoa",
+            kind: Camera((id: "cam_segue", name: "Terceira pessoa", mode: ThirdPerson(target: "humano", distance: 4.5, height: 1.2, min_distance: 1.0, spring: 4.0, yaw: 120.0, pitch: -10.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_cabeca",
+            nome: "Cabeça do humano",
+            kind: Camera((id: "cam_cabeca", name: "Cabeça do humano", mode: Head(entity: "humano"), fov_deg: 75.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_lado",
+            nome: "De lado (sagital)",
+            kind: Camera((id: "cam_lado", name: "De lado (sagital)", mode: FixedLookAt(position: (3.0, 1.2, 7.0), target: "humano"), fov_deg: 55.0, near: 0.05, far: 500.0)),
+        ),
+    ],
+    camera_ativa: Some("cam_segue"),
+)

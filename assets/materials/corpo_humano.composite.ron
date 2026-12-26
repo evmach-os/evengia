@@ -1,0 +1,12 @@
+// Corpo humano (partes moles): pele até 3 mm, gordura até 1,3 cm, músculo no resto.
+// Os ossos vêm do esqueleto (crate `bodies`), não do preenchimento por profundidade.
+Composite(
+    version: 1,
+    name: "corpo_humano",
+    display_name: "Corpo humano",
+    layers: [
+        (material: "pele", max_depth: Some(0.003)),
+        (material: "gordura", max_depth: Some(0.013)),
+        (material: "musculo", max_depth: None),
+    ],
+)

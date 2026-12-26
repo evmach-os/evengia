@@ -1,0 +1,98 @@
+// Opções em três abas: vídeo, som e controles. Sliders e seletores mudam com esquerda/direita;
+// um controle pede a nova tecla ao confirmar e avisa quando ela já é usada por outra ação.
+(
+    version: 1,
+    telas: [
+        (
+            id: "opcoes",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "fundo_menu",
+            foco_inicial: "aba_video",
+            iniciais: {"aba_opcoes": "video"},
+            raiz: Coluna((
+                ancora: Centro,
+                largura: Fixo(1500),
+                altura: Fracao(1.0),
+                espacamento: 20,
+                alinhamento: Esticar,
+                filhos: [
+                    Texto((texto: "Opções", estilo: "subtitulo")),
+                    Linha((
+                        espacamento: 12,
+                        filhos: [
+                            Botao((id: "aba_video", texto: "Vídeo", estilo: "aba", largura: Preencher, selecionado: "ui.aba_opcoes == 'video'", acao: DefinirLocal("aba_opcoes", "video"))),
+                            Botao((id: "aba_som", texto: "Som", estilo: "aba", largura: Preencher, selecionado: "ui.aba_opcoes == 'som'", acao: DefinirLocal("aba_opcoes", "som"))),
+                            Botao((id: "aba_controles", texto: "Controles", estilo: "aba", largura: Preencher, selecionado: "ui.aba_opcoes == 'controles'", acao: DefinirLocal("aba_opcoes", "controles"))),
+                        ],
+                    )),
+                    Coluna((
+                        id: "opcoes_video",
+                        visivel: "ui.aba_opcoes == 'video'",
+                        altura: Preencher,
+                        espacamento: 14,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Seletor((id: "placa", rotulo: "Placa de vídeo", ligacao: PlacaVideo, visivel: "video.placas > 0")),
+                            Seletor((id: "qualidade", rotulo: "Qualidade", ligacao: Qualidade)),
+                            Slider((id: "escala", rotulo: "Escala da resolução", ligacao: EscalaResolucao, minimo: 0.5, maximo: 1.0, passo: 0.05)),
+                            Alternador((id: "tela_cheia", rotulo: "Tela cheia", ligacao: TelaCheia)),
+                            Alternador((id: "sincronia", rotulo: "Sincronia vertical", ligacao: SincroniaVertical)),
+                            Seletor((id: "stats_nivel", rotulo: "Painel de desempenho", ligacao: Variavel("stats_nivel"), opcoes: ["Desligado", "Quadros por segundo", "Processador, placa e memória", "Completo"])),
+                            Seletor((id: "stats_canto", rotulo: "Canto do painel", ligacao: Variavel("stats_canto"), opcoes: ["Alto, à esquerda", "Alto, à direita", "Embaixo, à esquerda", "Embaixo, à direita"])),
+                        ],
+                    )),
+                    Coluna((
+                        id: "opcoes_som",
+                        visivel: "ui.aba_opcoes == 'som'",
+                        altura: Preencher,
+                        espacamento: 14,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Slider((id: "vol_musica", rotulo: "Música", ligacao: Volume(Musica))),
+                            Slider((id: "vol_efeitos", rotulo: "Efeitos", ligacao: Volume(Efeitos))),
+                            Slider((id: "vol_vozes", rotulo: "Vozes", ligacao: Volume(Vozes))),
+                            Slider((id: "vol_interface", rotulo: "Interface", ligacao: Volume(Interface))),
+                            Alternador((id: "legendas", rotulo: "Legendas", variavel: "legendas")),
+                        ],
+                    )),
+                    Grade((
+                        id: "opcoes_controles",
+                        visivel: "ui.aba_opcoes == 'controles'",
+                        altura: Preencher,
+                        colunas: 2,
+                        espacamento: 12,
+                        filhos: [
+                            // `andar_frente`, `andar_tras`, `andar_esquerda` e `andar_direita` são as
+                            // partes remapeáveis do eixo `andar` (cada tecla do WASD) no mapa de controles.
+                            SeletorDeControle((id: "ctl_frente", acao: "andar_frente", rotulo: "Andar para frente")),
+                            SeletorDeControle((id: "ctl_pular", acao: "pular", rotulo: "Pular")),
+                            SeletorDeControle((id: "ctl_tras", acao: "andar_tras", rotulo: "Andar para trás")),
+                            SeletorDeControle((id: "ctl_correr", acao: "correr", rotulo: "Correr")),
+                            SeletorDeControle((id: "ctl_esquerda", acao: "andar_esquerda", rotulo: "Andar para a esquerda")),
+                            SeletorDeControle((id: "ctl_agachar", acao: "agachar", rotulo: "Agachar")),
+                            SeletorDeControle((id: "ctl_direita", acao: "andar_direita", rotulo: "Andar para a direita")),
+                            SeletorDeControle((id: "ctl_atacar", acao: "atacar", rotulo: "Atacar")),
+                            SeletorDeControle((id: "ctl_interagir", acao: "interagir", rotulo: "Interagir")),
+                            SeletorDeControle((id: "ctl_mirar", acao: "mirar", rotulo: "Mirar")),
+                            SeletorDeControle((id: "ctl_interagir_alt", acao: "interagir", indice: 1, rotulo: "Interagir (alternativo)")),
+                            SeletorDeControle((id: "ctl_inventario", acao: "inventario", rotulo: "Inventário")),
+                            Slider((id: "sensibilidade", rotulo: "Sensibilidade", ligacao: Sensibilidade, minimo: 0.2, maximo: 3.0, passo: 0.1, porcentagem: false)),
+                            SeletorDeControle((id: "ctl_pausa", acao: "pausa", rotulo: "Pausa")),
+                            Alternador((id: "inverter_y", rotulo: "Inverter eixo Y", ligacao: InverterY)),
+                            Botao((id: "ctl_padrao", texto: "Restaurar controles", estilo: "aba", acao: EmitirEvento("restaurar_controles", {}))),
+                        ],
+                    )),
+                    Linha((
+                        espacamento: 16,
+                        alinhamento: Centro,
+                        filhos: [
+                            Texto((texto: "Setas ou D-pad navegam e ajustam · Enter ou A escolhe · Esc ou B volta", estilo: "rodape", largura: Preencher)),
+                            Botao((id: "opcoes_voltar", texto: "Voltar", largura: Fixo(260), acao: Voltar)),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

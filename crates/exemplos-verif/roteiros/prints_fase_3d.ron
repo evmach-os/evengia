@@ -1,0 +1,21 @@
+// Prints renderizados do projeto exemplos/fase-3d: o Bento e a Iara (corpos completos do MPFB
+// com a malha do MakeHuman) no viveiro, ao abrir e depois de 0,5 s.
+//
+// evengia-editor --roteiro crates/exemplos-verif/roteiros/prints_fase_3d.ron --saida <pasta>
+// (o roteiro abre a cópia de trabalho em {temp}/evengia-prints/fase-3d)
+(
+    passos: [
+        AbrirProjeto(pasta: "{temp}/evengia-prints/fase-3d", cena: Some("cenas/vale.scene.ron")),
+        Esperar(30),
+        OlharPara(posicao: (-8.8, 2.3, 5.8), alvo: (-10.8, 1.3, 1.8)),
+        Esperar(20),
+        Print("fase3d_viveiro_inicio.png"),
+        AvancarPassos(30),
+        Esperar(20),
+        Print("fase3d_viveiro_0_5s.png"),
+        OlharPara(posicao: (8.0, 6.0, 12.0), alvo: (0.0, 1.0, 0.0)),
+        Esperar(20),
+        Print("fase3d_corrego.png"),
+        Sair,
+    ],
+)

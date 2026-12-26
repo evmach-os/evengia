@@ -1,0 +1,25 @@
+// Agentes no editor: a construção assistida por IA gera um rascunho (planejador local por
+// regras), as mudanças são aceitas (autor IA no histórico, uma por passo de desfazer), a última é
+// desfeita, e o teste automático joga a fase em partidas headless.
+(
+    saida: Some("{temp}/evengia-roteiro-ia"),
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-ia-projeto", nome: "IA", substituir: true),
+        Esperar(10),
+        ConstruirRascunho(pedido: "vila ribeirinha com ponte quebrada e uma missão de resgate", so_regras: true),
+        Esperar(3),
+        PrintJanela("01_rascunho.png"),
+        AceitarRascunho,
+        Esperar(10),
+        Conferir(HistoricoMinimo(1)),
+        MostrarAba("Historico"),
+        Esperar(4),
+        PrintJanela("02_historico_ia.png"),
+        Desfazer,
+        Esperar(5),
+        TestarFase(partidas: 4, tempo_max_s: 10.0),
+        Esperar(3),
+        PrintJanela("03_teste_da_fase.png"),
+        Sair,
+    ],
+)

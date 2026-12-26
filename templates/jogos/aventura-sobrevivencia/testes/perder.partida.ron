@@ -1,0 +1,8 @@
+// Não faz nada: morre de sede (zera em 273 s e mata em 33 s) ou antes, pelas mãos dos saqueadores.
+(
+    version: 1,
+    cena: Some("cenas/ilha.scene.ron"),
+    espera: Derrota,
+    limite_s: 420.0,
+    passos: [Rodar(segundos: 1.0)],
+)

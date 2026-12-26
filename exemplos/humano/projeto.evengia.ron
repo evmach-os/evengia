@@ -1,0 +1,20 @@
+// Manifesto do projeto "Humano anda" (critério de pronto da v1.0: um humano importado do MPFB
+// com músculos do OpenSim, andando por controlador treinado). Caminhos relativos a esta pasta.
+(
+    version: 1,
+    nome: "Humano anda",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: true, uso: "assets/humano.mhm: altura, massa, proporções e carne do humano (o arquivo já está no projeto; o MPFB não é necessário para abrir)"),
+        "opensim": (usada: true, uso: "assets/humano_corpo.osim: esqueleto e 14 músculos de Thelen (o arquivo já está no projeto; o OpenSim não é necessário para abrir)"),
+    },
+    cena_inicial: "cenas/humano.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+        "politica": "politicas/humano.onnx",
+    },
+)

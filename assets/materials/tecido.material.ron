@@ -1,0 +1,47 @@
+// Tecido: Tecido (algodão): leve, rasga, encharca e pega fogo fácil.
+Material(
+    version: 1,
+    name: "tecido",
+    display_name: "Tecido",
+    sound: "tecido",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.1, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.05, // W/(m·K)
+        specific_heat: 1300.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 17000000.0, // J/kg de combustível
+        water_absorption: 0.8, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.6, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.80, 0.78, 0.70),
+        wet_color: (0.54, 0.53, 0.48),
+        burnt_color: (0.10, 0.09, 0.08),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.95,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 1.0e4, // Pa; 0 = nunca marca
+        ductilidade: 1.0, // 0 quebra .. 1 amassa
+        rigidez: 1.0e6, // Pa
+        espessura: 0.002, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 1.0, // 0 escorre .. 1 encharca
+        seca_em_s: 900.0,
+    ),
+)

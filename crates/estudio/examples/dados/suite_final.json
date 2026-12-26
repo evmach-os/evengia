@@ -1,0 +1,328 @@
+[
+ {
+  "id": "livre_01",
+  "pedido": "coloca uma árvore do lado da casa",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_02",
+  "pedido": "faz a pedra que tá no ar cair no chão",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_03",
+  "pedido": "quero um cachorro gigante tipo dinossauro!!",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_04",
+  "pedido": "Boa tarde, poderia pôr uma cadeira de madeira na frente da porta?",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_05",
+  "pedido": "rapidinho, põe um sino em cima da casa",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_06",
+  "pedido": "deixa o monte de terra mais alto, uns dobro",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_07",
+  "pedido": "muda a cor da casa pra azul claro",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_08",
+  "pedido": "tem como botar umas flores perto da porta?",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_09",
+  "pedido": "quero uma pessoa em pé do lado da casa, pode ser?",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_10",
+  "pedido": "faz o sol sumir e virar noite",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_11",
+  "pedido": "para de chover agora por favor, tá demais",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_12",
+  "pedido": "aumenta a chuva que tá fraquinha",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_13",
+  "pedido": "bota uma vaquinha pastando no chão",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_14",
+  "pedido": "meu filho quer um passarinho voando em volta da casa",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_15",
+  "pedido": "faz o jogo começar de tarde, tipo 5 da tarde",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_16",
+  "pedido": "quero que o jogador ganhe quando pegar 10 moedas",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_17",
+  "pedido": "faz o jogador perder uma vida se cair da pedra",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_18",
+  "pedido": "coloca 3 vidas pro jogador",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_19",
+  "pedido": "põe um tempo de 60 segundos pra terminar",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_20",
+  "pedido": "cada moeda vale 5 pontos, ok?",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_21",
+  "pedido": "toca uma música tranquila de fundo",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_22",
+  "pedido": "faz um trovão tocar quando começar a chover",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_23",
+  "pedido": "gera uma voz de narrador falando bem-vindo à vila",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_24",
+  "pedido": "mudar o título pra Aventura da Vila, por favor",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_25",
+  "pedido": "a câmera tá longe demais, chega mais perto da casa",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_26",
+  "pedido": "bora jogar agora, deixa eu testar",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_27",
+  "pedido": "salva o que eu fiz até aqui",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "id": "livre_28",
+  "pedido": "desfaz a última coisa, eu errei",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [
+   {
+    "nome": "modelo_colocar",
+    "args": {
+     "modelo": "forma:caixa",
+     "id": "caixote",
+     "posicao": [
+      2,
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "depois": []
+ },
+ {
+  "id": "livre_29",
+  "pedido": "quero exportar o jogo pra mandar pro meu primo",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ },
+ {
+  "id": "livre_30",
+  "pedido": "quantas pedras tem na cena?",
+  "servem": [
+   "*"
+  ],
+  "args": [],
+  "preparo": [],
+  "depois": []
+ }
+]

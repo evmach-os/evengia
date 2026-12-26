@@ -1,0 +1,12 @@
+// Perde a fase 1 sem trapaça: entra no pátio desarmada de vontade e morre para os guardas.
+(
+    version: 1,
+    cena: Some("cenas/fase1.scene.ron"),
+    espera: Derrota,
+    limite_s: 400.0,
+    passos: [
+        Ir(ponto: Some((-6.0, 0.0, 8.0)), distancia: 0.8, limite_s: 60.0),
+        Ir(ponto: Some((-4.0, 0.0, 0.0)), distancia: 1.0, limite_s: 30.0, opcional: true),
+        Esperar(condicao: "dead('jogador')", limite_s: 240.0),
+    ],
+)

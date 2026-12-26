@@ -1,0 +1,40 @@
+// Sangue: Sangue: líquido um pouco mais viscoso que a água.
+Material(
+    version: 1,
+    name: "sangue",
+    display_name: "Sangue",
+    sound: "agua",
+    physics: (
+        density: 1060.0, // kg/m³
+        stiffness: 0.0, // 0 mole .. 1 rígido
+        friction: 0.05, // coeficiente de atrito
+        cohesion: 0.15, // coesão seca 0..1
+        wet_cohesion: 0.15, // coesão encharcado 0..1
+        viscosity: 0.15, // 0..1 (líquidos)
+        thermal_conductivity: 0.5, // W/(m·K)
+        specific_heat: 3600.0, // J/(kg·K)
+        melting_point: -1.0, // °C
+        boiling_point: 100.0, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 1.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Liquid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.45, 0.02, 0.03),
+        wet_color: (0.45, 0.02, 0.03),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.2,
+        emissive: 0.0,
+        opacity: 0.9,
+    ),
+    superficie: (
+        suja: Some((canal: Extra, cor: (0.601, 0.152, 0.152), adere: 0.6)),
+        lava: 0.1, // 0..1
+        seca_em_s: 900.0,
+    ),
+)

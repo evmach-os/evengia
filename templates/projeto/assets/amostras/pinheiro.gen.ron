@@ -1,0 +1,9 @@
+// Gerador de exemplo: pinheiro de 10 anos (GeneratorSpec::Arvore).
+Arvore((
+    versao: 1,
+    especie: Pinheiro,
+    idade_anos: 10.0,
+    seed: 7,
+    folhas: true,
+    folhas_por_ponta: 4,
+))

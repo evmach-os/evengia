@@ -1,0 +1,306 @@
+// Regras de transição padrão da Evengia (formato v1).
+//
+// Para cada partícula, as regras que valem para o seu material rodam de cima para baixo e
+// param na primeira que troca o material. Temperaturas em °C; umidade de 0 à absorção do
+// material (a água contida é umidade × 0,2 × massa, como no sim-core); combustível em kg;
+// tempos em segundos; raios de vizinhança são folgas entre as superfícies das partículas, em
+// metros. A difusão de calor e umidade e a evaporação lenta dos sólidos são do sim-core.
+//
+// Calor latente (J/kg) em `Become`/`SetPhase`: positivo absorve (fusão, ebulição) e segura a
+// temperatura no limiar da primeira condição de temperatura até a energia pagar a troca;
+// negativo libera (solidificação, condensação).
+//
+// Fogo: a combustão aquece as vizinhas encostadas (`share_*`) e, em capim e folha, manda calor
+// longe pela radiação da chama e pela coluna de gases quentes que sobe e deita com o vento
+// (`radiant_fraction`, `plume_fraction`, `flame_reach`; ver `materials::chama`). Folha e casca são
+// tecido vivo: a seiva repõe a água que o ar leva, então a copa precisa ser seca pelo calor
+// (patamar de 100 °C do `seca_no_calor`) antes de acender; o capim seco não. O calor de chama que
+// chega a uma partícula tem teto pelo material (`Ignite.flame_flux_max`, W/m² sobre a superfície):
+// a madeira fica no padrão (150 kW/m², o fluxo de quem está dentro de uma chama), por isso o tronco
+// verde esquenta em minutos; capim e folha não têm teto (uma partícula deles representa muitas
+// lâminas finas, com muito mais superfície que a esfera).
+RuleSet(
+    version: 1,
+    rules: [
+        // ------------------------------------------------------------------ água
+        (
+            name: "gelo_derrete",
+            description: "Gelo vira água a 0 °C absorvendo o calor latente de fusão.",
+            materials: ["gelo"],
+            when: [TemperatureAbove(0.0)],
+            then: [Become(material: "agua", latent_heat: 334000.0)],
+        ),
+        (
+            name: "agua_congela",
+            description: "Água vira gelo abaixo de 0 °C liberando o calor latente.",
+            materials: ["agua"],
+            when: [TemperatureBelow(0.0)],
+            then: [Become(material: "gelo", latent_heat: -334000.0)],
+        ),
+        (
+            name: "agua_ferve",
+            description: "Água vira vapor a 100 °C absorvendo o calor de vaporização.",
+            materials: ["agua"],
+            when: [TemperatureAbove(100.0)],
+            then: [Become(material: "vapor", latent_heat: 2260000.0)],
+        ),
+        (
+            name: "vapor_condensa",
+            description: "Vapor abaixo de 99 °C por meio segundo volta a ser água.",
+            materials: ["vapor"],
+            when: [TemperatureBelow(99.0)],
+            hold_s: 0.5,
+            then: [Become(material: "agua", latent_heat: -2260000.0)],
+        ),
+        (
+            name: "vapor_dispersa",
+            description: "Vapor solto vira umidade do ar depois de 20 s.",
+            materials: ["vapor"],
+            hold_s: 20.0,
+            then: [Dissipate],
+        ),
+        (
+            name: "neve_derrete",
+            description: "Neve derrete acima de 0,5 °C e encolhe (fica mais densa).",
+            materials: ["neve"],
+            when: [TemperatureAbove(0.5)],
+            then: [Become(material: "agua", latent_heat: 334000.0, resize: true)],
+        ),
+
+        // ------------------------------------------------------------------ solo
+        // (areia e terra molhadas ficam mais coesas pelo próprio solver, via `wet_cohesion`
+        // do material: não é uma regra de transição)
+        (
+            name: "solo_absorve_agua",
+            description: "Solo poroso puxa a água das partículas encostadas (chuva vira poça só onde o solo encharcou).",
+            materials: ["terra", "areia", "argila", "lama", "cinza", "neve"],
+            then: [Absorb(from: ["agua"], radius: 0.02, rate: 0.5)],
+        ),
+        (
+            name: "terra_vira_lama",
+            description: "Terra com mais de 40% de água vira lama.",
+            materials: ["terra"],
+            when: [MoistureAbove(0.4)],
+            hold_s: 1.0,
+            then: [Become(material: "lama")],
+        ),
+        (
+            name: "lama_seca",
+            description: "Lama com menos de 25% de água volta a ser terra (histerese entre 25% e 40%).",
+            materials: ["lama"],
+            when: [MoistureBelow(0.25)],
+            hold_s: 3.0,
+            then: [Become(material: "terra")],
+        ),
+        (
+            name: "lama_evapora",
+            description: "Lama (líquida, fora da evaporação do sim-core) perde água devagar e volta a ser terra.",
+            materials: ["lama"],
+            when: [MoistureAbove(0.0), TemperatureAbove(0.0)],
+            then: [Evaporate(rate: 0.004)],
+        ),
+
+        // ------------------------------------------------------------------ calor e fogo
+        (
+            name: "calor_irradia",
+            description: "Partículas muito quentes (chama, brasa, lava, metal em brasa) aquecem as vizinhas por radiação.",
+            when: [TemperatureAbove(250.0)],
+            then: [Radiate(radius: 0.15, emissivity: 0.9)],
+        ),
+        (
+            name: "seiva_repoe_agua",
+            description: "Folha e casca de árvore viva repõem pela seiva a água que o ar leva (tecido vivo não seca como o capim morto); acima de 60 °C o tecido está morrendo e para de repor.",
+            materials: ["folha", "casca"],
+            when: [Burning(false), TemperatureBelow(60.0), MoistureBelow(0.6)],
+            then: [Replenish(target: 0.6, rate: 0.02)],
+        ),
+        (
+            name: "seca_no_calor",
+            description: "Acima de 100 °C a água contida evapora antes de a temperatura subir: madeira molhada demora a acender.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "brasa", "terra", "areia", "argila", "lama", "cinza"],
+            when: [TemperatureAbove(100.0), MoistureAbove(0.0)],
+            then: [DryByHeat(boiling: 100.0)],
+        ),
+        (
+            name: "combustivel_absorve_agua",
+            description: "Madeira, folhas e tecido encharcam devagar em contato com água.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "brasa"],
+            then: [Absorb(from: ["agua"], radius: 0.01, rate: 0.05)],
+        ),
+        (
+            name: "acende_fino",
+            description: "Capim e folha secos acima da ignição pegam fogo; só 95% da massa seca queima (o resto vira cinza), então a chama de material fino dura segundos. Sem teto de fluxo de chama: a partícula representa muitas lâminas finas.",
+            materials: ["folha", "grama"],
+            when: [Burning(false), AboveIgnition(0.0), MoistureBelow(0.15)],
+            then: [Ignite(fuel_fraction: 0.95, cap_fuel: true, flame_flux_max: inf)],
+        ),
+        (
+            name: "acende",
+            description: "Combustível seco acima da ignição pega fogo.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "tecido", "corda", "gordura"],
+            when: [Burning(false), AboveIgnition(0.0), MoistureBelow(0.15)],
+            then: [Ignite(fuel_fraction: 0.8)],
+        ),
+        (
+            name: "apaga_molhado",
+            description: "Fogo apaga quando a partícula encharca.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            when: [Burning(true), MoistureAbove(0.3)],
+            then: [Extinguish],
+        ),
+        (
+            name: "apaga_com_agua",
+            description: "Fogo apaga com água encostada.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            when: [Burning(true), Near(materials: ["agua"], radius: 0.005, min_count: 2)],
+            then: [Extinguish],
+        ),
+        (
+            name: "apaga_frio",
+            description: "Fogo apaga se a partícula esfria bem abaixo da ignição.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            when: [Burning(true), BelowIgnition(-100.0)],
+            hold_s: 1.0,
+            then: [Extinguish],
+        ),
+        (
+            name: "queima_fino",
+            description: "Combustão de capim e folha: rápida (95% da massa em ~25 s, o resto é cinza), chama a ~850 °C. Parte do calor vai para as vizinhas encostadas, parte é irradiada pela chama e parte sobe na coluna de gases quentes deitada pelo vento: é o que pré-aquece e seca o capim à frente (mais a favor do vento e morro acima) e a copa em cima.",
+            materials: ["folha", "grama"],
+            when: [Burning(true), FuelAbove(0.0)],
+            then: [
+                Burn(
+                    rate: 0.12,
+                    max_temperature: 850.0,
+                    share_radius: 0.05,
+                    share_fraction: 0.15,
+                    smoke: Some("fumaca"),
+                    smoke_fraction: 0.3,
+                    smoke_particle_mass: 0.01,
+                    smoke_radius: 0.06,
+                    radiant_fraction: 0.2,
+                    plume_fraction: 0.5,
+                    flame_reach: 2.5,
+                ),
+            ],
+        ),
+        (
+            name: "queima",
+            description: "Combustão: consome combustível, chega a ~850 °C, aquece as vizinhas e solta fumaça.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "tecido", "corda", "gordura"],
+            when: [Burning(true), FuelAbove(0.0)],
+            then: [
+                Burn(
+                    rate: 0.03,
+                    max_temperature: 850.0,
+                    share_radius: 0.05,
+                    share_fraction: 0.15,
+                    smoke: Some("fumaca"),
+                    smoke_fraction: 0.6,
+                ),
+            ],
+        ),
+        (
+            name: "madeira_vira_brasa",
+            description: "Sem voláteis, a madeira vira brasa (carvão) que continua queimando.",
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne"],
+            when: [Burning(true), FuelBelow(0.000001)],
+            then: [Become(material: "brasa", fuel_fraction: Some(0.9), keep_burning: true)],
+        ),
+        (
+            name: "fino_vira_cinza",
+            description: "Folha, grama, tecido e corda queimados viram cinza direto.",
+            materials: ["folha", "grama", "tecido", "corda"],
+            when: [Burning(true), FuelBelow(0.000001)],
+            then: [Become(material: "cinza")],
+        ),
+        (
+            name: "gordura_consumida",
+            description: "Gordura queimada some em fumaça.",
+            materials: ["gordura"],
+            when: [Burning(true), FuelBelow(0.000001)],
+            then: [Become(material: "fumaca")],
+        ),
+        (
+            name: "brasa_reacende",
+            description: "Brasa apagada reacende se esquentar de novo e estiver seca.",
+            materials: ["brasa"],
+            when: [Burning(false), AboveIgnition(0.0), MoistureBelow(0.15)],
+            then: [Ignite(fuel_fraction: 0.9)],
+        ),
+        (
+            name: "brasa_queima",
+            description: "Brasa queima devagar, quente e com pouca fumaça.",
+            materials: ["brasa"],
+            when: [Burning(true), FuelAbove(0.0)],
+            then: [
+                Burn(
+                    rate: 0.01,
+                    max_temperature: 750.0,
+                    share_radius: 0.05,
+                    share_fraction: 0.15,
+                    smoke: Some("fumaca"),
+                    smoke_fraction: 0.2,
+                ),
+            ],
+        ),
+        (
+            name: "brasa_vira_cinza",
+            description: "Brasa sem carvão vira cinza.",
+            materials: ["brasa"],
+            when: [Burning(true), FuelBelow(0.000001)],
+            then: [Become(material: "cinza")],
+        ),
+        (
+            name: "fumaca_dissipa",
+            description: "Fumaça some no ar depois de 6 s.",
+            materials: ["fumaca"],
+            hold_s: 6.0,
+            then: [Dissipate],
+        ),
+
+        // ------------------------------------------------------------------ rocha e metal
+        (
+            name: "lava_esfria",
+            description: "Lava abaixo do ponto de fusão vira pedra liberando calor latente.",
+            materials: ["lava"],
+            when: [BelowMelting(0.0)],
+            then: [Become(material: "pedra", latent_heat: -400000.0)],
+        ),
+        (
+            name: "rocha_derrete",
+            description: "Pedra e granito viram lava acima do ponto de fusão.",
+            materials: ["pedra", "granito"],
+            when: [AboveMelting(0.0)],
+            then: [Become(material: "lava", latent_heat: 400000.0)],
+        ),
+        (
+            name: "derrete",
+            description: "Ferro e vidro derretem (continuam o mesmo material, na fase líquida).",
+            materials: ["ferro", "vidro"],
+            when: [Phase(Solid), AboveMelting(0.0)],
+            then: [SetPhase(phase: Liquid, latent_heat: 250000.0)],
+        ),
+        (
+            name: "solidifica",
+            description: "Ferro e vidro líquidos solidificam abaixo do ponto de fusão.",
+            materials: ["ferro", "vidro"],
+            when: [Phase(Liquid), BelowMelting(0.0)],
+            then: [SetPhase(phase: Solid, latent_heat: -250000.0)],
+        ),
+        (
+            name: "gordura_derrete",
+            description: "Gordura derrete acima de 40 °C.",
+            materials: ["gordura"],
+            when: [Phase(Solid), AboveMelting(0.0)],
+            then: [SetPhase(phase: Liquid, latent_heat: 200000.0)],
+        ),
+        (
+            name: "gordura_endurece",
+            description: "Gordura líquida endurece 2 °C abaixo do ponto de fusão.",
+            materials: ["gordura"],
+            when: [Phase(Liquid), BelowMelting(-2.0)],
+            then: [SetPhase(phase: Solid, latent_heat: -200000.0)],
+        ),
+    ],
+)

@@ -1,0 +1,62 @@
+// Encontro com inimigos: corpos de criaturas (parâmetros para o gerador de corpos), pontos de
+// surgimento e um gatilho. A emboscada extra é sorteada pelo seed da instância.
+(
+    version: 2,
+    nome: "Encontro com inimigos",
+    descricao: "Grupo de criaturas com gatilho de início do combate.",
+    categoria: "encontro",
+    params: {
+        "inimigos": (tipo: Inteiro, padrao: 2, min: Some(1.0), max: Some(4.0), descricao: "Quantidade de criaturas"),
+        "especie": (tipo: Texto, padrao: "lobo", opcoes: ["lobo", "javali", "urso"], descricao: "Espécie das criaturas"),
+        "dificuldade": (tipo: Texto, padrao: "normal", opcoes: ["facil", "normal", "dificil"]),
+        "raio_gatilho": (tipo: Real, padrao: 8.0, min: Some(2.0), max: Some(30.0), descricao: "Distância que inicia o encontro, m"),
+    },
+    entidades: [
+        (
+            id: "gatilho",
+            nome: "Início do encontro",
+            tags: ["gatilho"],
+            kind: Marcador(tipo: "gatilho", props: {"raio": "${raio_gatilho}", "evento": "encontro_${id}", "dificuldade": "${dificuldade}"}),
+        ),
+        (
+            id: "criatura_1",
+            transform: (translation: (2.0, 0.0, 0.0)),
+            tags: ["inimigo"],
+            kind: Corpo(def: {"especie": "${especie}", "escala": 1.0, "dificuldade": "${dificuldade}"}, controlador: Some("ia:${especie}")),
+        ),
+        (
+            id: "criatura_2",
+            transform: (translation: (-2.0, 0.0, 1.0)),
+            tags: ["inimigo"],
+            kind: Corpo(def: {"especie": "${especie}", "escala": 0.9, "dificuldade": "${dificuldade}"}, controlador: Some("ia:${especie}")),
+            quando: Some("inimigos >= 2"),
+        ),
+        (
+            id: "criatura_3",
+            transform: (translation: (0.0, 0.0, -2.5)),
+            tags: ["inimigo"],
+            kind: Corpo(def: {"especie": "${especie}", "escala": 1.1, "dificuldade": "${dificuldade}"}, controlador: Some("ia:${especie}")),
+            quando: Some("inimigos >= 3"),
+        ),
+        (
+            id: "criatura_4",
+            transform: (translation: (1.5, 0.0, 2.5)),
+            tags: ["inimigo"],
+            kind: Corpo(def: {"especie": "${especie}", "escala": 1.2, "dificuldade": "${dificuldade}"}, controlador: Some("ia:${especie}")),
+            quando: Some("inimigos >= 4"),
+        ),
+        (
+            id: "emboscada",
+            transform: (translation: (-6.0, 0.0, -6.0)),
+            tags: ["inimigo"],
+            kind: Marcador(tipo: "spawn", props: {"npc": "${especie}", "atraso_s": 5.0}),
+            quando: Some("dificuldade != 'facil'"),
+            chance: Some(0.5),
+        ),
+        (
+            id: "toca",
+            transform: (translation: (0.0, 0.0, -5.0)),
+            kind: Marcador(tipo: "ponto_de_interesse", props: {"nome": "Toca"}),
+        ),
+    ],
+)

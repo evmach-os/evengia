@@ -1,0 +1,18 @@
+// Construção 'abrigo': grava o checkpoint ao ficar pronta e a cada descanso.
+(
+    version: 2,
+    nome: "Abrigo",
+    descricao: "Telhado inclinado sobre quatro esteios, aberto na frente (+Z).",
+    categoria: "sobrevivencia",
+    params: {},
+    entidades: [
+        (id: "esteio_fe", transform: (translation: (-1.225, 1.15, 1.075), scale: (0.15, 2.3, 0.15)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_fd", transform: (translation: (1.225, 1.15, 1.075), scale: (0.15, 2.3, 0.15)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_te", transform: (translation: (-1.225, 0.7, -1.075), scale: (0.15, 1.4, 0.15)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_td", transform: (translation: (1.225, 0.7, -1.075), scale: (0.15, 1.4, 0.15)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        // sobe da parte de trás (1,4 m) para a frente (2,3 m)
+        (id: "telhado", transform: (translation: (0.0, 1.95, 0.0), rotation: (-0.1908, 0.0, 0.0, 0.9816), scale: (2.9, 0.1, 2.9)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.55, 0.24, 0.16, 1.0)), material: "tecido", fisica: Some((tipo: Estatico))))),
+        (id: "parede_tras", transform: (translation: (0.0, 0.675, -1.15), scale: (2.6, 1.35, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteira", transform: (translation: (0.0, 0.025, -0.05), scale: (1.0, 0.05, 1.8)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.6, 0.52, 0.34, 1.0)), material: "tecido"))),
+    ],
+)

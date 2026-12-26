@@ -1,0 +1,40 @@
+// Corredor cortado por uma parede em z = 0, com um vão de 1 m. O porteiro morre no vão; o outro inimigo, do lado
+// de lá, só chega ao jogador passando por cima dele.
+(
+    version: 2,
+    nome: "Porta com morto",
+    dim: D3,
+    seed: 3,
+    sim: (substeps: 4, thermal: false, bounds: Some((min: (-8.0, -3.0, -14.0), max: (8.0, 8.0, 14.0)))),
+    entidades: [
+        (id: "chao", transform: (translation: (0.0, -0.5, 0.0), scale: (14.0, 1.0, 26.0)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "parede_e", transform: (translation: (-3.75, 1.5, 0.0), scale: (6.5, 3.0, 0.6)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "parede_d", transform: (translation: (3.75, 1.5, 0.0), scale: (6.5, 3.0, 0.6)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "lado_e", transform: (translation: (-6.8, 1.5, 0.0), scale: (0.4, 3.0, 26.0)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "lado_d", transform: (translation: (6.8, 1.5, 0.0), scale: (0.4, 3.0, 26.0)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "jogador", tags: ["jogador"], transform: (translation: (0.0, 0.05, 7.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.5, corrida: 5.0))))),
+        (id: "porteiro", tags: ["inimigo", "porteiro"], transform: (translation: (0.0, 0.05, 0.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.5, corrida: 5.0))))),
+        (id: "outro", tags: ["inimigo", "outro"], transform: (translation: (0.0, 0.05, -8.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.5, corrida: 5.0))))),
+    ],
+    game: (
+        jogador: Some("jogador"),
+        armas: [
+            (id: "rifle", modo: Raio(alcance: 40.0), dano: 40.0, empurrao: 0.0, cadencia_s: 0.2),
+            (id: "faca", modo: CorpoACorpo(alcance: 1.0, arco_graus: 120.0, preparo_s: 0.1, janela_s: 0.1), dano: 5.0, empurrao: 0.0, cadencia_s: 0.8),
+        ],
+        combatentes: [
+            (id: "eu", entidade: Some("@jogador"), equipe: "a", vida: 500.0, armas: ["rifle"]),
+            (id: "porteiros", tag: Some("porteiro"), equipe: "b", vida: 30.0),
+            (id: "outros", tag: Some("outro"), equipe: "b", vida: 30.0, armas: ["faca"]),
+        ],
+        // vê longe, mas só reage quando o porteiro cai (a regra avisa)
+        inimigos: [(id: "outros", tag: Some("outro"), visao: 0.5, grupo: "outros", memoria_s: 30.0)],
+        regras: [(id: "acorda", quando: Some("dead('porteiro') and time() > 2"), uma_vez: true, efeitos: [Alertar(grupo: "outros", entidade: "jogador")])],
+        itens: [(id: "chave", nome: "Chave")],
+        interacoes: [(id: "revistar", tipo: Pegar, rotulo: "Revistar", entidade: Some("porteiro"), alcance: 2.0, uma_vez: true,
+                      condicao: Some("dead('porteiro')"), efeitos: [DarItem(item: "chave")])],
+        gatilhos: [(id: "saida", volume: Caixa(centro: (0.0, 1.0, -9.0), meia: (6.0, 1.5, 1.0)))],
+        vitoria: [(id: "passou", titulo: "Passou", condicoes: ["inside('jogador', 'saida')"])],
+        respawn: (ativo: false),
+    ),
+)

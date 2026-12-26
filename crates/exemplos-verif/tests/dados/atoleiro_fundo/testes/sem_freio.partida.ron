@@ -1,0 +1,8 @@
+(
+    version: 1,
+    espera: Vitoria,
+    limite_s: 40.0,
+    passos: [
+        Acao(nome: "acelerar", valor: 1.0, segundos: 30.0),
+    ],
+)

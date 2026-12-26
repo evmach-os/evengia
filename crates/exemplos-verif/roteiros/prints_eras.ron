@@ -1,0 +1,21 @@
+// Prints renderizados da vila do projeto exemplos/eras (construções de peças reais com
+// ligante e corpos com malha): ao abrir e depois de 0,5 s de simulação.
+//
+// evengia-editor --roteiro crates/exemplos-verif/roteiros/prints_eras.ron --saida <pasta>
+// (o roteiro abre a cópia de trabalho em {temp}/evengia-prints/eras; copie exemplos/eras para lá)
+(
+    passos: [
+        AbrirProjeto(pasta: "{temp}/evengia-prints/eras", cena: Some("cenas/vale_das_eras.scene.ron")),
+        Esperar(30),
+        OlharPara(posicao: (11.0, 10.0, 17.0), alvo: (0.0, 5.0, 1.0)),
+        Esperar(20),
+        Print("eras_vila_inicio.png"),
+        AvancarPassos(30),
+        Esperar(20),
+        Print("eras_vila_0_5s.png"),
+        OlharPara(posicao: (4.0, 6.5, 9.0), alvo: (4.0, 5.5, -3.0)),
+        Esperar(20),
+        Print("eras_casa_pedra.png"),
+        Sair,
+    ],
+)

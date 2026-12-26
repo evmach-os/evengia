@@ -1,0 +1,73 @@
+// Jogos salvos: três espaços para salvar (só durante a partida) e a lista para carregar.
+(
+    version: 1,
+    telas: [
+        (
+            id: "saves",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "saves_voltar",
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(1500),
+                altura: Fixo(860),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        altura: Preencher,
+                        espacamento: 24,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Jogos salvos", estilo: "subtitulo")),
+                            Linha((
+                                altura: Preencher,
+                                espacamento: 36,
+                                alinhamento: Esticar,
+                                filhos: [
+                                    Coluna((
+                                        visivel: "var.jogando",
+                                        largura: Fixo(420),
+                                        espacamento: 14,
+                                        alinhamento: Esticar,
+                                        filhos: [
+                                            Texto((texto: "Salvar", estilo: "secao")),
+                                            Botao((id: "salvar_1", texto: "Espaço 1", acao: Jogo(Salvar("slot_1")))),
+                                            Botao((id: "salvar_2", texto: "Espaço 2", acao: Jogo(Salvar("slot_2")))),
+                                            Botao((id: "salvar_3", texto: "Espaço 3", acao: Jogo(Salvar("slot_3")))),
+                                        ],
+                                    )),
+                                    Coluna((
+                                        largura: Preencher,
+                                        espacamento: 14,
+                                        alinhamento: Esticar,
+                                        filhos: [
+                                            Texto((texto: "Carregar", estilo: "secao")),
+                                            Lista((
+                                                id: "lista_saves",
+                                                fonte: Saves,
+                                                altura: Preencher,
+                                                altura_linha: 88,
+                                                detalhe: "${item.detalhe}",
+                                                habilitado: "nao item.incompativel",
+                                                direita: "${item.tempo:t}",
+                                                acao: Carregar,
+                                                vazio: "Nenhum jogo salvo.",
+                                            )),
+                                        ],
+                                    )),
+                                ],
+                            )),
+                            Linha((
+                                justificar: Fim,
+                                filhos: [
+                                    Botao((id: "saves_voltar", texto: "Voltar", largura: Fixo(240), acao: Voltar)),
+                                ],
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

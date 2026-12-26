@@ -1,0 +1,33 @@
+[package]
+name = "exemplos-verif"
+description = "Verificação dos projetos de exemplo (exemplos/): validação de todos os arquivos, síntese das falas, geração do mundo aberto e execução headless roteirizada."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pastas = { workspace = true }
+import = { workspace = true }
+world = { workspace = true }
+game = { workspace = true }
+api = { workspace = true }
+ui = { workspace = true }
+materials = { workspace = true }
+audio = { workspace = true }
+agents = { workspace = true }
+generators = { workspace = true }
+sim-core = { workspace = true }
+sim-lod = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+anyhow = { workspace = true }
+
+[dev-dependencies]
+render = { workspace = true }
+serde_json = { workspace = true }

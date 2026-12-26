@@ -1,0 +1,27 @@
+// Manifesto do modelo de jogo de corrida. Todos os caminhos são relativos a esta pasta.
+(
+    version: 1,
+    nome: "Volta Rápida",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado: carros gerados por código, pistas feitas de formas da engine"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: false, uso: "Não usado"),
+        "opensim": (usada: false, uso: "Não usado"),
+    },
+    cena_inicial: "cenas/menu.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+        // Ritmo da simulação: "adaptativo" (o padrão: o passo cresce se a máquina não der conta),
+        // "cena" (sempre o passo da cena) ou "fixo:<ms>". Sugestão para corrida, a confirmar:
+        // "ritmo": "cena",
+        // A pista inteira fica no nível de detalhe ativo: longe do jogador, o padrão da engine
+        // (30 m) congela a física, e os adversários parariam no meio da volta.
+        "lod": {
+            "tamanho_regiao": 32.0,
+            "politica": {"active_radius": 300.0, "reduced_radius": 340.0, "hysteresis": 20.0, "load_radius": 380.0, "unload_radius": 460.0},
+        },
+    },
+)

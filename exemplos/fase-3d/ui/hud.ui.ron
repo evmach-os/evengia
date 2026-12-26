@@ -1,0 +1,44 @@
+// HUD: vida (var.vida), quedas no remanso (var.mortes, contada pelo runtime de jogo), sementes
+// (var.sementes), objetivo atual e a interação disponível com a tecla atual.
+(
+    version: 1,
+    telas: [
+        (
+            id: "hud",
+            tipo: Hud,
+            raiz: Painel((
+                estilo: "camada",
+                largura: Preencher,
+                altura: Preencher,
+                filhos: [
+                    Coluna((
+                        id: "hud_status",
+                        ancora: TopoEsquerda,
+                        espacamento: 10,
+                        filhos: [
+                            Texto((texto: "Bento", estilo: "rodape")),
+                            Barra((
+                                id: "barra_vida",
+                                estilo: "barra_vida",
+                                largura: Fixo(420),
+                                altura: Fixo(30),
+                                valor: "var.vida",
+                                maximo: "100",
+                                cor_baixa: "perigo",
+                                limiar_baixo: 0.3,
+                                texto: "${valor:.0} / ${maximo:.0}",
+                            )),
+                            Texto((id: "hud_quedas", texto: "Quedas no remanso: ${var.mortes} de 3", estilo: "rodape", visivel: "var.mortes > 0")),
+                        ],
+                    )),
+                    // cabeça debaixo d'água (máquina `folego` da cena)
+                    Texto((id: "alerta_ar", ancora: Topo, deslocamento: (0, 120), texto: "Sem ar! Nade para a margem", estilo: "alerta", visivel: "var.sem_ar == 1")),
+                    Texto((id: "alerta_afogando", ancora: Topo, deslocamento: (0, 120), texto: "Você está se afogando!", estilo: "alerta", visivel: "var.sem_ar == 2")),
+                    ObjetivoAtual((id: "hud_objetivo", ancora: TopoDireita, largura: Fixo(560), mostrar_lista: true)),
+                    Texto((id: "hud_sementes", ancora: BaseDireita, texto: "Sementes: ${var.sementes} / 3", estilo: "secao")),
+                    IndicadorDeInteracao((id: "hud_interacao", ancora: Base, deslocamento: (0, -80))),
+                ],
+            )),
+        ),
+    ],
+)

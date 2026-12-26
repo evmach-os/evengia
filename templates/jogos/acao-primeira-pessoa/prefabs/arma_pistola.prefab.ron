@@ -1,0 +1,8 @@
+// Pistola como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Pistola no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_pistola.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(0.9), forma: Caixa((0.016, 0.055, 0.095)), centro: (0.0, 0.01, -0.06)))))),
+    ],
+)

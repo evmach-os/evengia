@@ -1,0 +1,77 @@
+// Opções: volumes por canal (música, efeitos, vozes, interface), qualidade gráfica,
+// acessibilidade e remapeamento dos controles desta fase (inclusive a ação extra "chamar").
+// Sliders e seletores mudam com esquerda/direita; um controle pede a nova tecla ao confirmar e
+// avisa quando ela já é usada por outra ação do mesmo contexto.
+(
+    version: 1,
+    telas: [
+        (
+            id: "opcoes",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "#081019F2",
+            foco_inicial: "vol_musica",
+            raiz: Coluna((
+                ancora: Centro,
+                largura: Fracao(1.0),
+                altura: Fracao(1.0),
+                espacamento: 28,
+                alinhamento: Esticar,
+                filhos: [
+                    Texto((texto: "Opções", estilo: "subtitulo")),
+                    Linha((
+                        altura: Preencher,
+                        espacamento: 48,
+                        alinhamento: Inicio,
+                        filhos: [
+                            Coluna((
+                                largura: Preencher,
+                                espacamento: 14,
+                                alinhamento: Esticar,
+                                filhos: [
+                                    Texto((texto: "Áudio", estilo: "secao")),
+                                    Slider((id: "vol_musica", rotulo: "Música", ligacao: Volume(Musica))),
+                                    Slider((id: "vol_efeitos", rotulo: "Efeitos", ligacao: Volume(Efeitos))),
+                                    Slider((id: "vol_vozes", rotulo: "Vozes", ligacao: Volume(Vozes))),
+                                    Slider((id: "vol_interface", rotulo: "Interface", ligacao: Volume(Interface))),
+                                    Espaco((altura: Fixo(10))),
+                                    Texto((texto: "Vídeo e acessibilidade", estilo: "secao")),
+                                    Seletor((id: "qualidade", rotulo: "Qualidade", ligacao: Qualidade)),
+                                    Alternador((id: "legendas", rotulo: "Legendas das falas", variavel: "legendas")),
+                                ],
+                            )),
+                            Coluna((
+                                largura: Preencher,
+                                espacamento: 14,
+                                alinhamento: Esticar,
+                                filhos: [
+                                    Texto((texto: "Controles", estilo: "secao")),
+                                    SeletorDeControle((id: "ctl_esquerda", acao: "andar_esquerda", rotulo: "Andar para a esquerda")),
+                                    SeletorDeControle((id: "ctl_direita", acao: "andar_direita", rotulo: "Andar para a direita")),
+                                    SeletorDeControle((id: "ctl_pular", acao: "pular", rotulo: "Pular")),
+                                    SeletorDeControle((id: "ctl_pular_alt", acao: "pular", indice: 1, rotulo: "Pular (outra tecla)")),
+                                    SeletorDeControle((id: "ctl_correr", acao: "correr", rotulo: "Correr")),
+                                    SeletorDeControle((id: "ctl_interagir", acao: "interagir", rotulo: "Interagir")),
+                                    SeletorDeControle((id: "ctl_interagir_alt", acao: "interagir", indice: 1, rotulo: "Interagir (controle)")),
+                                    SeletorDeControle((id: "ctl_chamar", acao: "chamar", rotulo: "Chamar a Nina")),
+                                    SeletorDeControle((id: "ctl_inventario", acao: "inventario", rotulo: "Inventário")),
+                                    SeletorDeControle((id: "ctl_pausa", acao: "pausa", rotulo: "Pausa")),
+                                    Botao((id: "ctl_padrao", texto: "Restaurar controles padrão", acao: EmitirEvento("restaurar_controles", {}))),
+                                ],
+                            )),
+                        ],
+                    )),
+                    Linha((
+                        justificar: Fim,
+                        espacamento: 16,
+                        filhos: [
+                            Texto((texto: "Setas/D-pad: navegar · esquerda/direita: ajustar · Enter/A: escolher · Esc/B: voltar", estilo: "rodape")),
+                            Espaco((largura: Preencher)),
+                            Botao((id: "opcoes_voltar", texto: "Voltar", largura: Fixo(260), acao: Voltar)),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

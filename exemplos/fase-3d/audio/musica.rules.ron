@@ -1,0 +1,83 @@
+// Regras de música dinâmica do projeto (formato v1): as faixas sintetizadas da engine.
+// Faixas geradas por código (`cargo run -p audio --example gerar_amostras`); caminhos relativos
+// a esta pasta (audio/).
+// Estados: exploracao, perigo, combate, vitoria, derrota → faixa + camadas + transição.
+(
+    version: 1,
+    crossfade_s: 2.5,
+    entrar_no_compasso: false,
+    faixas: {
+        "combate": (
+            arquivo: "musica/combate.wav",
+            bpm: 140.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+        "derrota": (
+            arquivo: "musica/derrota.wav",
+            bpm: 72.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+        "exploracao": (
+            arquivo: "musica/exploracao.wav",
+            bpm: 90.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+        "perigo": (
+            arquivo: "musica/perigo.wav",
+            bpm: 100.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+        "tambores": (
+            arquivo: "musica/tambores.wav",
+            bpm: 140.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+        "vitoria": (
+            arquivo: "musica/vitoria.wav",
+            bpm: 112.0,
+            batidas_por_compasso: 4,
+            repetir: true,
+            volume: 1.0,
+        ),
+    },
+    estados: {
+        exploracao: (
+            faixa: "exploracao",
+            volume: 1.0,
+        ),
+        perigo: (
+            faixa: "perigo",
+            volume: 1.0,
+            crossfade_s: Some(2.0),
+        ),
+        combate: (
+            faixa: "combate",
+            camadas: [
+                (faixa: "tambores", volume: 0.8),
+            ],
+            volume: 1.0,
+            crossfade_s: Some(1.0),
+            entrar_no_compasso: Some(true),
+        ),
+        vitoria: (
+            faixa: "vitoria",
+            volume: 1.0,
+            crossfade_s: Some(1.5),
+        ),
+        derrota: (
+            faixa: "derrota",
+            volume: 0.9,
+            crossfade_s: Some(3.0),
+        ),
+    },
+)

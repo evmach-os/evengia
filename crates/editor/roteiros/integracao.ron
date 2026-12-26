@@ -1,0 +1,106 @@
+// Integração: assentamento no chão ao mover/desfazer (no_chao), ritmo da simulação
+// (Fixo(100 ms) com interpolação visual e Adaptativo), voltar no tempo preservando as edições
+// de cena, lista do rascunho da IA seguindo o desfazer e o comando de registro no Claude Code
+// (só mostrado, nunca executado).
+(
+    saida: Some("{temp}/evengia-roteiro-integracao"),
+    continuar_em_erro: true,
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-integracao-projeto", nome: "Integracao", substituir: true),
+        Esperar(30),
+        ColocarPrefab(caminho: "prefabs/casa.prefab.ron", id: Some("casa1"), posicao: Some((-7.0, 0.0, -5.0))),
+        Esperar(5),
+        Conferir(ExisteViva("casa1")),
+        // cena mais leve (sem a casa): o passo de 100 ms cabe no tempo real
+        Remover("casa1"),
+        Esperar(3),
+        OlharPara(posicao: (9.0, 5.0, 8.0), alvo: (2.0, 0.8, -1.0)),
+
+        // 1) rocha `no_chao` sobre o monte de terra (topo em y = 1 m): assentada ao criar, e
+        //    mover e desfazer mantêm a altura assentada no mundo vivo
+        Log("no_chao: rocha sobre o monte, mover e desfazer"),
+        Adicionar(tipo: Rocha, id: Some("rocha_t"), posicao: Some((5.0, 0.0, -3.0))),
+        Esperar(5),
+        LembrarPosicaoViva("rocha_t"),
+        Mover(id: "rocha_t", delta: (0.4, 0.0, 0.0)),
+        Esperar(5),
+        Print("01_rocha_movida.png"),
+        Desfazer,
+        Esperar(5),
+        Conferir(PosicaoVivaLembrada("rocha_t")),
+        Refazer,
+        Esperar(3),
+        Desfazer,
+        Esperar(3),
+        Conferir(PosicaoVivaLembrada("rocha_t")),
+        Print("02_rocha_desfeita.png"),
+
+        // 2) ritmo: passo fixo de 100 ms com a pedra caindo de 3 m; os quadros entre dois passos
+        //    desenham posições intermediárias
+        Log("ritmo fixo de 100 ms"),
+        Ritmo("fixo:100"),
+        Esperar(3),
+        Conferir(PassoMs(100.0)),
+        OlharPara(posicao: (3.0, 2.2, 6.0), alvo: (0.0, 1.6, 2.0)),
+        MostrarAba("Linha do tempo"),
+        Tocar,
+        Print("10_ritmo100.png"),
+        Print("11_ritmo100.png"),
+        Print("12_ritmo100.png"),
+        Print("13_ritmo100.png"),
+        Print("14_ritmo100.png"),
+        Print("15_ritmo100.png"),
+        Print("16_ritmo100.png"),
+        Print("17_ritmo100.png"),
+        EsperarSegundos(1.0),
+        PrintJanela("18_ritmo100_painel.png"),
+        Pausar,
+        Conferir(PassoMs(100.0)),
+        Ritmo("adaptativo"),
+        Tocar,
+        EsperarSegundos(3.0),
+        PrintJanela("19_ritmo_adaptativo.png"),
+        Pausar,
+
+        // 3) voltar no tempo preserva as edições (feitas com a simulação parada, inclusive no
+        //    passo do snapshot mais antigo do anel)
+        Log("voltar no tempo com edições"),
+        Adicionar(tipo: Bloco, id: Some("caixa_t"), posicao: Some((-2.0, 0.0, 6.0))),
+        Esperar(5),
+        Conferir(ExisteViva("caixa_t")),
+        VoltarNoTempo(30),
+        Esperar(5),
+        Conferir(ExisteViva("caixa_t")),
+        Conferir(ExisteViva("rocha_t")),
+        VoltarAoInicioDoAnel,
+        Esperar(5),
+        Conferir(PassoMaximo(0)),
+        Conferir(ExisteViva("caixa_t")),
+        Conferir(ExisteViva("rocha_t")),
+        Conferir(NaoExisteViva("casa1")),
+        Conferir(PosicaoVivaLembrada("rocha_t")),
+        PrintJanela("03_voltou_ao_inicio_do_anel.png"),
+
+        // 4) rascunho da IA: a lista segue o desfazer/refazer
+        Log("rascunho da IA seguindo o histórico"),
+        ConstruirRascunho(pedido: "uma casa de madeira e uma árvore", so_regras: true),
+        AceitarRascunho,
+        Esperar(5),
+        Conferir(RascunhoPendentes(0)),
+        Desfazer,
+        Esperar(5),
+        Conferir(RascunhoPendentes(1)),
+        PrintJanela("04_rascunho_desfeito.png"),
+        Refazer,
+        Esperar(5),
+        Conferir(RascunhoPendentes(0)),
+
+        // 5) registro no Claude Code: só o comando exato (nunca roda nos roteiros)
+        FerramentasExternas(true),
+        Esperar(10),
+        PrintJanela("20_ferramentas_claude.png"),
+        FerramentasExternas(false),
+        Esperar(3),
+        Sair,
+    ],
+)

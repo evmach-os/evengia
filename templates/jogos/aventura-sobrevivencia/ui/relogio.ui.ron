@@ -1,0 +1,11 @@
+// Hora e noite no topo da tela; hora_texto vem de scripts/RelogioDaIlha.cs.
+(
+    version: 1,
+    telas: [
+        (
+            id: "relogio",
+            tipo: Hud,
+            raiz: Texto((id: "relogio_texto", ancora: Topo, texto: "${var.hora_texto}", estilo: "secao", visivel: "var.hora_texto > ''")),
+        ),
+    ],
+)

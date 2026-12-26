@@ -1,0 +1,41 @@
+// O que a versão nova de cada material muda no jogo, para quem tem a cópia antiga no projeto.
+//
+// `marcado` só vira `true` com prova em jogo (preencha `prova`): sem ela, a pessoa escolhe sozinha.
+// Com `defeito`, a versão nova não aparece para ninguém: tire a linha quando o conserto estiver provado.
+// Material fora desta lista também aparece quando muda, desmarcado e sem frase.
+{
+    "agua": (
+        frase: "a água passa a grudar um pouco no que molha",
+        aviso: true,
+    ),
+    "lava": (
+        frase: "a lava gruda e só começa a correr quando empurrada com força",
+        aviso: true,
+    ),
+    "neve": (
+        frase: "a neve derretendo gruda e para em monte, em vez de se espalhar",
+    ),
+    "lama": (
+        frase: "a lama para em monte e gruda, e não volta mais à forma como gelatina",
+        grupo: Some("solo"),
+        aviso: true,
+    ),
+    "argila": (
+        frase: "a argila mole para em monte e gruda, e não volta mais à forma como gelatina",
+        grupo: Some("solo"),
+        aviso: true,
+    ),
+    "terra": (
+        frase: "a terra encharcada para em monte e gruda, em vez de escorrer até ficar plana",
+        grupo: Some("solo"),
+        aviso: true,
+    ),
+    "areia": (
+        frase: "a areia encharcada para em monte, em vez de escorrer até ficar plana",
+        aviso: true,
+    ),
+    "cinza": (
+        frase: "a cinza se espalha quase plana, em vez de parar em monte",
+        aviso: true,
+    ),
+}

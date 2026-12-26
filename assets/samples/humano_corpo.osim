@@ -1,0 +1,1179 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OpenSimDocument Version="40000">
+    <Model name="humano_corpo">
+        <credits>Modelo de exemplo da Evengia: humano 2D de corpo inteiro (pelve, pernas e tronco com cabeça e braços, HAT) para marcha; pernas do perna2d.osim, tronco e coluna com valores do gait2392.</credits>
+        <publications>Delp et al. (1990); Thelen (2003).</publications>
+        <length_units>meters</length_units>
+        <force_units>N</force_units>
+        <gravity>0 -9.80665 0</gravity>
+        <Ground name="ground">
+            <FrameGeometry name="frame_geometry">
+                <socket_frame>..</socket_frame>
+                <scale_factors>0.2 0.2 0.2</scale_factors>
+            </FrameGeometry>
+        </Ground>
+        <BodySet name="bodyset">
+            <objects>
+                <Body name="pelvis">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="pelvis_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>sacrum.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>11.777</mass>
+                    <mass_center>-0.0707 0 0</mass_center>
+                    <inertia>0.1028 0.0871 0.0579 0 0 0</inertia>
+                </Body>
+                <Body name="femur_r">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="femur_r_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>femur_r.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>9.3014</mass>
+                    <mass_center>0 -0.17 0</mass_center>
+                    <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>
+                </Body>
+                <Body name="tibia_r">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="tibia_r_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>tibia_r.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>3.7075</mass>
+                    <mass_center>0 -0.1867 0</mass_center>
+                    <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>
+                </Body>
+                <Body name="calcn_r">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="calcn_r_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>foot_r.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>1.25</mass>
+                    <mass_center>0.1 0.03 0</mass_center>
+                    <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>
+                </Body>
+                <Body name="femur_l">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="femur_l_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>femur_l.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>9.3014</mass>
+                    <mass_center>0 -0.17 0</mass_center>
+                    <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>
+                </Body>
+                <Body name="tibia_l">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="tibia_l_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>tibia_l.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>3.7075</mass>
+                    <mass_center>0 -0.1867 0</mass_center>
+                    <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>
+                </Body>
+                <Body name="calcn_l">
+                    <FrameGeometry name="frame_geometry">
+                        <socket_frame>..</socket_frame>
+                        <scale_factors>0.2 0.2 0.2</scale_factors>
+                    </FrameGeometry>
+                    <attached_geometry>
+                        <Mesh name="calcn_l_geom_1">
+                            <socket_frame>..</socket_frame>
+                            <scale_factors>1 1 1</scale_factors>
+                            <Appearance><opacity>1</opacity><color>1 1 1</color></Appearance>
+                            <mesh_file>foot_l.vtp</mesh_file>
+                        </Mesh>
+                    </attached_geometry>
+                    <mass>1.25</mass>
+                    <mass_center>0.1 0.03 0</mass_center>
+                    <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>
+                </Body>
+                <Body name="torso">
+                    <mass>34.2366</mass>
+                    <mass_center>-0.03 0.32 0</mass_center>
+                    <inertia>1.4745 0.7555 1.4314 0 0 0</inertia>
+                </Body>
+            </objects>
+            <groups />
+        </BodySet>
+        <JointSet name="jointset">
+            <objects>
+                <PlanarJoint name="ground_pelvis">
+                    <socket_parent_frame>ground_offset</socket_parent_frame>
+                    <socket_child_frame>pelvis_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="pelvis_tilt">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-1.5707963 1.5707963</range>
+                            <clamped>false</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                        <Coordinate name="pelvis_tx">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-5 5</range>
+                            <clamped>false</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                        <Coordinate name="pelvis_ty">
+                            <default_value>0.94</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-1 2</range>
+                            <clamped>false</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="ground_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/ground</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="pelvis_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/pelvis</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PlanarJoint>
+                <PinJoint name="hip_r">
+                    <socket_parent_frame>pelvis_offset</socket_parent_frame>
+                    <socket_child_frame>femur_r_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="hip_flexion_r">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-0.52359878 2.0943951</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="pelvis_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/pelvis</socket_parent>
+                            <translation>-0.0707 -0.0661 0.0835</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="femur_r_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/femur_r</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PinJoint>
+                <CustomJoint name="knee_r">
+                    <socket_parent_frame>femur_r_offset</socket_parent_frame>
+                    <socket_child_frame>tibia_r_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="knee_angle_r">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-2.0943951 0.17453293</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="femur_r_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/femur_r</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="tibia_r_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/tibia_r</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                    <SpatialTransform>
+                        <TransformAxis name="rotation1">
+                            <coordinates>knee_angle_r</coordinates>
+                            <axis>0 0 1</axis>
+                            <LinearFunction name="function"><coefficients>1 0</coefficients></LinearFunction>
+                        </TransformAxis>
+                        <TransformAxis name="rotation2">
+                            <coordinates></coordinates>
+                            <axis>1 0 0</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                        <TransformAxis name="rotation3">
+                            <coordinates></coordinates>
+                            <axis>0 1 0</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                        <TransformAxis name="translation1">
+                            <coordinates>knee_angle_r</coordinates>
+                            <axis>1 0 0</axis>
+                            <SimmSpline name="function"><x>-2.0944 -1.74533 -1.39626 -1.0472 -0.698132 -0.349066 -0.174533 0.197344 0.337395 0.490178 1.52146 2.0944</x><y>-0.0032 0.00179 0.00411 0.0041 0.00212 -0.001 -0.0031 -0.005227 -0.005435 -0.005574 -0.005435 -0.00525</y></SimmSpline>
+                        </TransformAxis>
+                        <TransformAxis name="translation2">
+                            <coordinates>knee_angle_r</coordinates>
+                            <axis>0 1 0</axis>
+                            <SimmSpline name="function"><x>-2.0944 -1.74533 -1.39626 -1.0472 -0.698132 -0.349066 -0.174533 0.197344 0.337395 0.490178 1.52146 2.0944</x><y>-0.4226 -0.4082 -0.399 -0.3976 -0.3966 -0.3971 -0.3976 -0.3999 -0.4096 -0.4185 -0.4155 -0.4134</y></SimmSpline>
+                        </TransformAxis>
+                        <TransformAxis name="translation3">
+                            <coordinates></coordinates>
+                            <axis>0 0 1</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                    </SpatialTransform>
+                </CustomJoint>
+                <PinJoint name="ankle_r">
+                    <socket_parent_frame>tibia_r_offset</socket_parent_frame>
+                    <socket_child_frame>calcn_r_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="ankle_angle_r">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-0.6981317 0.52359878</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="tibia_r_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/tibia_r</socket_parent>
+                            <translation>0 -0.43 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="calcn_r_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/calcn_r</socket_parent>
+                            <translation>0.04877 0.04195 -0.00792</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PinJoint>
+                <PinJoint name="hip_l">
+                    <socket_parent_frame>pelvis_offset</socket_parent_frame>
+                    <socket_child_frame>femur_l_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="hip_flexion_l">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-0.52359878 2.0943951</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="pelvis_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/pelvis</socket_parent>
+                            <translation>-0.0707 -0.0661 -0.0835</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="femur_l_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/femur_l</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PinJoint>
+                <CustomJoint name="knee_l">
+                    <socket_parent_frame>femur_l_offset</socket_parent_frame>
+                    <socket_child_frame>tibia_l_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="knee_angle_l">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-2.0943951 0.17453293</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="femur_l_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/femur_l</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="tibia_l_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/tibia_l</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                    <SpatialTransform>
+                        <TransformAxis name="rotation1">
+                            <coordinates>knee_angle_l</coordinates>
+                            <axis>0 0 1</axis>
+                            <LinearFunction name="function"><coefficients>1 0</coefficients></LinearFunction>
+                        </TransformAxis>
+                        <TransformAxis name="rotation2">
+                            <coordinates></coordinates>
+                            <axis>1 0 0</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                        <TransformAxis name="rotation3">
+                            <coordinates></coordinates>
+                            <axis>0 1 0</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                        <TransformAxis name="translation1">
+                            <coordinates>knee_angle_l</coordinates>
+                            <axis>1 0 0</axis>
+                            <SimmSpline name="function"><x>-2.0944 -1.74533 -1.39626 -1.0472 -0.698132 -0.349066 -0.174533 0.197344 0.337395 0.490178 1.52146 2.0944</x><y>-0.0032 0.00179 0.00411 0.0041 0.00212 -0.001 -0.0031 -0.005227 -0.005435 -0.005574 -0.005435 -0.00525</y></SimmSpline>
+                        </TransformAxis>
+                        <TransformAxis name="translation2">
+                            <coordinates>knee_angle_l</coordinates>
+                            <axis>0 1 0</axis>
+                            <SimmSpline name="function"><x>-2.0944 -1.74533 -1.39626 -1.0472 -0.698132 -0.349066 -0.174533 0.197344 0.337395 0.490178 1.52146 2.0944</x><y>-0.4226 -0.4082 -0.399 -0.3976 -0.3966 -0.3971 -0.3976 -0.3999 -0.4096 -0.4185 -0.4155 -0.4134</y></SimmSpline>
+                        </TransformAxis>
+                        <TransformAxis name="translation3">
+                            <coordinates></coordinates>
+                            <axis>0 0 1</axis>
+                            <Constant name="function"><value>0</value></Constant>
+                        </TransformAxis>
+                    </SpatialTransform>
+                </CustomJoint>
+                <PinJoint name="ankle_l">
+                    <socket_parent_frame>tibia_l_offset</socket_parent_frame>
+                    <socket_child_frame>calcn_l_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="ankle_angle_l">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-0.6981317 0.52359878</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="tibia_l_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/tibia_l</socket_parent>
+                            <translation>0 -0.43 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="calcn_l_offset">
+                            <FrameGeometry name="frame_geometry">
+                                <socket_frame>..</socket_frame>
+                                <scale_factors>0.2 0.2 0.2</scale_factors>
+                            </FrameGeometry>
+                            <socket_parent>/bodyset/calcn_l</socket_parent>
+                            <translation>0.04877 0.04195 0.00792</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PinJoint>
+                <PinJoint name="back">
+                    <socket_parent_frame>pelvis_offset</socket_parent_frame>
+                    <socket_child_frame>torso_offset</socket_child_frame>
+                    <coordinates>
+                        <Coordinate name="lumbar_extension">
+                            <default_value>0</default_value>
+                            <default_speed_value>0</default_speed_value>
+                            <range>-0.52359878 0.52359878</range>
+                            <clamped>true</clamped>
+                            <locked>false</locked>
+                            <prescribed_function />
+                            <prescribed>false</prescribed>
+                            <is_free_to_satisfy_constraints>false</is_free_to_satisfy_constraints>
+                        </Coordinate>
+                    </coordinates>
+                    <frames>
+                        <PhysicalOffsetFrame name="pelvis_offset">
+                            <socket_parent>/bodyset/pelvis</socket_parent>
+                            <translation>-0.1007 0.0815 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                        <PhysicalOffsetFrame name="torso_offset">
+                            <socket_parent>/bodyset/torso</socket_parent>
+                            <translation>0 0 0</translation>
+                            <orientation>0 0 0</orientation>
+                        </PhysicalOffsetFrame>
+                    </frames>
+                </PinJoint>
+            </objects>
+            <groups />
+        </JointSet>
+        <ControllerSet name="controllerset">
+            <objects />
+            <groups />
+        </ControllerSet>
+        <ConstraintSet name="constraintset">
+            <objects />
+            <groups />
+        </ConstraintSet>
+        <ForceSet name="forceset">
+            <objects>
+                <Thelen2003Muscle name="iliopsoas_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="iliopsoas_r-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.0647 0.0887 0.0289</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_r-P2">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.0238 -0.057 0.0759</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_r-P3">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>0.0016 -0.0507 0.0038</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_r-P4">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>-0.0188 -0.0597 0.0104</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2342</max_isometric_force>
+                    <optimal_fiber_length>0.1066</optimal_fiber_length>
+                    <tendon_slack_length>0.16</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.1239</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.1066</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="glut_max_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="glut_max_r-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1195 0.0612 0.07</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_r-P2">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1291 0.0012 0.0886</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_r-P3">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>-0.0457 -0.0248 0.0392</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_r-P4">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>-0.0277 -0.0566 0.047</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>1944</max_isometric_force>
+                    <optimal_fiber_length>0.1569</optimal_fiber_length>
+                    <tendon_slack_length>0.1132</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0873</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.1569</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="hamstrings_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="hamstrings_r-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1237 -0.1043 0.0698</location>
+                                </PathPoint>
+                                <ConditionalPathPoint name="hamstrings_r-P2">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <location>-0.0301 -0.0419 -0.0256</location>
+                                    <range>-2.0943951 -1.4</range>
+                                    <socket_coordinate>/jointset/knee_r/knee_angle_r</socket_coordinate>
+                                </ConditionalPathPoint>
+                                <PathPoint name="hamstrings_r-P3">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <location>-0.0234 -0.0563 -0.0127</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2594</max_isometric_force>
+                    <optimal_fiber_length>0.0976</optimal_fiber_length>
+                    <tendon_slack_length>0.319</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.2967</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0976</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="vasti_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="vasti_r-P1">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>0.029 -0.1924 0.031</location>
+                                </PathPoint>
+                                <PathPoint name="vasti_r-P2">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>0.0335 -0.2084 0.0285</location>
+                                </PathPoint>
+                                <MovingPathPoint name="vasti_r-P3">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <socket_x_coordinate>/jointset/knee_r/knee_angle_r</socket_x_coordinate>
+                                    <socket_y_coordinate>/jointset/knee_r/knee_angle_r</socket_y_coordinate>
+                                    <socket_z_coordinate>/jointset/knee_r/knee_angle_r</socket_z_coordinate>
+                                    <x_location><SimmSpline name="function"><x>-2.0944 -1.5 -1 -0.5 0 0.1745</x><y>0.008 0.023 0.035 0.045 0.052 0.054</y></SimmSpline></x_location>
+                                    <y_location><SimmSpline name="function"><x>-2.0944 -1.5 -1 -0.5 0 0.1745</x><y>0.02 0.025 0.03 0.033 0.035 0.035</y></SimmSpline></y_location>
+                                    <z_location><Constant name="function"><value>0.0018</value></Constant></z_location>
+                                </MovingPathPoint>
+                                <PathPoint name="vasti_r-P4">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <location>0.039 -0.082 0.0018</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>5000</max_isometric_force>
+                    <optimal_fiber_length>0.0993</optimal_fiber_length>
+                    <tendon_slack_length>0.1231</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0524</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0993</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="gastroc_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="gastroc_r-P1">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>-0.019 -0.3929 -0.0235</location>
+                                </PathPoint>
+                                <ConditionalPathPoint name="gastroc_r-P2">
+                                    <socket_parent_frame>/bodyset/femur_r</socket_parent_frame>
+                                    <location>-0.03 -0.4022 -0.0258</location>
+                                    <range>-0.78539816 0.17453293</range>
+                                    <socket_coordinate>/jointset/knee_r/knee_angle_r</socket_coordinate>
+                                </ConditionalPathPoint>
+                                <PathPoint name="gastroc_r-P3">
+                                    <socket_parent_frame>/bodyset/calcn_r</socket_parent_frame>
+                                    <location>0.0044 0.031 -0.0053</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2500</max_isometric_force>
+                    <optimal_fiber_length>0.0598</optimal_fiber_length>
+                    <tendon_slack_length>0.39</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.2967</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0598</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="tib_ant_r">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="tib_ant_r-P1">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <location>0.0179 -0.1624 0.0115</location>
+                                </PathPoint>
+                                <PathPoint name="tib_ant_r-P2">
+                                    <socket_parent_frame>/bodyset/tibia_r</socket_parent_frame>
+                                    <location>0.0329 -0.3951 -0.0177</location>
+                                </PathPoint>
+                                <PathPoint name="tib_ant_r-P3">
+                                    <socket_parent_frame>/bodyset/calcn_r</socket_parent_frame>
+                                    <location>0.1166 0.0178 -0.0305</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>3000</max_isometric_force>
+                    <optimal_fiber_length>0.0683</optimal_fiber_length>
+                    <tendon_slack_length>0.243</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0873</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0683</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="iliopsoas_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="iliopsoas_l-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.0647 0.0887 -0.0289</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_l-P2">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.0238 -0.057 -0.0759</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_l-P3">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>0.0016 -0.0507 -0.0038</location>
+                                </PathPoint>
+                                <PathPoint name="iliopsoas_l-P4">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>-0.0188 -0.0597 -0.0104</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2342</max_isometric_force>
+                    <optimal_fiber_length>0.1066</optimal_fiber_length>
+                    <tendon_slack_length>0.16</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.1239</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.1066</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="glut_max_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="glut_max_l-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1195 0.0612 -0.07</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_l-P2">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1291 0.0012 -0.0886</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_l-P3">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>-0.0457 -0.0248 -0.0392</location>
+                                </PathPoint>
+                                <PathPoint name="glut_max_l-P4">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>-0.0277 -0.0566 -0.047</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>1944</max_isometric_force>
+                    <optimal_fiber_length>0.1569</optimal_fiber_length>
+                    <tendon_slack_length>0.1132</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0873</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.1569</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="hamstrings_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="hamstrings_l-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.1237 -0.1043 -0.0698</location>
+                                </PathPoint>
+                                <ConditionalPathPoint name="hamstrings_l-P2">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <location>-0.0301 -0.0419 0.0256</location>
+                                    <range>-2.0943951 -1.4</range>
+                                    <socket_coordinate>/jointset/knee_l/knee_angle_l</socket_coordinate>
+                                </ConditionalPathPoint>
+                                <PathPoint name="hamstrings_l-P3">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <location>-0.0234 -0.0563 0.0127</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2594</max_isometric_force>
+                    <optimal_fiber_length>0.0976</optimal_fiber_length>
+                    <tendon_slack_length>0.319</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.2967</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0976</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="vasti_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="vasti_l-P1">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>0.029 -0.1924 -0.031</location>
+                                </PathPoint>
+                                <PathPoint name="vasti_l-P2">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>0.0335 -0.2084 -0.0285</location>
+                                </PathPoint>
+                                <MovingPathPoint name="vasti_l-P3">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <socket_x_coordinate>/jointset/knee_l/knee_angle_l</socket_x_coordinate>
+                                    <socket_y_coordinate>/jointset/knee_l/knee_angle_l</socket_y_coordinate>
+                                    <socket_z_coordinate>/jointset/knee_l/knee_angle_l</socket_z_coordinate>
+                                    <x_location><SimmSpline name="function"><x>-2.0944 -1.5 -1 -0.5 0 0.1745</x><y>0.008 0.023 0.035 0.045 0.052 0.054</y></SimmSpline></x_location>
+                                    <y_location><SimmSpline name="function"><x>-2.0944 -1.5 -1 -0.5 0 0.1745</x><y>0.02 0.025 0.03 0.033 0.035 0.035</y></SimmSpline></y_location>
+                                    <z_location><Constant name="function"><value>-0.0018</value></Constant></z_location>
+                                </MovingPathPoint>
+                                <PathPoint name="vasti_l-P4">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <location>0.039 -0.082 -0.0018</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>5000</max_isometric_force>
+                    <optimal_fiber_length>0.0993</optimal_fiber_length>
+                    <tendon_slack_length>0.1231</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0524</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0993</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="gastroc_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="gastroc_l-P1">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>-0.019 -0.3929 0.0235</location>
+                                </PathPoint>
+                                <ConditionalPathPoint name="gastroc_l-P2">
+                                    <socket_parent_frame>/bodyset/femur_l</socket_parent_frame>
+                                    <location>-0.03 -0.4022 0.0258</location>
+                                    <range>-0.78539816 0.17453293</range>
+                                    <socket_coordinate>/jointset/knee_l/knee_angle_l</socket_coordinate>
+                                </ConditionalPathPoint>
+                                <PathPoint name="gastroc_l-P3">
+                                    <socket_parent_frame>/bodyset/calcn_l</socket_parent_frame>
+                                    <location>0.0044 0.031 0.0053</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2500</max_isometric_force>
+                    <optimal_fiber_length>0.0598</optimal_fiber_length>
+                    <tendon_slack_length>0.39</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.2967</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0598</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="tib_ant_l">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="tib_ant_l-P1">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <location>0.0179 -0.1624 -0.0115</location>
+                                </PathPoint>
+                                <PathPoint name="tib_ant_l-P2">
+                                    <socket_parent_frame>/bodyset/tibia_l</socket_parent_frame>
+                                    <location>0.0329 -0.3951 0.0177</location>
+                                </PathPoint>
+                                <PathPoint name="tib_ant_l-P3">
+                                    <socket_parent_frame>/bodyset/calcn_l</socket_parent_frame>
+                                    <location>0.1166 0.0178 0.0305</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                        <Appearance><visible>true</visible><color>0.8 0.1 0.1</color></Appearance>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>3000</max_isometric_force>
+                    <optimal_fiber_length>0.0683</optimal_fiber_length>
+                    <tendon_slack_length>0.243</tendon_slack_length>
+                    <pennation_angle_at_optimal>0.0873</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.0683</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="ercspn">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="ercspn-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>-0.14 0.0439 0</location>
+                                </PathPoint>
+                                <PathPoint name="ercspn-P2">
+                                    <socket_parent_frame>/bodyset/torso</socket_parent_frame>
+                                    <location>-0.055 0.11 0</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>2500</max_isometric_force>
+                    <optimal_fiber_length>0.12</optimal_fiber_length>
+                    <tendon_slack_length>0.03</tendon_slack_length>
+                    <pennation_angle_at_optimal>0</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.12</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+                <Thelen2003Muscle name="rect_abd">
+                    <appliesForce>true</appliesForce>
+                    <min_control>0.01</min_control>
+                    <max_control>1</max_control>
+                    <GeometryPath name="geometrypath">
+                        <PathPointSet>
+                            <objects>
+                                <PathPoint name="rect_abd-P1">
+                                    <socket_parent_frame>/bodyset/pelvis</socket_parent_frame>
+                                    <location>0.02 0.05 0</location>
+                                </PathPoint>
+                                <PathPoint name="rect_abd-P2">
+                                    <socket_parent_frame>/bodyset/torso</socket_parent_frame>
+                                    <location>0.06 0.2 0</location>
+                                </PathPoint>
+                            </objects>
+                            <groups />
+                        </PathPointSet>
+                        <PathWrapSet><objects /><groups /></PathWrapSet>
+                    </GeometryPath>
+                    <optimal_force>1</optimal_force>
+                    <max_isometric_force>1000</max_isometric_force>
+                    <optimal_fiber_length>0.15</optimal_fiber_length>
+                    <tendon_slack_length>0.09</tendon_slack_length>
+                    <pennation_angle_at_optimal>0</pennation_angle_at_optimal>
+                    <max_contraction_velocity>10</max_contraction_velocity>
+                    <ignore_tendon_compliance>false</ignore_tendon_compliance>
+                    <ignore_activation_dynamics>false</ignore_activation_dynamics>
+                    <default_activation>0.05</default_activation>
+                    <default_fiber_length>0.15</default_fiber_length>
+                    <activation_time_constant>0.01</activation_time_constant>
+                    <deactivation_time_constant>0.04</deactivation_time_constant>
+                    <FmaxTendonStrain>0.033</FmaxTendonStrain>
+                    <FmaxMuscleStrain>0.6</FmaxMuscleStrain>
+                    <KshapeActive>0.45</KshapeActive>
+                    <KshapePassive>4</KshapePassive>
+                    <Af>0.3</Af>
+                    <Flen>1.8</Flen>
+                </Thelen2003Muscle>
+            </objects>
+            <groups />
+        </ForceSet>
+        <MarkerSet name="markerset">
+            <objects />
+            <groups />
+        </MarkerSet>
+    </Model>
+</OpenSimDocument>

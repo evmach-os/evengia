@@ -1,0 +1,18 @@
+// Material do projeto (substitui um material padrão de mesmo nome, se houver).
+(
+    version: 1,
+    name: "barro",
+    display_name: "Barro",
+    sound: "terra",
+    physics: (
+        density: 1700.0,
+        stiffness: 0.25,
+        friction: 0.6,
+        cohesion: 0.4,
+        wet_cohesion: 0.6,
+        specific_heat: 1400.0,
+        water_absorption: 0.5,
+        granular: true,
+    ),
+    visual: (color: (0.45, 0.3, 0.2), wet_color: (0.32, 0.21, 0.14)),
+)

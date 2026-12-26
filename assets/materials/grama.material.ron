@@ -1,0 +1,48 @@
+// Grama: Grama e capim: combustível fino do chão.
+Material(
+    version: 1,
+    name: "grama",
+    display_name: "Grama",
+    sound: "folha",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.1, // 0 mole .. 1 rígido
+        friction: 0.7, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1800.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 14000000.0, // J/kg de combustível
+        water_absorption: 0.7, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.15, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.30, 0.62, 0.20),
+        wet_color: (0.21, 0.45, 0.14),
+        burnt_color: (0.12, 0.10, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 3.0e5, // Pa; 0 = nunca marca
+        ductilidade: 0.8, // 0 quebra .. 1 amassa
+        rigidez: 2.0e7, // Pa
+        espessura: 0.001, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Extra, cor: (0.41, 0.547, 0.272), adere: 0.08)),
+        segura: 0.35, // 0 escorre .. 1 encharca
+        seca_em_s: 200.0,
+    ),
+)

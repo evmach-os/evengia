@@ -1,0 +1,18 @@
+// Manifesto do projeto "Vale (critério v1.0)". Todos os caminhos são relativos a esta pasta.
+(
+    version: 1,
+    nome: "Vale do critério v1.0",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado: terreno, árvores e água vêm dos geradores"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: false, uso: "Não usado"),
+        "opensim": (usada: false, uso: "Não usado"),
+    },
+    cena_inicial: "cenas/vale.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+    },
+)

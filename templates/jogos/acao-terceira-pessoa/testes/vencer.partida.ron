@@ -1,0 +1,38 @@
+// Vence a fase 1: aceita o pedido, compra na banca, luta de espada e devolve o medalhão.
+(
+    version: 1,
+    cena: Some("cenas/fase1.scene.ron"),
+    espera: Vitoria,
+    limite_s: 700.0,
+    passos: [
+        Ir(ponto: Some((3.5, 0.0, 18.5)), distancia: 0.4, limite_s: 40.0),
+        Interagir(id: Some("falar_ancia"), alvo: Some("ancia")),
+        // "Quem são eles?" e depois "Deixe comigo."
+        Conversar(escolhas: [1, 0]),
+        Conferir(condicao: "var('missao') == true"),
+        Ir(ponto: Some((-5.4, 0.0, 17.6)), distancia: 0.4, limite_s: 40.0),
+        Interagir(id: Some("abrir_loja"), alvo: Some("mercador")),
+        Comando(tipo: "jogo.comprar", alvo: "mercado", dados: {"loja": "mercado", "item": "arco", "quantidade": 1}),
+        Comando(tipo: "jogo.comprar", alvo: "mercado", dados: {"loja": "mercado", "item": "flecha", "quantidade": 5}),
+        Comando(tipo: "jogo.comprar", alvo: "mercado", dados: {"loja": "mercado", "item": "pocao", "quantidade": 1}),
+        Conferir(condicao: "has('jogador', 'arco') and quantity('jogador', 'flecha') == 5 and quantity('jogador', 'pocao') == 3"),
+        Ir(ponto: Some((0.0, 0.0, 4.5)), distancia: 0.6, limite_s: 40.0),
+        Comando(tipo: "jogo.equipar", dados: {"arma": "espada"}),
+        // os dois da tenda, a oeste
+        Ir(ponto: Some((-7.0, 0.0, -2.0)), distancia: 1.0, limite_s: 40.0, opcional: true),
+        Lutar(tag: "bandido", distancia: 1.9, ate: "count_alive('bandido') <= 3 or health('jogador') < 55", limite_s: 120.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "bandido", distancia: 1.9, ate: "count_alive('bandido') == 0 or health('jogador') < 55", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "bandido", distancia: 1.9, ate: "count_alive('bandido') == 0 or health('jogador') < 55", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "bandido", distancia: 1.9, ate: "count_alive('bandido') == 0", limite_s: 150.0),
+        Ir(ponto: Some((14.0, 0.0, -24.6)), distancia: 0.4, limite_s: 60.0),
+        Interagir(id: Some("abrir_bau"), alvo: Some("bau_medalhao")),
+        Ir(ponto: Some((0.0, 0.0, 4.5)), distancia: 0.8, limite_s: 60.0),
+        Ir(ponto: Some((3.5, 0.0, 18.5)), distancia: 0.4, limite_s: 60.0),
+        Interagir(id: Some("devolver_medalhao"), alvo: Some("ancia")),
+        Conversar(),
+        Esperar(condicao: "objectives_done()", limite_s: 10.0),
+    ],
+)

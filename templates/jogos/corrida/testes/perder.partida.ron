@@ -1,0 +1,12 @@
+// Perde a Volta do Lago sem trapaça: um piloto lento chega em quarto, fora do pódio (ou estoura o
+// tempo limite, que também é derrota).
+(
+    version: 1,
+    cena: Some("cenas/pista1.scene.ron"),
+    espera: Derrota,
+    limite_s: 200.0,
+    passos: [
+        Pilotar(corrida: "gp_lago", habilidade: 0.1),
+        Esperar(condicao: "race_finished('jogador', 'gp_lago')", limite_s: 180.0),
+    ],
+)

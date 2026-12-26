@@ -1,0 +1,8 @@
+// Lanca como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Lanca no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_lanca.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(1.6), forma: Caixa((0.03, 0.83, 0.03)), centro: (0.0, 0.08, 0.0)))))),
+    ],
+)

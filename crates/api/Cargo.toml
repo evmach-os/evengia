@@ -1,0 +1,46 @@
+[package]
+name = "api"
+description = "API da engine: núcleo em processo, gRPC local, memória compartilhada e adaptador nativo do ModBridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+pastas = { workspace = true }
+world = { workspace = true }
+game = { workspace = true }
+sim-core = { workspace = true, features = ["gpu"] }
+sim-lod = { workspace = true }
+nav = { workspace = true }
+serde = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
+prost = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+memmap2 = { workspace = true }
+parking_lot = { workspace = true }
+crossbeam-channel = { workspace = true }
+rayon = { workspace = true }
+glam = { workspace = true }
+png = { workspace = true }
+getrandom = { workspace = true }
+
+[dev-dependencies]
+prost-types = { workspace = true }
+
+[build-dependencies]
+prost-build = { workspace = true }
+tonic-prost-build = { workspace = true }
+protoc-bin-vendored = { workspace = true }

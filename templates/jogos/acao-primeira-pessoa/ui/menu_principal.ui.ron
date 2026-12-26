@@ -1,0 +1,50 @@
+// Menu principal: novo jogo, continuar, carregar, opções e sair. Título, subtítulo e cena inicial
+// vêm de `textos` no tema. Navegável por setas/Tab/Enter/Esc, D-pad/A/B e mouse.
+(
+    version: 1,
+    telas: [
+        (
+            id: "menu_principal",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "fundo_menu",
+            foco_inicial: "jogar",
+            raiz: Coluna((
+                id: "menu_raiz",
+                ancora: Centro,
+                largura: Fixo(640),
+                espacamento: 20,
+                alinhamento: Esticar,
+                filhos: [
+                    Imagem((
+                        ancora: Topo,
+                        largura: Fixo(640),
+                        altura: Fixo(200),
+                        caminho: "imagens/logo.png",
+                        ajuste: Conter,
+                    )),
+                    Texto((id: "menu_titulo", texto: "${tema.titulo}", estilo: "titulo", alinhamento: Centro, visivel: "tema.titulo > ''")),
+                    Texto((texto: "${var.projeto}", estilo: "titulo", alinhamento: Centro, visivel: "nao tema.titulo")),
+                    Texto((texto: "${tema.subtitulo}", estilo: "rodape", alinhamento: Centro, visivel: "tema.subtitulo > ''")),
+                    Espaco((altura: Fixo(24))),
+                    Botao((id: "jogar", texto: "Novo jogo", acao: IniciarJogo("${tema.cena_inicial}"))),
+                    Botao((
+                        id: "continuar",
+                        texto: "Continuar",
+                        visivel: "var.tem_save ou saves.quantidade > 0",
+                        acao: Jogo(Carregar("")),
+                    )),
+                    Botao((
+                        id: "carregar",
+                        texto: "Carregar jogo",
+                        visivel: "tela.saves e saves.quantidade > 0",
+                        acao: AbrirSeExistir("saves"),
+                    )),
+                    Botao((id: "opcoes", texto: "Opções", acao: AbrirTela("opcoes"))),
+                    Botao((id: "sair", texto: "Sair", estilo: "botao_perigo", acao: Sair)),
+                    Texto((id: "feito_com", texto: "Feito com Evengia", estilo: "rodape", alinhamento: Centro)),
+                ],
+            )),
+        ),
+    ],
+)

@@ -1,0 +1,11 @@
+// Fase 2: entra na lava sem esfriá-la.
+(
+    version: 1,
+    cena: Some("cenas/fase2.scene.ron"),
+    espera: Derrota,
+    limite_s: 60.0,
+    passos: [
+        Andar(ponto: (0.0, 0.0, 1.0), distancia: 0.4, limite_s: 15.0),
+        Andar(ponto: (0.0, 0.0, -2.4), distancia: 0.3, limite_s: 12.0),
+    ],
+)

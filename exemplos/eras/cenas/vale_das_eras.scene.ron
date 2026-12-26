@@ -1,0 +1,148 @@
+// Vale das Eras: um mundo para acelerar 100 anos e abrir em três pontos da linha do tempo
+// (critério de pronto da v1.0). 128 × 128 m de terreno gerado (regiões de 16 m nos níveis de
+// detalhe), um lago na baixada sudoeste, oito árvores espalhadas, uma vila (duas casas e um
+// acampamento, prefabs) com solo de terra solta em volta, três aldeões (corpos humanos com
+// espécie "aldeao"), três cervos (quadrúpedes, "cervo") e duas lebres ("lebre"), chuva que o
+// vento leva pelo vale.
+//
+// Ao acelerar as eras (`Engine::fast_forward` / ferramenta MCP / `evengia eras`), o mundo
+// inteiro vira o nível agregado: biomassa, água, solo e população de cada região evoluem com o
+// clima por blocos de dias; de tempos em tempos uma região é simulada de verdade para
+// recalibrar o agregado. Cada era gravada (`.evengia/eras/`) é um snapshot completo: reabrir uma
+// era devolve o mundo naquele ano, e o detalhe volta perto dos focos (câmera e vila).
+(
+    version: 2,
+    nome: "Vale das Eras",
+    descricao: "Mundo para acelerar 100 anos e reabrir nos anos 0, 50 e 100.",
+    dim: D3,
+    seed: 2100,
+    sim: (
+        dt: 0.016666668,
+        substeps: 8,
+        iterations: 2,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-64.0, -6.0, -64.0), max: (64.0, 40.0, 64.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 8.0,
+        dia_do_ano: 0.0,
+        ano_inicial: 1500,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 19.0,
+        amplitude_diaria: 6.0,
+        amplitude_sazonal: 6.0,
+        umidade_base: 0.65,
+        vento: (direcao: (1.0, 0.0, 0.4), velocidade: 2.5, rajada: 1.2),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 16.0, passo: 1.0),
+    ),
+    entidades: [
+        (
+            id: "terreno",
+            nome: "Terreno do vale",
+            kind: Gerador(
+                tipo: "terreno",
+                params: {
+                    "parametros": {
+                        "tamanho": (128.0, 128.0),
+                        "resolucao": 1.0,
+                        "origem": (x: -64.0, y: 0.0, z: -64.0),
+                        "seed": 21,
+                        "oitavas": 4,
+                        "frequencia": 0.012,
+                        "escala_altura": 10.0,
+                        "cristas": 0.2,
+                        "distorcao": 4.0,
+                        "rocha": "pedra",
+                        "camadas": [
+                            {"material": "terra", "espessura": 0.6, "variacao": 0.0, "inclinacao_max": 60.0, "granular": true},
+                        ],
+                    },
+                    "regiao_ativa": {"min": (x: -7.0, y: 2.0, z: -7.0), "max": (x: 7.0, y: 9.0, z: 9.0)},
+                    "espacamento_solo": 0.25,
+                    "umidade": 0.2,
+                },
+            ),
+        ),
+        (
+            id: "lago",
+            nome: "Lago da baixada",
+            transform: (translation: (-10.0, 3.6, 46.0)),
+            kind: Gerador(
+                tipo: "agua",
+                params: {
+                    "tipo": "lago",
+                    "contorno": [(x: -9.0, y: 0.0, z: 0.0), (x: -6.0, y: 0.0, z: 6.0), (x: 0.0, y: 0.0, z: 9.0), (x: 6.0, y: 0.0, z: 6.0), (x: 9.0, y: 0.0, z: 0.0), (x: 6.0, y: 0.0, z: -6.0), (x: 0.0, y: 0.0, z: -9.0), (x: -6.0, y: 0.0, z: -6.0)],
+                    "profundidade_max": 2.0,
+                    "espacamento": 0.4,
+                },
+            ),
+        ),
+        (
+            id: "nuvem",
+            nome: "Nuvens de chuva",
+            transform: (translation: (-30.0, 4.0, -20.0)),
+            kind: Fonte(Nuvem(umidade: 0.9, altitude: 18.0, area: (20.0, 20.0), taxa: 20.0, deriva: true)),
+        ),
+        // ---------------------------------------------------------------- vila
+        (id: "casa_pedra", nome: "Casa de pedra", transform: (translation: (4.0, 4.6, -3.0)), tags: ["no_chao"], kind: Prefab(caminho: "casa", params: {"material": "pedra", "com_chamine": true})),
+        (id: "casa_madeira", nome: "Casa de madeira", transform: (translation: (-5.0, 4.8, 2.0)), tags: ["no_chao"], kind: Prefab(caminho: "casa", params: {"material": "madeira"})),
+        (id: "acampamento", nome: "Acampamento", transform: (translation: (2.0, 4.7, 7.0)), tags: ["no_chao"], kind: Prefab(caminho: "acampamento")),
+        // ---------------------------------------------------------------- árvores
+        (id: "arvore_1", nome: "Carvalho", transform: (translation: (-24.0, 0.0, -16.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 8.0, "seed": 1, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_2", nome: "Pinheiro", transform: (translation: (-40.0, 0.0, 8.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 8.0, "seed": 2, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_3", nome: "Bétula", transform: (translation: (16.0, 0.0, -24.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Betula", "idade_anos": 8.0, "seed": 3, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_4", nome: "Carvalho", transform: (translation: (32.0, 0.0, 16.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 8.0, "seed": 4, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_5", nome: "Pinheiro", transform: (translation: (-16.0, 0.0, 32.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 8.0, "seed": 5, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_6", nome: "Bétula", transform: (translation: (40.0, 0.0, -40.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Betula", "idade_anos": 8.0, "seed": 6, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_7", nome: "Carvalho", transform: (translation: (24.0, 0.0, 40.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 8.0, "seed": 7, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "arvore_8", nome: "Pinheiro", transform: (translation: (-48.0, 0.0, -40.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 8.0, "seed": 8, "folhas": true, "folhas_por_ponta": 1})),
+        // ---------------------------------------------------------------- população
+        (id: "aldeao_1", nome: "Aldeão", transform: (translation: (-1.0, 0.0, -2.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.7, "mass": 70.0, "especie": "aldeao", "seed": 101}, controlador: Some("equilibrio"))),
+        (id: "aldeao_2", nome: "Aldeã", transform: (translation: (1.0, 0.0, 0.5)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.62, "mass": 60.0, "especie": "aldeao", "seed": 102}, controlador: Some("equilibrio"))),
+        (id: "aldeao_3", nome: "Criança", transform: (translation: (-2.5, 0.0, -5.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.2, "mass": 30.0, "age": 9.0, "especie": "aldeao", "seed": 103}, controlador: Some("equilibrio"))),
+        (id: "cervo_1", nome: "Cervo", transform: (translation: (-30.0, 0.0, -22.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.1, "mass": 80.0, "especie": "cervo", "seed": 201}, controlador: Some("marcha:passo:0.5"))),
+        (id: "cervo_2", nome: "Cervo", transform: (translation: (-27.0, 0.0, -25.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.0, "mass": 70.0, "especie": "cervo", "seed": 202}, controlador: Some("marcha:passo:0.5"))),
+        (id: "cervo_3", nome: "Cervo", transform: (translation: (-33.0, 0.0, -19.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 0.9, "mass": 55.0, "especie": "cervo", "seed": 203}, controlador: Some("equilibrio"))),
+        (id: "lebre_1", nome: "Lebre", transform: (translation: (20.0, 0.0, 20.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 301}, controlador: Some("marcha:auto:1.0"))),
+        (id: "lebre_2", nome: "Lebre", transform: (translation: (22.0, 0.0, 18.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 302}, controlador: Some("marcha:auto:1.0"))),
+        // ---------------------------------------------------------------- luz e câmeras
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.97, 0.9), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_vila",
+            nome: "Vila",
+            kind: Camera((id: "cam_vila", name: "Vila", mode: Free(position: (0.0, 14.0, 24.0), yaw: 0.0, pitch: -25.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        (
+            id: "cam_vale",
+            nome: "Vale inteiro (órbita)",
+            kind: Camera((id: "cam_vale", name: "Vale inteiro (órbita)", mode: Orbit(center: Point((0.0, 5.0, 0.0)), radius: 90.0, height: 45.0, speed_deg_s: 4.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        // ---------------------------------------------------------------- visitante
+        // personagem híbrido para andar pela cena; a câmera `cam_visitante` o segue
+        (
+            id: "visitante",
+            nome: "Visitante",
+            transform: (translation: (0.0, 10.0, 6.0)),
+            tags: ["jogador"],
+            kind: Modelo((caminho: "assets/explorador.glb", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.0, corrida: 6.0)), animacao: Some((inicial: "parado")))),
+        ),
+        (
+            id: "cam_visitante",
+            nome: "Segue o visitante",
+            kind: Camera((id: "cam_visitante", name: "Visitante", mode: ThirdPerson(target: "visitante", distance: 5.0, height: 1.8, min_distance: 1.0, spring: 6.0, yaw: 0.0, pitch: -15.0), fov_deg: 60.0, near: 0.05, far: 2000.0)),
+        ),
+        // campo em volta do terreno, só visual: a cena não acaba no vazio
+        (id: "arredores_visual", transform: (translation: (0.0, -2.7, 0.0), scale: (1600.0, 1.0, 1600.0)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.16, 0.18, 0.08, 1.0)), sem_sombra: true))),
+    ],
+    camera_ativa: Some("cam_vila"),
+)

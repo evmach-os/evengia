@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Evengia.Exemplos</AssemblyName>
+    <RootNamespace>Exemplos</RootNamespace>
+    <Description>Só confere que os scripts de scripting/examples, exemplos/ e templates/jogos/ compilam contra o SDK. Quem os roda é o evengia-scripthost, a partir dos fontes.</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DefineConstants>$(DefineConstants);EVENGIA;EVENGIA_SCRIPT</DefineConstants>
+    <!-- Os mesmos usings globais do host (ScriptCompiler.GlobalUsings). -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\examples\**\*.cs" LinkBase="examples" />
+    <Compile Include="..\..\..\exemplos\*\scripts\**\*.cs" LinkBase="projetos" />
+    <Compile Include="..\..\..\templates\jogos\*\scripts\**\*.cs" LinkBase="modelos" />
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
+    <Using Include="Evengia.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Evengia.Sdk\Evengia.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

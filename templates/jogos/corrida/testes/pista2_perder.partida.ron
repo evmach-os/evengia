@@ -1,0 +1,12 @@
+// Perde o Barranco da Lama sem trapaça: um piloto lento, atrás dos rivais, não
+// chega em primeiro.
+(
+    version: 1,
+    cena: Some("cenas/pista2.scene.ron"),
+    espera: Derrota,
+    limite_s: 240.0,
+    passos: [
+        Pilotar(corrida: "gp_barranco", habilidade: 0.2),
+        Esperar(condicao: "race_finished('jogador', 'gp_barranco')", limite_s: 200.0),
+    ],
+)

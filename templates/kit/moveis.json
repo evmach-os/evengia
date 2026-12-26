@@ -1,0 +1,19 @@
+{
+  "versao": 1,
+  "itens": [
+    {"nome": "mesa_rustico", "categoria": "moveis", "descricao": "Mesa rústica de quatro pernas, com travessa embaixo", "arquivo": "moveis/mesa_rustico.glb", "medidas": [1.4, 0.75, 0.8], "receita": {"receita": "mesa", "estilo": "rustico"}},
+    {"nome": "cadeira_rustico", "categoria": "moveis", "descricao": "Cadeira rústica, encosto de ripas", "arquivo": "moveis/cadeira_rustico.glb", "medidas": [0.45, 0.94, 0.45], "receita": {"receita": "cadeira", "estilo": "rustico"}},
+    {"nome": "banco_rustico", "categoria": "moveis", "descricao": "Banco rústico comprido, de pranchas", "arquivo": "moveis/banco_rustico.glb", "medidas": [1.2, 0.45, 0.35], "receita": {"receita": "banco", "estilo": "rustico"}},
+    {"nome": "estante_rustico", "categoria": "moveis", "descricao": "Estante rústica de cinco prateleiras", "arquivo": "moveis/estante_rustico.glb", "medidas": [1.0, 1.8, 0.32], "receita": {"receita": "estante", "estilo": "rustico"}},
+    {"nome": "porta_rustico", "categoria": "moveis", "descricao": "Porta rústica de tábuas com faixas de ferro, no batente", "arquivo": "moveis/porta_rustico.glb", "medidas": [1.14, 2.224, 0.11], "receita": {"receita": "porta", "estilo": "rustico"}},
+    {"nome": "caixa_rustico", "categoria": "moveis", "descricao": "Caixote rústico de tábuas, com escoras", "arquivo": "moveis/caixa_rustico.glb", "medidas": [0.8, 0.8, 0.8], "receita": {"receita": "caixa", "estilo": "rustico"}},
+    {"nome": "armario_rustico", "categoria": "moveis", "descricao": "Armário rústico de duas portas", "arquivo": "moveis/armario_rustico.glb", "medidas": [1.2, 2.0, 0.555], "receita": {"receita": "armario", "estilo": "rustico"}},
+    {"nome": "cama_rustico", "categoria": "moveis", "descricao": "Cama de casal rústica, com colcha vermelha", "arquivo": "moveis/cama_rustico.glb", "medidas": [1.4, 1.0, 2.0], "receita": {"receita": "cama", "estilo": "rustico"}},
+    {"nome": "cerca_rustico", "categoria": "moveis", "descricao": "Cerca rústica de varas, 3 m", "arquivo": "moveis/cerca_rustico.glb", "medidas": [2.995, 1.1, 0.11], "receita": {"receita": "cerca", "estilo": "rustico"}},
+    {"nome": "janela_rustico", "categoria": "moveis", "descricao": "Janela rústica de quatro vidros, com verga", "arquivo": "moveis/janela_rustico.glb", "medidas": [1.1, 1.2, 0.21], "receita": {"receita": "janela", "estilo": "rustico"}},
+    {"nome": "escada_rustico", "categoria": "moveis", "descricao": "Escada rústica de oito pranchas sobre toras", "arquivo": "moveis/escada_rustico.glb", "medidas": [1.0, 1.36, 2.26], "receita": {"receita": "escada", "estilo": "rustico"}},
+    {"nome": "barril_rustico", "categoria": "moveis", "descricao": "Barril rústico com quatro aros de ferro", "arquivo": "moveis/barril_rustico.glb", "medidas": [0.63, 0.9, 0.635], "receita": {"receita": "barril", "estilo": "rustico"}},
+    {"nome": "poste_rustico", "categoria": "moveis", "descricao": "Poste de luz de ferro batido, com lanterna", "arquivo": "moveis/poste_rustico.glb", "medidas": [0.312, 3.2, 0.312], "receita": {"receita": "poste", "estilo": "rustico"}},
+    {"nome": "placa_rustico", "categoria": "moveis", "descricao": "Placa rústica de madeira em dois postes, sem texto", "arquivo": "moveis/placa_rustico.glb", "medidas": [1.0, 1.597, 0.15], "receita": {"receita": "placa", "estilo": "rustico"}}
+  ]
+}

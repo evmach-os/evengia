@@ -1,0 +1,41 @@
+// Tela de pausa: escurece o jogo. "Voltar" (Esc / B) continua o jogo. Os botões de telas
+// opcionais só aparecem quando a tela existe e há o que mostrar nela.
+(
+    version: 1,
+    telas: [
+        (
+            id: "pausa",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "pausa_continuar",
+            ao_voltar: Some(Continuar),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(620),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 12,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Pausado", estilo: "subtitulo", alinhamento: Centro)),
+                            Espaco((altura: Fixo(4))),
+                            Botao((id: "pausa_continuar", texto: "Continuar", acao: Continuar)),
+                            Botao((
+                                id: "pausa_placar",
+                                texto: "Placar",
+                                visivel: "tela.placar e placar.quantidade > 0",
+                                acao: AbrirSeExistir("placar"),
+                            )),
+                            Botao((id: "pausa_saves", texto: "Salvar e carregar", visivel: "tela.saves", acao: AbrirSeExistir("saves"))),
+                            Botao((id: "pausa_opcoes", texto: "Opções", acao: AbrirTela("opcoes"))),
+                            Botao((id: "pausa_reiniciar", texto: "Reiniciar a corrida", estilo: "botao_perigo", acao: Jogo(ReiniciarFase))),
+                            Botao((id: "pausa_menu", texto: "Menu principal", estilo: "botao_perigo", acao: Jogo(VoltarAoMenu))),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

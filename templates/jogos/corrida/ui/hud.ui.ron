@@ -1,0 +1,62 @@
+// HUD da corrida: posição, volta e tempos em cima, velocímetro embaixo e a contagem no meio. Os
+// valores `corrida.*` vêm da engine; `var.velocidade_kmh` e `var.aviso_pista`, de scripts/PainelDoCarro.cs.
+(
+    version: 1,
+    telas: [
+        (
+            id: "hud",
+            tipo: Hud,
+            raiz: Painel((
+                estilo: "camada",
+                largura: Preencher,
+                altura: Preencher,
+                filhos: [
+                    Coluna((
+                        id: "hud_posicao",
+                        ancora: TopoEsquerda,
+                        visivel: "corrida.ativa",
+                        espacamento: 0,
+                        filhos: [
+                            Texto((texto: "${corrida.posicao}º", estilo: "titulo", visivel: "corrida.posicao > 0")),
+                            Texto((texto: "de ${corrida.corredores}", estilo: "rodape", visivel: "corrida.posicao > 0")),
+                            Texto((texto: "Volta ${corrida.volta} de ${corrida.voltas}", estilo: "secao", visivel: "corrida.volta > 0")),
+                        ],
+                    )),
+                    Coluna((
+                        id: "hud_tempos",
+                        ancora: Topo,
+                        visivel: "corrida.ativa",
+                        espacamento: 2,
+                        alinhamento: Centro,
+                        filhos: [
+                            Texto((texto: "${corrida.tempo:tc}", estilo: "numero")),
+                            Texto((texto: "Melhor volta: ${corrida.melhor_volta:tc}", estilo: "rodape", visivel: "corrida.melhor_volta > 0")),
+                            Texto((texto: "Última volta!", estilo: "secao", visivel: "var.ultima_volta e nao corrida.terminou")),
+                        ],
+                    )),
+                    ContagemRegressiva((id: "hud_contagem", ancora: Centro, deslocamento: (0, -120), visivel: "corrida.ativa")),
+                    ObjetivoAtual((id: "hud_objetivo", ancora: TopoDireita, largura: Fixo(520))),
+                    Coluna((
+                        id: "hud_velocidade",
+                        ancora: BaseDireita,
+                        espacamento: 0,
+                        alinhamento: Fim,
+                        visivel: "var.velocidade_kmh >= 0",
+                        filhos: [
+                            Texto((texto: "${var.velocidade_kmh:.0}", estilo: "titulo")),
+                            Texto((texto: "km/h", estilo: "rodape")),
+                        ],
+                    )),
+                    Texto((
+                        id: "hud_aviso",
+                        ancora: Base,
+                        deslocamento: (0, -80),
+                        texto: "${var.aviso_pista}",
+                        estilo: "alerta",
+                        visivel: "var.aviso_pista > ''",
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

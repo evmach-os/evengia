@@ -1,0 +1,37 @@
+// Vence a fase 2: limpa o pátio, abre o baú e o portão, derrota o chefe e solta o neto.
+(
+    version: 1,
+    cena: Some("cenas/fase2.scene.ron"),
+    espera: Vitoria,
+    limite_s: 800.0,
+    passos: [
+        Ir(ponto: Some((0.0, 0.0, 17.0)), distancia: 1.0, limite_s: 30.0, opcional: true),
+        Lutar(tag: "guarda", distancia: 1.9, ate: "count_alive('guarda') == 0 or health('jogador') < 55", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "guarda", distancia: 1.9, ate: "count_alive('guarda') == 0", limite_s: 150.0),
+        Ir(ponto: Some((-14.0, 0.0, 7.4)), distancia: 0.4, limite_s: 60.0),
+        Interagir(id: Some("abrir_bau"), alvo: Some("bau_pocoes")),
+        Ir(ponto: Some((7.0, 0.0, 5.6)), distancia: 0.4, limite_s: 60.0),
+        Interagir(id: Some("puxar_alavanca"), alvo: Some("alavanca")),
+        // o portão leva 2 s para subir e a navegação mais um pouco para notar
+        Rodar(segundos: 5.0),
+        // o checkpoint do portão devolve a vida
+        Ir(ponto: Some((0.0, 0.0, 4.2)), distancia: 0.4, limite_s: 40.0),
+        Ir(ponto: Some((0.0, 0.0, -3.0)), distancia: 0.8, limite_s: 40.0),
+        Lutar(tag: "chefe", distancia: 2.0, ate: "dead('senhor') or health('jogador') < 60", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "chefe", distancia: 2.0, ate: "dead('senhor') or health('jogador') < 60", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "chefe", distancia: 2.0, ate: "dead('senhor') or health('jogador') < 60", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "chefe", distancia: 2.0, ate: "dead('senhor') or health('jogador') < 60", limite_s: 150.0),
+        Comando(tipo: "jogo.usar_item", dados: {"item": "pocao"}),
+        Lutar(tag: "chefe", distancia: 2.0, ate: "dead('senhor')", limite_s: 150.0),
+        // os reforços que sobraram atrapalham a caminhada
+        Lutar(tag: "reforco", distancia: 1.9, ate: "count_alive('reforco') == 0", limite_s: 90.0),
+        Ir(ponto: Some((15.0, 0.0, -29.2)), distancia: 0.4, limite_s: 60.0),
+        Interagir(id: Some("libertar_neto"), alvo: Some("neto")),
+        Conversar(),
+        Esperar(condicao: "objectives_done()", limite_s: 10.0),
+    ],
+)

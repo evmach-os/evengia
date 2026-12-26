@@ -1,0 +1,80 @@
+// Loja aberta: comprar e vender uma unidade por vez. Linhas apagadas: sem dinheiro, sem estoque
+// ou nada para vender. O nome da moeda vem de `textos` no tema.
+(
+    version: 1,
+    telas: [
+        (
+            id: "loja",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "aba_comprar",
+            iniciais: {"aba_loja": "comprar"},
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(1180),
+                altura: Fixo(860),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        altura: Preencher,
+                        espacamento: 20,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Linha((
+                                alinhamento: Centro,
+                                espacamento: 24,
+                                filhos: [
+                                    Texto((texto: "${loja.nome}", estilo: "subtitulo", largura: Preencher, visivel: "loja.ativa")),
+                                    Texto((texto: "Loja fechada", estilo: "subtitulo", largura: Preencher, visivel: "nao loja.ativa")),
+                                    Texto((texto: "${loja.saldo} ${tema.moeda}", estilo: "secao", visivel: "loja.ativa")),
+                                ],
+                            )),
+                            Linha((
+                                espacamento: 12,
+                                filhos: [
+                                    Botao((id: "aba_comprar", texto: "Comprar", estilo: "aba", largura: Preencher, selecionado: "ui.aba_loja == 'comprar'", acao: DefinirLocal("aba_loja", "comprar"))),
+                                    Botao((id: "aba_vender", texto: "Vender", estilo: "aba", largura: Preencher, selecionado: "ui.aba_loja == 'vender'", acao: DefinirLocal("aba_loja", "vender"))),
+                                ],
+                            )),
+                            Lista((
+                                id: "ofertas",
+                                visivel: "ui.aba_loja == 'comprar'",
+                                fonte: Loja,
+                                filtro: "item.compra >= 0",
+                                altura: Preencher,
+                                altura_linha: 84,
+                                icones: true,
+                                detalhe: "Você tem ${item.possui}   ${item.situacao}",
+                                direita: "${item.compra} ${tema.moeda}",
+                                habilitado: "item.pode_comprar",
+                                acao: Comprar,
+                                vazio: "Nada à venda.",
+                            )),
+                            Lista((
+                                id: "vendas",
+                                visivel: "ui.aba_loja == 'vender'",
+                                fonte: Loja,
+                                filtro: "item.venda >= 0 e item.possui > 0",
+                                altura: Preencher,
+                                altura_linha: 84,
+                                icones: true,
+                                detalhe: "Você tem ${item.possui}",
+                                direita: "${item.venda} ${tema.moeda}",
+                                habilitado: "item.pode_vender",
+                                acao: Vender,
+                                vazio: "Você não tem nada que esta loja compre.",
+                            )),
+                            Linha((
+                                justificar: Fim,
+                                filhos: [
+                                    Botao((id: "loja_voltar", texto: "Voltar", largura: Fixo(240), acao: Voltar)),
+                                ],
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

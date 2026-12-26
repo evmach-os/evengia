@@ -1,0 +1,74 @@
+// Casa de um cômodo feita de peças reais (generators::construcao): de madeira (estrutura de
+// pilares, soleiras e frechais pregados, tábuas por fora, piso de barrotes e tábuas, telhado de
+// tesouras com tabuado) ou de alvenaria (blocos de pedra ou tijolos em fiadas desencontradas com
+// argamassa, cantos amarrados, porta e janelas com verga, fundação de pedra, telhado de telhas
+// sobre ripas e tesouras). As peças ficam de pé pelas ligações do ligante e pelo apoio; quando
+// as ligações rompem (impacto, fogo na madeira, chuva no barro) a casa cede.
+// Parâmetros: material (madeira | pedra | tijolo), cobertura, andares, chaminé e era. A frente
+// (porta) fica para +z.
+(
+    version: 2,
+    nome: "Casa",
+    descricao: "Casa de um cômodo, de madeira, pedra ou tijolo, com um ou dois andares.",
+    categoria: "construcao",
+    params: {
+        "material": (tipo: Texto, padrao: "madeira", opcoes: ["madeira", "pedra", "tijolo"], descricao: "Material das paredes"),
+        "material_telhado": (tipo: Texto, padrao: "auto", opcoes: ["auto", "madeira", "pedra", "barro"], descricao: "Cobertura (auto: tábuas na madeira, telhas de barro na alvenaria)"),
+        "andares": (tipo: Inteiro, padrao: 1, min: Some(1.0), max: Some(2.0), descricao: "Quantidade de andares"),
+        "com_chamine": (tipo: Bool, padrao: false, descricao: "Chaminé de alvenaria encostada na empena"),
+        "era": (tipo: Texto, padrao: "medieval", opcoes: ["antiga", "medieval", "moderna"], descricao: "Época (muda o morador)"),
+    },
+    entidades: [
+        (
+            id: "construcao",
+            nome: "Casa de ${material}",
+            // girada meia volta: a parede da porta fica para +z
+            transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+            kind: Gerador(
+                tipo: "construcao",
+                params: {
+                    "montagem": "casa",
+                    "material": "${material}",
+                    "material_telhado": "${material_telhado}",
+                    "andares": "${andares}",
+                    "com_chamine": "${com_chamine}",
+                    "comprimento": 4.4,
+                    "largura": 4.0,
+                    "altura": 2.6,
+                    "seed": "${seed}",
+                },
+            ),
+        ),
+        (
+            // ponto de interesse no alto do telhado (escalada, chuva, pouso); a cobertura em si
+            // é feita de peças na construção acima
+            id: "telhado",
+            nome: "Telhado",
+            transform: (translation: (0.0, 3.3, 0.0)),
+            kind: Marcador(tipo: "telhado", props: {"material": "${material_telhado}", "andares": "${andares}"}),
+        ),
+        (
+            id: "porta",
+            nome: "Porta",
+            transform: (translation: (0.0, 1.1, 2.0)),
+            tags: ["interagivel"],
+            kind: Marcador(tipo: "porta", props: {"material": "madeira", "trancada": false}),
+        ),
+        (
+            id: "morador",
+            transform: (translation: (0.0, 0.6, 0.0)),
+            kind: Marcador(tipo: "spawn", props: {"npc": "morador", "era": "${era}"}),
+        ),
+        (
+            id: "lampiao",
+            transform: (translation: (0.0, 2.4, 0.0)),
+            kind: Luz((tipo: Ponto, cor: (1.0, 0.8, 0.5), intensidade: 40.0, alcance: 6.0, angulo_deg: 45.0, sombras: true, acompanha_sol: false)),
+            quando: Some("era != 'antiga'"),
+        ),
+        (
+            id: "camera_entrada",
+            nome: "Entrada da casa",
+            kind: Camera((id: "camera_entrada", name: "Entrada da casa", mode: FixedLookAt(position: (0.0, 2.0, 7.0), target: "porta"), fov_deg: 55.0, near: 0.05, far: 500.0)),
+        ),
+    ],
+)

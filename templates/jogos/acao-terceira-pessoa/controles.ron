@@ -1,0 +1,33 @@
+// Controles do jogo (formato v1). Ações nomeadas: jogador, IA, scripts e testes mandam as mesmas.
+// Em terceira pessoa `andar` é relativo à câmera, e o personagem vira para onde anda. As escolhas
+// do jogador no menu de opções vão para %APPDATA%/Evengia/<projeto>/controles.ron e não mexem
+// neste arquivo.
+(
+    version: 1,
+    acoes: [
+        (nome: "andar", tipo: Eixo2D, descricao: "Andar", ligacoes: [Composto2D(cima: "w", baixo: "s", esquerda: "a", direita: "d"), Stick2D(x: "lx", y: "ly")]),
+        (nome: "olhar", tipo: Eixo2D, descricao: "Girar a câmera", ligacoes: [Mouse2D(escala: 0.1), Stick2D(x: "rx", y: "ry")]),
+        (nome: "pular", tipo: Botao, descricao: "Pular", ligacoes: [Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "correr", tipo: Botao, descricao: "Correr", ligacoes: [Tecla(tecla: "shift_esq"), BotaoControle(botao: "l3")]),
+        (nome: "agachar", tipo: Botao, descricao: "Agachar (os inimigos veem de mais perto)", ligacoes: [Tecla(tecla: "ctrl_esq"), BotaoControle(botao: "leste")]),
+        (nome: "atacar", tipo: Botao, descricao: "Golpear ou atirar", ligacoes: [BotaoMouse(botao: "esquerdo"), EixoControle(eixo: "rt")]),
+        (nome: "mirar", tipo: Botao, descricao: "Mirar com o arco", ligacoes: [BotaoMouse(botao: "direito"), EixoControle(eixo: "lt")]),
+        (nome: "defender", tipo: Botao, descricao: "Defender (na hora do golpe, apara)", ligacoes: [Tecla(tecla: "f"), BotaoControle(botao: "lb")]),
+        (nome: "esquivar", tipo: Botao, descricao: "Esquivar", ligacoes: [Tecla(tecla: "alt_esq"), BotaoControle(botao: "r3")]),
+        (nome: "recarregar", tipo: Botao, descricao: "Preparar flecha", ligacoes: [Tecla(tecla: "r"), BotaoControle(botao: "rb")]),
+        (nome: "trocar_arma", tipo: Eixo1D, descricao: "Trocar de arma", ligacoes: [EixoMouse(eixo: Roda), Tecla(tecla: "q"), BotaoControle(botao: "norte")]),
+        (nome: "interagir", tipo: Botao, descricao: "Interagir (falar, abrir, puxar)", ligacoes: [Tecla(tecla: "e"), BotaoControle(botao: "oeste")]),
+        // As três abaixo são lidas por scripts/Atalhos.cs.
+        (nome: "curar", tipo: Botao, descricao: "Beber poção", ligacoes: [Tecla(tecla: "h"), BotaoControle(botao: "dpad_cima")]),
+        (nome: "arma_1", tipo: Botao, descricao: "Espada", ligacoes: [Tecla(tecla: "1"), BotaoControle(botao: "dpad_esquerda")]),
+        (nome: "arma_2", tipo: Botao, descricao: "Arco", ligacoes: [Tecla(tecla: "2"), BotaoControle(botao: "dpad_direita")]),
+        (nome: "inventario", tipo: Botao, descricao: "Abrir o inventário", ligacoes: [Tecla(tecla: "i"), BotaoControle(botao: "select")]),
+        (nome: "pausa", tipo: Botao, descricao: "Pausar o jogo", ligacoes: [Tecla(tecla: "esc"), BotaoControle(botao: "start")]),
+        (nome: "confirmar", tipo: Botao, descricao: "Confirmar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "enter"), Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "voltar", tipo: Botao, descricao: "Voltar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "esc"), Tecla(tecla: "retrocesso"), BotaoControle(botao: "leste")]),
+        (nome: "navegar_cima", tipo: Botao, descricao: "Navegar para cima (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_cima"), BotaoControle(botao: "dpad_cima")]),
+        (nome: "navegar_baixo", tipo: Botao, descricao: "Navegar para baixo (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_baixo"), BotaoControle(botao: "dpad_baixo")]),
+        (nome: "navegar_esquerda", tipo: Botao, descricao: "Navegar para a esquerda (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_esquerda"), BotaoControle(botao: "dpad_esquerda")]),
+        (nome: "navegar_direita", tipo: Botao, descricao: "Navegar para a direita (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_direita"), BotaoControle(botao: "dpad_direita")]),
+    ],
+)

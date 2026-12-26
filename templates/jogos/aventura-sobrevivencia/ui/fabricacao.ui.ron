@@ -1,0 +1,71 @@
+// Fabricação: receitas e, se o jogo tiver, construções. O que falta aparece à direita da linha.
+(
+    version: 1,
+    telas: [
+        (
+            id: "fabricacao",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "vela",
+            iniciais: {"aba_fabricacao": "receitas"},
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(1180),
+                altura: Fixo(860),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        altura: Preencher,
+                        espacamento: 20,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Fabricação", estilo: "subtitulo")),
+                            Linha((
+                                visivel: "construcoes.quantidade > 0",
+                                espacamento: 12,
+                                filhos: [
+                                    Botao((id: "aba_receitas", texto: "Receitas", estilo: "aba", largura: Preencher, selecionado: "ui.aba_fabricacao == 'receitas'", acao: DefinirLocal("aba_fabricacao", "receitas"))),
+                                    Botao((id: "aba_construcoes", texto: "Construções", estilo: "aba", largura: Preencher, selecionado: "ui.aba_fabricacao == 'construcoes'", acao: DefinirLocal("aba_fabricacao", "construcoes"))),
+                                ],
+                            )),
+                            Lista((
+                                id: "receitas",
+                                visivel: "ui.aba_fabricacao == 'receitas'",
+                                fonte: Receitas,
+                                altura: Preencher,
+                                altura_linha: 84,
+                                icones: true,
+                                detalhe: "${item.descricao}",
+                                direita: "${item.motivo}",
+                                habilitado: "item.disponivel",
+                                acao: Fabricar,
+                                vazio: "Nenhuma receita conhecida.",
+                            )),
+                            Lista((
+                                id: "construcoes",
+                                visivel: "ui.aba_fabricacao == 'construcoes'",
+                                fonte: Construcoes,
+                                altura: Preencher,
+                                altura_linha: 84,
+                                icones: true,
+                                detalhe: "${item.descricao}",
+                                direita: "${item.motivo}",
+                                habilitado: "item.disponivel",
+                                acao: Construir,
+                                vazio: "Nada para construir.",
+                            )),
+                            Linha((
+                                alinhamento: Centro,
+                                filhos: [
+                                    Texto((texto: "${receitas.disponiveis} de ${receitas.quantidade} receitas prontas para fazer", estilo: "rodape")),
+                                    Espaco((largura: Preencher)),
+                                    Botao((id: "fabricacao_voltar", texto: "Voltar", largura: Fixo(240), acao: Voltar)),
+                                ],
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

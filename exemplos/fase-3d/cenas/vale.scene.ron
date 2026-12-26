@@ -1,0 +1,549 @@
+// Vale da Nascente — fase 3D completa (entrega da Fase 6, modo 3D, e critério de pronto: "uma
+// fase 3D completa, com objetivos, vitória, derrota, roteiro e save" e "câmera da cabeça,
+// terceira pessoa e fixa olhando alvo funcionando na mesma cena").
+//
+// O Bento (personagem híbrido: modelo com esqueleto e animação sobre uma cápsula que sente o
+// terreno, a água e as partículas) chega ao
+// viveiro da Iara, guarda-florestal, num vale com um córrego que nasce ao norte e desce até um
+// remanso fundo ao sul. A chuva engrossa o córrego. A Iara precisa das três sementes que a
+// enxurrada espalhou — duas estão do outro lado do córrego — antes que o rio suba.
+//
+// Objetivos com dependências: conversar com a Iara → três sementes (uma de cada lado) → plantar no
+// canteiro (vitória). Derrota: afogar três vezes no remanso, ou a cheia (8 min). Checkpoint na
+// margem leste; save pelo runtime (F5/F9, "Salvar jogo" na pausa). Roteiro de abertura com
+// câmera fixa olhando a Iara, falas com áudio, animação e expressão. Três câmeras na mesma
+// cena: terceira pessoa (o jogo inteiro), cabeça do Bento e fixa olhando o Bento (ficam à mão para quem
+// estuda o exemplo; nenhum gatilho as usa). Música por regra (exploração,
+// perigo perto do remanso e na cheia, vitória/derrota). Script C# (scripts/IaraAcompanha.cs): a
+// Iara acompanha o Bento pelo caminho (navegação) e atende à ação extra "assobiar".
+(
+    version: 2,
+    nome: "Vale da Nascente",
+    descricao: "Fase 3D: junte as três sementes do viveiro dos dois lados do córrego e plante antes da cheia.",
+    dim: D3,
+    seed: 9,
+    sim: (
+        dt: 0.016666668,
+        substeps: 4,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-30.0, -6.0, -30.0), max: (30.0, 20.0, 30.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 9.0,
+        dia_do_ano: 60.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Tropical,
+        temperatura_media: 24.0,
+        amplitude_diaria: 4.0,
+        amplitude_sazonal: 2.0,
+        umidade_base: 0.8,
+        vento: (direcao: (0.3, 0.0, -1.0), velocidade: 1.5, rajada: 0.8),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 6.0, passo: 0.5, raio_gota: 0.06, max_gotas_por_passo: 8, max_agua_viva: 4500),
+    ),
+    entidades: [
+        // ---------------------------------------------------------------- terreno e água
+        (
+            id: "terreno",
+            nome: "Terreno do vale",
+            kind: Gerador(
+                tipo: "terreno",
+                params: {
+                    "parametros": {
+                        "tamanho": (60.0, 60.0),
+                        "resolucao": 0.5,
+                        "origem": (x: -30.0, y: 0.0, z: -30.0),
+                        "seed": 9,
+                        "oitavas": 4,
+                        "frequencia": 0.035,
+                        "escala_altura": 2.5,
+                        "cristas": 0.1,
+                        "distorcao": 2.0,
+                        "rocha": "pedra",
+                        "camadas": [
+                            {"material": "terra", "espessura": 0.5, "variacao": 0.0, "inclinacao_max": 60.0, "granular": true},
+                        ],
+                        // a água parada fica em y = 0,75; o `y` de cada ponto é o fundo
+                        "leitos": [
+                            // córrego: até a cintura, com o vau raso (0,3 m) em z = 1
+                            {
+                                "pontos": [(x: 1.0, y: 0.4, z: 14.0), (x: 1.6, y: -0.05, z: 10.0), (x: 1.8, y: -0.05, z: 3.8), (x: 1.4, y: 0.45, z: 2.0), (x: 0.8, y: 0.45, z: 0.2), (x: -0.4, y: -0.05, z: -1.8), (x: -2.0, y: -0.05, z: -4.5)],
+                                "larguras": [1.0, 1.6, 1.8, 2.4, 2.4, 1.8, 2.0],
+                                "margem": 2.0,
+                            },
+                            // remanso: 2,5 m no meio, cobre a cabeça
+                            {"pontos": [(x: -3.0, y: -1.75, z: -7.5)], "larguras": [1.6], "margem": 3.8},
+                            // por onde a cheia escorre, sem chegar à borda do terreno
+                            {"pontos": [(x: -3.0, y: 0.68, z: -10.5), (x: -2.5, y: 0.6, z: -16.0), (x: -3.0, y: 0.35, z: -24.0)], "larguras": [1.4], "margem": 1.6},
+                        ],
+                    },
+                    "regiao_ativa": {"min": (x: -13.5, y: -1.0, z: -4.5), "max": (x: -10.5, y: 3.0, z: -2.0)},
+                    "espacamento_solo": 0.2,
+                    "umidade": 0.25,
+                },
+            ),
+        ),
+        (
+            id: "corrego",
+            nome: "Córrego",
+            transform: (translation: (0.0, 0.75, 0.0)),
+            kind: Gerador(
+                tipo: "agua",
+                params: {
+                    // `lago` enche o leito até um nível só; `rio` poria uma lâmina de mesma altura sobre o fundo
+                    "tipo": "lago",
+                    "contorno": [(x: -1.8, y: 0.0, z: 15.0), (x: 4.6, y: 0.0, z: 15.0), (x: 5.2, y: 0.0, z: 3.0), (x: 3.6, y: 0.0, z: -1.0), (x: 1.0, y: 0.0, z: -4.5), (x: -4.4, y: 0.0, z: -4.5), (x: -2.6, y: 0.0, z: -0.5), (x: -1.6, y: 0.0, z: 4.0)],
+                    "espacamento": 0.3,
+                },
+            ),
+        ),
+        (
+            id: "remanso",
+            nome: "Remanso fundo",
+            transform: (translation: (-3.0, 0.75, -7.5)),
+            kind: Gerador(
+                tipo: "agua",
+                params: {
+                    "tipo": "lago",
+                    // encosta no córrego em z = -4,5, sem sobrepor
+                    "contorno": [(x: -5.0, y: 0.0, z: 2.99), (x: 5.0, y: 0.0, z: 2.99), (x: 5.0, y: 0.0, z: -4.8), (x: -5.0, y: 0.0, z: -4.8)],
+                    "espacamento": 0.45,
+                },
+            ),
+        ),
+        (
+            id: "nascente",
+            nome: "Nascente do córrego",
+            transform: (translation: (1.0, 1.5, 16.0)),
+            kind: Fonte(Nascente(taxa: 15.0, material: "agua", velocidade: (0.0, 0.0, -0.5))),
+        ),
+        (
+            id: "nuvem",
+            nome: "Nuvem de chuva (cabeceira)",
+            transform: (translation: (2.0, 1.0, 10.0)),
+            kind: Fonte(Nuvem(umidade: 0.9, altitude: 9.0, area: (8.0, 8.0), taxa: 30.0, deriva: true)),
+        ),
+        // ---------------------------------------------------------------- vegetação
+        (id: "pinheiro_1", nome: "Pinheiro", transform: (translation: (-16.0, 1.0, 5.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 31, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "carvalho_1", nome: "Carvalho", transform: (translation: (-7.0, 1.0, 9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 5.0, "seed": 32, "folhas": true, "folhas_por_ponta": 1})),
+        (id: "pinheiro_2", nome: "Pinheiro", transform: (translation: (13.0, 1.4, -9.0)), tags: ["no_chao"], kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 5.0, "seed": 34, "folhas": true, "folhas_por_ponta": 1})),
+        (
+            id: "muda_1",
+            nome: "Muda plantada",
+            transform: (translation: (-12.8, 0.85, -4.0)),
+            tags: ["no_chao", "muda"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Carvalho", "idade_anos": 1.0, "seed": 41, "folhas": true, "folhas_por_ponta": 1}),
+        ),
+        (
+            id: "muda_2",
+            nome: "Muda plantada",
+            transform: (translation: (-12.0, 0.85, -4.0)),
+            tags: ["no_chao", "muda"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Betula", "idade_anos": 1.0, "seed": 42, "folhas": true, "folhas_por_ponta": 1}),
+        ),
+        (
+            id: "muda_3",
+            nome: "Muda plantada",
+            transform: (translation: (-11.2, 0.85, -4.0)),
+            tags: ["no_chao", "muda"],
+            kind: Gerador(tipo: "arvore", params: {"especie": "Pinheiro", "idade_anos": 1.0, "seed": 43, "folhas": true, "folhas_por_ponta": 1}),
+        ),
+        // ---------------------------------------------------------------- personagens
+        (
+            id: "bento",
+            nome: "Bento",
+            transform: (translation: (-11.6, 1.0, 1.0)),
+            tags: ["jogador", "no_chao"],
+            kind: Modelo((caminho: "assets/pessoas/bento.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 2.6, corrida: 5.0)), animacao: Some((inicial: "parado", clipes: {"andar": "trotar"})))),
+        ),
+        (
+            id: "iara",
+            nome: "Iara, a guarda-florestal",
+            transform: (translation: (-10.0, 1.0, 2.5)),
+            tags: ["npc", "no_chao"],
+            kind: Modelo((caminho: "assets/pessoas/iara.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 2.8, corrida: 5.0)), animacao: Some((inicial: "parado", clipes: {"andar": "trotar"})))),
+        ),
+        // ---------------------------------------------------------------- objetos de jogo
+        (id: "semente_1", nome: "Semente de carvalho", transform: (translation: (-8.0, 1.6, -4.0)), tags: ["semente", "coletavel"], kind: Marcador(tipo: "item", props: {"item": "semente"})),
+        (id: "semente_2", nome: "Semente de bétula", transform: (translation: (6.0, 1.7, 4.5)), tags: ["semente", "coletavel"], kind: Marcador(tipo: "item", props: {"item": "semente"})),
+        (id: "semente_3", nome: "Semente de pinheiro", transform: (translation: (6.5, 2.0, -4.0)), tags: ["semente", "coletavel"], kind: Marcador(tipo: "item", props: {"item": "semente"})),
+        (id: "canteiro", nome: "Canteiro do viveiro", transform: (translation: (-12.0, 1.6, -3.0)), kind: Marcador(tipo: "ponto", props: {})),
+        (id: "olhar_remanso", nome: "Centro do remanso", transform: (translation: (-3.0, 0.75, -7.5)), kind: Marcador(tipo: "ponto", props: {})),
+        // ---------------------------------------------------------------- luz e câmeras
+        (
+            id: "sol",
+            nome: "Sol da manhã",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.95, 0.85), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_3p",
+            nome: "Terceira pessoa",
+            kind: Camera((id: "cam_3p", name: "Terceira pessoa", mode: ThirdPerson(target: "bento", distance: 5.0, height: 1.8, min_distance: 1.0, spring: 6.0, yaw: 0.0, pitch: -15.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_cabeca",
+            nome: "Cabeça do Bento",
+            kind: Camera((id: "cam_cabeca", name: "Cabeça do Bento", mode: Head(entity: "bento"), fov_deg: 75.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_remanso",
+            nome: "Fixa no remanso (olhando o Bento)",
+            kind: Camera((id: "cam_remanso", name: "Fixa no remanso (olhando o Bento)", mode: FixedLookAt(position: (-8.0, 4.5, -13.0), target: "bento"), fov_deg: 55.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_iara",
+            nome: "Fixa no viveiro (olhando a Iara)",
+            kind: Camera((id: "cam_iara", name: "Fixa no viveiro (olhando a Iara)", mode: FixedLookAt(position: (-4.0, 3.5, 6.0), target: "iara"), fov_deg: 50.0, near: 0.05, far: 500.0)),
+        ),
+        // o vau, marcado para se ver de longe: pedras claras dos dois lados e estacas nas margens
+        (id: "vau_pedra_1", transform: (translation: (-1.6, 0.8, 2.4), scale: (0.7, 0.45, 0.6)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.14, 0.13, 0.11, 1.0))))),
+        (id: "vau_pedra_2", transform: (translation: (-1.9, 0.8, -0.2), scale: (0.6, 0.4, 0.7)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.11, 0.105, 0.09, 1.0))))),
+        (id: "vau_pedra_3", transform: (translation: (4.1, 0.8, 2.6), scale: (0.7, 0.45, 0.6)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.14, 0.13, 0.11, 1.0))))),
+        (id: "vau_pedra_4", transform: (translation: (3.9, 0.85, -0.1), scale: (0.55, 0.4, 0.6)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.11, 0.105, 0.09, 1.0))))),
+        (id: "vau_estaca_1", transform: (translation: (-1.7, 1.5, 1.7), scale: (0.09, 1.5, 0.09)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.36, 0.24, 0.13, 1.0))))),
+        (id: "vau_pano_1", transform: (translation: (-1.5, 2.05, 1.7), scale: (0.4, 0.25, 0.03)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.85, 0.30, 0.12, 1.0))))),
+        (id: "vau_estaca_2", transform: (translation: (4.0, 1.5, 1.0), scale: (0.09, 1.5, 0.09)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.36, 0.24, 0.13, 1.0))))),
+        (id: "vau_pano_2", transform: (translation: (4.2, 2.05, 1.0), scale: (0.4, 0.25, 0.03)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.85, 0.30, 0.12, 1.0))))),
+        // campo em volta do terreno, só visual: a cena não acaba no vazio
+        (id: "arredores_visual", transform: (translation: (0.0, -2.7, 0.0), scale: (1600.0, 1.0, 1600.0)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.13, 0.15, 0.07, 1.0)), sem_sombra: true))),
+    ],
+    camera_ativa: Some("cam_iara"),
+    variaveis: {"vida": 100.0, "sementes": 0, "motivo_derrota": "", "tem_save": false},
+    game: (
+        jogador: Some("bento"),
+        variaveis: {"falou_iara": false, "aviso_salvo": false, "sem_ar": 0, "plantado": false},
+        gatilhos: [
+            (
+                id: "corrego_travessia",
+                nome: "Dentro do córrego",
+                // com os pés na água, no vau ou fora dele
+                volume: Caixa(centro: (1.0, -0.2, 5.0), meia: (3.0, 0.9, 9.5)),
+                ao_entrar: [Falar(falante: "bento", texto: "Que água gelada!", duracao_s: 1.4, audio: Some("audio/falas/bento_frio.wav"))],
+            ),
+            (id: "vau", nome: "Vau", volume: Caixa(centro: (1.1, 0.7, 1.1), meia: (1.0, 0.6, 0.7))),
+            (
+                id: "beira_remanso",
+                nome: "Beira do remanso",
+                // só a música de perigo: a câmera continua atrás do Bento
+                volume: Esfera(centro: (-3.0, 0.75, -7.5), raio: 5.5),
+            ),
+            (
+                id: "remanso_fundo",
+                nome: "Água funda do remanso",
+                // onde o Bento não dá pé; ele nada, e quem fica demais o remanso puxa (máquina `folego`)
+                volume: Caixa(centro: (-3.0, -0.8, -7.5), meia: (2.6, 1.0, 2.6)),
+            ),
+            (
+                id: "cabeca",
+                nome: "Em volta da cabeça do Bento",
+                // acompanha o Bento, a 9/10 da altura dele (1,75 m): água aqui é cabeça debaixo d'água
+                volume: Caixa(centro: (0.0, 1.6, 0.0), meia: (0.7, 0.15, 0.7)),
+                seguir: Some("bento"),
+            ),
+            (id: "viveiro", nome: "Viveiro", volume: Caixa(centro: (-12.0, 1.2, -1.0), meia: (3.5, 2.0, 4.0))),
+        ],
+        spawns: [
+            (id: "inicio", tipo: Jogador, modelo: Entidade(id: "bento"), ponto: (-11.6, 1.0, 1.0)),
+        ],
+        checkpoints: [
+            (
+                id: "margem_leste",
+                nome: "Margem leste",
+                volume: Esfera(centro: (5.0, 1.2, 1.0), raio: 1.8),
+            ),
+        ],
+        respawn: (ativo: true, atraso_s: 2.0, vida: 100.0),
+        objetivos: [
+            (id: "conversar", titulo: "Fale com a Iara no viveiro", concluir: Some("var('falou_iara') == true")),
+            (
+                id: "sementes",
+                titulo: "Junte as três sementes",
+                descricao: "Uma deste lado do córrego, duas do outro.",
+                depende_de: ["conversar"],
+                concluir: Some("has('bento', 'semente', 3) or var('plantado') == true"),
+            ),
+            (
+                id: "plantar",
+                titulo: "Plante as sementes no canteiro",
+                depende_de: ["sementes"],
+                concluir: Some("var('plantado') == true"),
+            ),
+            (
+                id: "atravessar",
+                titulo: "Atravesse o córrego",
+                opcional: true,
+                oculto: true,
+                concluir: Some("pos('bento').x > 4"),
+            ),
+        ],
+        vitoria: [
+            (
+                id: "viveiro_salvo",
+                titulo: "O viveiro está salvo",
+                condicoes: ["objectives_done()", "inside('bento', 'viveiro')"],
+                saida: (
+                    camera: Some("cam_iara"),
+                    transicao: Smooth(duration_s: 2.0),
+                    roteiro: Some("final"),
+                    tela: Some("vitoria"),
+                    musica: Some("vitoria"),
+                ),
+            ),
+        ],
+        derrota: [
+            (
+                id: "afogado",
+                titulo: "Afogou três vezes",
+                condicoes: ["deaths() >= 3"],
+                saida: (
+                    tela: Some("derrota"),
+                    musica: Some("derrota"),
+                    efeitos: [DefinirVar(nome: "motivo_derrota", valor: "O remanso levou você três vezes.")],
+                ),
+            ),
+            (
+                id: "cheia",
+                titulo: "A cheia chegou",
+                condicoes: ["time() > 480"],
+                saida: (
+                    tela: Some("derrota"),
+                    musica: Some("derrota"),
+                    efeitos: [DefinirVar(nome: "motivo_derrota", valor: "A cheia chegou antes do plantio.")],
+                ),
+            ),
+        ],
+        roteiros: [
+            (
+                id: "abertura",
+                nome: "Chegada ao viveiro",
+                cinematica: true,
+                iniciar_quando: Some("time() > 0.2"),
+                faixas: [
+                    (nome: "camera", chaves: [
+                        (t: 0.0, acao: Camera(camera: "cam_iara")),
+                        (t: 5.5, acao: Camera(camera: "cam_3p", transicao: Smooth(duration_s: 2.0))),
+                    ]),
+                    (nome: "falas", chaves: [
+                        (t: 0.5, acao: Fala(falante: "iara", texto: "Bento! Que bom que você veio.", duracao_s: 2.3, audio: Some("audio/falas/iara_bemvindo.wav"), ouvinte: "bento")),
+                        (t: 3.0, acao: Fala(falante: "iara", texto: "A chuva está engrossando e a ponte do rio caiu.", duracao_s: 3.6, audio: Some("audio/falas/iara_chuva.wav"), ouvinte: "bento")),
+                    ]),
+                    (nome: "anim:iara", chaves: [
+                        (t: 0.5, acao: Animacao(entidade: "iara", clipe: "acenar")),
+                        (t: 3.0, acao: Expressao(entidade: "iara", expressao: "triste", intensidade: 0.8, duracao_s: 3.6)),
+                    ]),
+                    (nome: "logica", chaves: [
+                        (t: 7.0, acao: Variavel(nome: "abertura_vista", valor: true)),
+                        (t: 7.1, acao: Efeitos(efeitos: [MostrarTela(tela: "hud")])),
+                    ]),
+                ],
+            ),
+            (
+                id: "final",
+                nome: "Plantio",
+                cinematica: true,
+                faixas: [
+                    (nome: "falas", chaves: [
+                        (t: 0.5, acao: Fala(falante: "iara", texto: "Conseguimos! O viveiro está salvo.", duracao_s: 3.0, audio: Some("audio/falas/iara_obrigada.wav"), ouvinte: "bento")),
+                    ]),
+                    (nome: "anim:iara", chaves: [
+                        (t: 0.5, acao: Expressao(entidade: "iara", expressao: "feliz", intensidade: 1.0, duracao_s: 3.0)),
+                        (t: 0.5, acao: Animacao(entidade: "iara", clipe: "acenar")),
+                    ]),
+                ],
+            ),
+        ],
+        maquinas: [
+            // Afogar: só com a cabeça debaixo d'água, 7 s seguidos, com aviso na hora e outro aos 4 s. No córrego e no
+            // vau a água não passa da cintura. No remanso o Bento nada; ficando 5 s, o redemoinho o puxa para baixo
+            // até ele nadar para fora.
+            (
+                id: "folego",
+                inicial: "respirando",
+                estados: [
+                    (
+                        id: "respirando",
+                        ao_entrar: [DefinirVar(nome: "sem_ar", valor: 0)],
+                        transicoes: [(para: "submerso", condicao: Some("particles_in('agua', 'cabeca') > 3"))],
+                    ),
+                    (
+                        id: "submerso",
+                        ao_entrar: [
+                            DefinirVar(nome: "sem_ar", valor: 1),
+                            Falar(falante: "iara", texto: "Bento! Nade para a margem!", duracao_s: 2.0),
+                        ],
+                        transicoes: [
+                            (para: "respirando", condicao: Some("particles_in('agua', 'cabeca') <= 3")),
+                            (para: "sufocando", apos_s: Some(4.0)),
+                        ],
+                    ),
+                    (
+                        id: "sufocando",
+                        ao_entrar: [DefinirVar(nome: "sem_ar", valor: 2)],
+                        transicoes: [
+                            (para: "respirando", condicao: Some("particles_in('agua', 'cabeca') <= 3")),
+                            (para: "afogado", apos_s: Some(3.0)),
+                        ],
+                    ),
+                    (
+                        id: "afogado",
+                        ao_entrar: [DefinirVar(nome: "sem_ar", valor: 0), SomarVar(nome: "vida", delta: -100.0), Matar(entidade: "bento")],
+                        transicoes: [(para: "respirando", evento: Some("respawn"))],
+                    ),
+                ],
+            ),
+            (
+                id: "redemoinho",
+                inicial: "calmo",
+                estados: [
+                    (
+                        id: "calmo",
+                        ao_entrar: [Acao(entidade: "bento", acao: "subir", valor: 0.0)],
+                        transicoes: [(para: "avisando", condicao: Some("inside('bento', 'remanso_fundo')"))],
+                    ),
+                    (
+                        id: "avisando",
+                        ao_entrar: [Falar(falante: "bento", texto: "Não dá pé! Está me puxando!", duracao_s: 2.0)],
+                        transicoes: [
+                            (para: "calmo", condicao: Some("not inside('bento', 'remanso_fundo')")),
+                            (para: "puxando", apos_s: Some(5.0)),
+                        ],
+                    ),
+                    (
+                        id: "puxando",
+                        ao_entrar: [Acao(entidade: "bento", acao: "subir", valor: -1.0)],
+                        transicoes: [(para: "calmo", condicao: Some("not inside('bento', 'remanso_fundo')"))],
+                    ),
+                ],
+            ),
+            // "Progresso salvo" aparece no checkpoint e some sozinho
+            (
+                id: "aviso_salvo",
+                inicial: "quieto",
+                estados: [
+                    (id: "quieto", ao_entrar: [DefinirVar(nome: "aviso_salvo", valor: false)], transicoes: [(para: "mostrando", evento: Some("checkpoint"))]),
+                    (id: "mostrando", ao_entrar: [DefinirVar(nome: "aviso_salvo", valor: true)], transicoes: [(para: "quieto", apos_s: Some(3.0))]),
+                ],
+            ),
+            (
+                id: "cheia",
+                inicial: "normal",
+                estados: [
+                    (id: "normal", transicoes: [(para: "subindo", condicao: Some("time() > 240"))]),
+                    (
+                        id: "subindo",
+                        ao_entrar: [
+                            Falar(falante: "iara", texto: "Cuidado! A água está subindo!", duracao_s: 2.0, audio: Some("audio/falas/iara_cuidado.wav")),
+                            Expressao(entidade: "iara", expressao: "medo", intensidade: 0.8, duracao_s: 2.0),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+        interacoes: [
+            (
+                id: "falar_iara",
+                tipo: Falar,
+                rotulo: "Falar com a Iara",
+                entidade: Some("iara"),
+                alcance: 2.6,
+                // com as três sementes na mão, "E" é para plantar: ela chega junto ao canteiro e tomava a tecla
+                condicao: Some("quantity('@ator', 'semente') < 3"),
+                efeitos: [IniciarDialogo(id: "iara")],
+            ),
+            (
+                id: "pegar_semente",
+                tipo: Pegar,
+                rotulo: "Pegar a semente",
+                tag: Some("semente"),
+                alcance: 1.6,
+                condicao: Some("objective('sementes') == 'active'"),
+                efeitos: [
+                    DarItem(item: "semente"),
+                    SomarVar(nome: "sementes", delta: 1.0),
+                    Esconder(entidade: "@alvo"),
+                    Se(
+                        condicao: "quantity('@ator', 'semente') < 3",
+                        entao: [Falar(falante: "@ator", texto: "Achei mais uma semente.", duracao_s: 1.8, audio: Some("audio/falas/bento_achei.wav"))],
+                    ),
+                ],
+            ),
+            (
+                id: "plantar",
+                tipo: Usar,
+                rotulo: "Plantar as sementes",
+                entidade: Some("canteiro"),
+                // do meio do canteiro: alcança quem está encostado em qualquer borda
+                alcance: 3.0,
+                condicao: Some("has('@ator', 'semente', 3)"),
+                efeitos: [
+                    TirarItem(item: "semente", quantidade: 3),
+                    Mostrar(entidade: "muda_1"),
+                    Mostrar(entidade: "muda_2"),
+                    Mostrar(entidade: "muda_3"),
+                    DefinirVar(nome: "plantado", valor: true),
+                    Animar(entidade: "@ator", clipe: "agachar"),
+                ],
+                uma_vez: true,
+            ),
+        ],
+        dialogos: [
+            (
+                id: "iara",
+                nos: [
+                    (
+                        id: "pedido",
+                        falante: "iara",
+                        texto: "Preciso das três sementes do viveiro antes que o rio suba. Vem comigo?",
+                        audio: Some("audio/falas/iara_pedido.wav"),
+                        expressao: Some("triste"),
+                        opcoes: [
+                            (texto: "Vamos. Onde estão?", efeitos: [DefinirVar(nome: "falou_iara", valor: true)], proximo: Some("caminho")),
+                            (texto: "E como eu atravesso o córrego?", proximo: Some("caminho")),
+                        ],
+                    ),
+                    (
+                        id: "caminho",
+                        falante: "iara",
+                        texto: "Atravesse pelo vau, onde a água é rasa. Fique longe do remanso!",
+                        audio: Some("audio/falas/iara_ponte.wav"),
+                        animacao: Some("apontar"),
+                        efeitos: [DefinirVar(nome: "falou_iara", valor: true)],
+                    ),
+                ],
+                ao_terminar: [Evento(tipo: "conversa.iara")],
+            ),
+        ],
+        itens: [
+            (id: "semente", nome: "Semente", empilha: 10, descricao: "Semente do viveiro levada pela enxurrada."),
+            (id: "cantil", nome: "Cantil", descricao: "Água fresca."),
+        ],
+        inventarios: {"bento": [(item: "cantil", quantidade: 1)]},
+        musica: (
+            padrao: "exploracao",
+            transicao_s: 2.0,
+            regras: [
+                (estado: "perigo", condicao: "inside('bento', 'beira_remanso')", prioridade: 2, sair_apos_s: 2.0),
+                (id: "cheia_subindo", estado: "perigo", condicao: "state('cheia') == 'subindo'", prioridade: 1, sair_apos_s: 3.0),
+            ],
+        ),
+        regras: [
+            (id: "vida_cheia", evento: Some("respawn"), efeitos: [DefinirVar(nome: "vida", valor: 100.0)], uma_vez: false),
+            (
+                id: "camera_depois_do_respawn",
+                evento: Some("respawn"),
+                efeitos: [Camera(id: "cam_3p", transicao: Smooth(duration_s: 1.0))],
+                uma_vez: false,
+            ),
+        ],
+        acoes_extras: [
+            (nome: "assobiar", tipo: Botao, descricao: "Assobiar para a Iara vir até você", ligacoes: [Tecla(tecla: "q"), BotaoControle(botao: "rb")]),
+        ],
+        escondidas: ["muda_1", "muda_2", "muda_3"],
+    ),
+)

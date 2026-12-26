@@ -1,0 +1,17 @@
+// Diálogo: caixa na parte de baixo da tela com falante, fala e opções (focáveis por teclado e
+// controle). Confirmar emite EscolherOpcaoDialogo(i); sem opções, a única é "Continuar".
+(
+    version: 1,
+    telas: [
+        (
+            id: "dialogo",
+            tipo: Sobreposicao,
+            raiz: CaixaDeDialogo((
+                id: "caixa_dialogo",
+                ancora: Base,
+                largura: Fracao(0.72),
+                visivel: "dialogo.ativo",
+            )),
+        ),
+    ],
+)

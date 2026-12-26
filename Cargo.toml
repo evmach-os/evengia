@@ -1,0 +1,211 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pastas",
+    "crates/sim-core",
+    "crates/materials",
+    "crates/sim-lod",
+    "crates/nav",
+    "crates/bodies",
+    "crates/generators",
+    "crates/import",
+    "crates/world",
+    "crates/game",
+    "crates/ui",
+    "crates/render",
+    "crates/audio",
+    "crates/api",
+    "crates/mcp",
+    "crates/agents",
+    "crates/agents-py",
+    "crates/editor",
+    "crates/runtime",
+    "crates/cli",
+    "crates/exemplos-verif",
+    "crates/visual",
+    "crates/rigid",
+    "crates/blender",
+    "crates/motor",
+    "crates/estudio",
+    "crates/exportar",
+    "crates/scripts",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "LicenseRef-Evengia"
+authors = ["EvMach"]
+
+# Versões fixadas aqui (docs/CONTRACTS.md §2). Os membros usam `{ workspace = true }` e só
+# acrescentam features. Nenhum crate de membro fixa versão própria.
+[workspace.dependencies]
+# --- módulos da engine (dependências só apontam para baixo; ver docs/CONTRACTS.md §1) ---
+sim-core = { path = "crates/sim-core" }
+materials = { path = "crates/materials" }
+sim-lod = { path = "crates/sim-lod" }
+nav = { path = "crates/nav" }
+bodies = { path = "crates/bodies" }
+generators = { path = "crates/generators" }
+import = { path = "crates/import" }
+world = { path = "crates/world" }
+pastas = { path = "crates/pastas" }
+game = { path = "crates/game" }
+ui = { path = "crates/ui" }
+render = { path = "crates/render" }
+audio = { path = "crates/audio" }
+api = { path = "crates/api" }
+mcp = { path = "crates/mcp" }
+agents = { path = "crates/agents" }
+visual = { path = "crates/visual" }
+rigid = { path = "crates/rigid" }
+blender = { path = "crates/blender" }
+motor = { path = "crates/motor" }
+estudio = { path = "crates/estudio" }
+exportar = { path = "crates/exportar" }
+scripts = { path = "crates/scripts" }
+exemplos-verif = { path = "crates/exemplos-verif" }
+# Só o protocolo do canal de controle do jogo (sem a janela, feature `jogo`).
+runtime = { path = "crates/runtime", default-features = false }
+
+# --- matemática e dados ---
+glam = { version = "0.34.3", features = ["serde", "bytemuck"] }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+ron = "0.12.3"
+postcard = { version = "1.1", features = ["alloc"] }
+zstd = "0.14.5"
+getrandom = "0.4.4"
+blake3 = "1.8.9"
+base64 = "0.23.1"
+indexmap = { version = "2.15.0", features = ["serde"] }
+smallvec = "1.15"
+
+# --- paralelismo e concorrência ---
+rayon = "1.12.0"
+crossbeam-channel = "0.5.17"
+parking_lot = "0.13.0"
+
+# --- GPU, janela, UI ---
+wgpu = "30.0.2"
+pollster = "1.0.3"
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "default_fonts", "persistence"] }
+egui = "0.38.1"
+egui-wgpu = "0.38.1"
+bevy_ecs = "0.20.1"
+gilrs = "0.11.2"
+arboard = "3.6.1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+png = "0.18.1"
+
+# --- física rígida e malhas ---
+rapier3d = { version = "0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
+rapier2d = { version = "0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
+meshopt = "0.7.0"
+mikktspace = { version = "0.3.0", default-features = false, features = ["glam"] }
+
+# --- áudio ---
+lewton = "0.10.2"
+cpal = "0.18.2"
+hound = "3.5.1"
+toml_edit = "0.25.22"
+
+# --- importação e arquivos ---
+gltf = { version = "1.4.1", features = ["extras", "names"] }
+roxmltree = "0.21.3"
+notify = "9.0.1"
+walkdir = "2.5"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+dirs = "7.0.0"
+which = "8.0.7"
+winreg = "0.56.0"
+memmap2 = "0.9.12"
+
+# --- protobuf / gRPC / rede ---
+tonic = "0.14.11"
+tonic-prost = "0.14.11"
+tonic-prost-build = "0.14.11"
+prost = "0.14.6"
+prost-types = "0.14.6"
+prost-build = "0.14.6"
+protoc-bin-vendored = "3.3.0"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "io-std", "signal", "fs"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+futures-util = "0.3.34"
+axum = "0.8.9"
+hyper = "1.13.1"
+tower = "0.5.3"
+hyper-util = "0.1.21"
+
+# --- scripts do jogo ---
+# Lua 5.4 embutido, sem depender de nada instalado
+mlua = { version = "0.12.3", features = ["lua54", "vendored", "send", "serde"] }
+# QuickJS-ng: motor de JavaScript do TypeScript (ver docs/CONTRATO-SCRIPTS.md)
+rquickjs = { version = "0.15.0", features = ["parallel", "loader"] }
+oxc_allocator = "0.164.0"
+oxc_codegen = "0.164.0"
+oxc_parser = "0.164.0"
+oxc_semantic = "0.164.0"
+oxc_span = "0.164.0"
+oxc_transformer = "0.164.0"
+prost-reflect = "0.16.5"
+# hostfxr, do .NET
+libloading = "0.9.1"
+
+# --- Python ---
+pyo3 = { version = "0.30.1", features = ["abi3-py39"] }
+
+# --- utilitários ---
+anyhow = "1.0.105"
+thiserror = "2.0.21"
+tracing = "0.1.45"
+windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Performance"] }
+sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+clap = { version = "4.6.10", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "allow"
+
+[workspace.lints.clippy]
+# Validação de cada fase: `cargo clippy --workspace --all-targets -- -D warnings`.
+all = { level = "warn", priority = -1 }
+too_many_arguments = "allow"
+type_complexity = "allow"
+new_without_default = "allow"
+large_enum_variant = "allow"
+module_inception = "allow"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+# Física, gRPC e wgpu otimizados mesmo em debug: a simulação precisa ser rápida nos testes.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+debug = "line-tables-only"
+strip = "debuginfo"
+incremental = true
+
+# Portátil (`tools/portatil.ps1`): release sem informação de depuração e com os símbolos tirados
+# (no MSVC a depuração fica no .pdb, que o portátil não leva). Medido: LTO fina deixou os quatro
+# executáveis 5% MAIORES (233 MB contra 221 MB) e dobrou o tempo de compilação (53 min contra
+# 26 min com 3 tarefas), por isso fica desligada.
+[profile.dist]
+inherits = "release"
+debug = false
+strip = true
+lto = false
+incremental = false
+
+[profile.bench]
+inherits = "release"

@@ -1,0 +1,16 @@
+// Só cenário: a loja é a entidade 'iara' com a regra 'loja_iara'.
+(
+    version: 2,
+    nome: "Barraca de comércio",
+    descricao: "Balcão coberto da moradora.",
+    categoria: "sobrevivencia",
+    params: {},
+    entidades: [
+        (id: "balcao", transform: (translation: (0.0, 0.45, 1.15), scale: (2.4, 0.9, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_a", transform: (translation: (-1.2, 1.2, -0.85), scale: (0.1, 2.4, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_b", transform: (translation: (1.2, 1.2, -0.85), scale: (0.1, 2.4, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_c", transform: (translation: (-1.2, 1.2, 1.35), scale: (0.1, 2.4, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "esteio_d", transform: (translation: (1.2, 1.2, 1.35), scale: (0.1, 2.4, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "toldo", transform: (translation: (0.0, 2.45, 0.3), scale: (3.0, 0.1, 2.8)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.55, 0.24, 0.16, 1.0)), material: "tecido", fisica: Some((tipo: Estatico))))),
+    ],
+)

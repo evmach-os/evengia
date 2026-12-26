@@ -1,0 +1,59 @@
+// Cimento: Argamassa de cimento (ou concreto): bem mais forte que a de cal; perde resistência acima de ~400 °C.
+Material(
+    version: 1,
+    name: "cimento",
+    display_name: "Cimento",
+    sound: "pedra",
+    physics: (
+        density: 2200.0, // kg/m³
+        stiffness: 1.0, // 0 mole .. 1 rígido
+        friction: 0.7, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 1.4, // W/(m·K)
+        specific_heat: 880.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.08, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.002, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.1, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.62, 0.62, 0.60),
+        wet_color: (0.45, 0.45, 0.44),
+        burnt_color: (0.30, 0.29, 0.28),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.85,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Propriedades de ligação (materials::ligante). Aderência ~0,6 MPa, compressão ~15 MPa.
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 600000.0, // resistência à tração, Pa
+        compressao: 15000000.0, // resistência à compressão (esmagamento), Pa
+        cisalhamento: 900000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.05, // deformação relativa da ligação ao romper por tração
+        amolece_c: 400.0, // °C em que começa a perder resistência (inf = nunca)
+        perde_c: 950.0, // °C em que a ligação se perde de vez (inf = nunca)
+        queima_da_peca_s: inf, // s de queima da peça em volta até soltar (inf = não depende)
+        umidade_residual: 0.95, // fração da resistência com as peças encharcadas
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 2.5e7, // Pa; 0 = nunca marca
+        ductilidade: 0.03, // 0 quebra .. 1 amassa
+        rigidez: 2.5e10, // Pa
+        espessura: 0.1, // m
+        esmagamento_max: 0.02, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Poeira, cor: (0.798, 0.798, 0.786), adere: 0.5)),
+        seca_em_s: 200.0,
+    ),
+)

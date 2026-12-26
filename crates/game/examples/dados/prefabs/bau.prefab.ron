@@ -1,0 +1,52 @@
+// Baú com regras de jogo próprias: gatilho, objetivo opcional e interação. Ao colocar o prefab,
+// os ids ganham o prefixo da instância (bau1/area, bau1/abrir_bau, bau1/abrir, bau1/bau) e o
+// volume vai para a posição da instância. Os parâmetros chegam à seção de jogo: ${id} vira o id
+// da instância (variável local), ${item} o item dado, ${valor} um número (em DefinirVar vira
+// inteiro; na condição, o literal).
+(
+    version: 1,
+    nome: "Baú",
+    descricao: "Baú com tesouro: gatilho, objetivo opcional e interação locais à instância.",
+    categoria: "jogo",
+    params: {
+        "item": (tipo: Texto, padrao: "moeda", descricao: "Item guardado no baú"),
+        "valor": (tipo: Inteiro, padrao: 10, min: Some(1.0), max: Some(1000.0), descricao: "Valor do tesouro"),
+    },
+    entidades: [
+        (id: "bau", nome: "Baú", tags: ["bau"], kind: Marcador(tipo: "bau", props: {"item": "${item}"})),
+    ],
+    game: (
+        gatilhos: [
+            (
+                id: "area",
+                volume: Esfera(raio: 2.0),
+                ao_entrar: [Evento(tipo: "bau.perto", alvo: "bau", dados: {"item": "${item}", "valor": "${valor}"})],
+                uma_vez: true,
+            ),
+        ],
+        objetivos: [
+            (
+                id: "abrir_bau",
+                titulo: "Abra o baú ${id} (${item})",
+                opcional: true,
+                concluir: Some("var('${id}/aberto') == true and var('${id}/valor') == ${valor}"),
+            ),
+        ],
+        interacoes: [
+            (
+                id: "abrir",
+                tipo: Abrir,
+                rotulo: "Abrir o baú (${item})",
+                entidade: Some("bau"),
+                condicao: Some("var('${id}/aberto') != true"),
+                efeitos: [
+                    DefinirVar(nome: "${id}/aberto", valor: true),
+                    DefinirVar(nome: "${id}/valor", valor: "${valor}"),
+                    DarItem(item: "${item}", quantidade: 10),
+                    Falar(falante: "@ator", texto: "Um baú com ${item}, valor ${valor}!", duracao_s: 0.8),
+                ],
+                uma_vez: true,
+            ),
+        ],
+    ),
+)

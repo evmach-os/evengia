@@ -1,0 +1,47 @@
+// Brasa: Carvão em brasa: o que sobra da madeira queimada, brilha e ainda queima devagar.
+Material(
+    version: 1,
+    name: "brasa",
+    display_name: "Brasa",
+    sound: "madeira",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.3, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.3, // W/(m·K)
+        specific_heat: 1000.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 350.0, // °C (inf = não queima)
+        heat_value: 29000000.0, // J/kg de combustível
+        water_absorption: 0.3, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.01, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.95, 0.35, 0.08),
+        wet_color: (0.20, 0.15, 0.12),
+        burnt_color: (0.10, 0.08, 0.07),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.9,
+        emissive: 0.9,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 2.0e6, // Pa; 0 = nunca marca
+        ductilidade: 0.05, // 0 quebra .. 1 amassa
+        rigidez: 1.0e9, // Pa
+        espessura: 0.03, // m
+        esmagamento_max: 0.1, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Fuligem, cor: (0.248, 0.221, 0.221), adere: 0.4)),
+        seca_em_s: 300.0,
+    ),
+)

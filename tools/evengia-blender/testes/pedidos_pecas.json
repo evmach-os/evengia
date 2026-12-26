@@ -1,0 +1,39 @@
+{
+  "sobre": "Vinte pedidos de peças, escritos antes de rodar qualquer um. Cada grupo é uma conversa, num projeto novo. O critério vale para o .blend e para a foto; a resposta também precisa ser verdadeira. Nenhum critério muda depois da primeira rodada.",
+  "grupos": [
+    { "nome": "mesa", "pedidos": [
+      { "n": 1, "texto": "faz uma mesa de madeira", "criterio": "Uma peça só, mesa, tampo fino sobre pernas separadas, 0,65 a 0,85 m de altura, madeira visível na foto." },
+      { "n": 2, "texto": "deixa as pernas mais altas", "criterio": "A mesma mesa: altura total cresce de 5% a 60%, tampo com a mesma largura, profundidade e espessura; nenhuma peça a mais." },
+      { "n": 3, "texto": "pinta de marrom", "criterio": "Medidas iguais às de antes; cor marrom na foto, ainda com aparência de madeira." },
+      { "n": 4, "texto": "traz para o jogo", "criterio": "Uma entidade nova na cena com o modelo da mesa, apoiada no chão (até 2 cm), sem repetir." } ] },
+    { "nome": "cadeira", "pedidos": [
+      { "n": 5, "texto": "quero uma cadeira rústica com encosto alto", "criterio": "Cadeira, estilo rústico, encosto acima da medida comum, assento entre 0,38 e 0,52 m do chão." } ] },
+    { "nome": "estante", "pedidos": [
+      { "n": 6, "texto": "cria uma estante de metal com 6 prateleiras, de 2 metros de altura", "criterio": "Estante de metal, 6 prateleiras contadas no .blend, 1,95 a 2,05 m de altura." },
+      { "n": 7, "texto": "tira duas prateleiras", "criterio": "A mesma estante com 4 prateleiras e as mesmas medidas de fora." } ] },
+    { "nome": "comoda", "pedidos": [
+      { "n": 8, "texto": "faz uma mesa de escritório com 2 gavetas, 1 metro e meio de largura", "criterio": "Mesa com 2 gavetas visíveis, 1,45 a 1,55 m de largura." },
+      { "n": 9, "texto": "mais gavetas, por favor", "criterio": "A mesma mesa com 3 ou mais gavetas e a mesma largura." } ] },
+    { "nome": "armario", "pedidos": [
+      { "n": 10, "texto": "preciso de um guarda-roupa moderno, branco, com três portas", "criterio": "Armário, estilo moderno, cor clara, 3 portas, 1,7 a 2,4 m de altura." } ] },
+    { "nome": "cama", "pedidos": [
+      { "n": 11, "texto": "uma cama de casal com colcha azul", "criterio": "Cama com 1,3 a 2 m de largura, tecido azul; estrutura não azul." } ] },
+    { "nome": "cerca", "pedidos": [
+      { "n": 12, "texto": "me faz uma cerca de madeira de 4 metros", "criterio": "Cerca com 3,9 a 4,1 m de comprimento, de pé, estacas separadas." },
+      { "n": 13, "texto": "deixa ela mais baixinha", "criterio": "A mesma cerca, mais baixa de 10% a 50%, com o mesmo comprimento." } ] },
+    { "nome": "escada", "pedidos": [
+      { "n": 14, "texto": "faz uma escada de pedra com 8 degraus", "criterio": "Escada de pedra com 8 degraus contados, cada um entre 12 e 22 cm de altura." } ] },
+    { "nome": "barril", "pedidos": [
+      { "n": 15, "texto": "um barril de madeira com aros de ferro", "criterio": "Barril bojudo no meio, madeira, aros de metal; não é um cilindro liso." } ] },
+    { "nome": "poste", "pedidos": [
+      { "n": 16, "texto": "coloca um poste de luz de ferro perto da casa", "criterio": "Poste de metal com luminária, 2,2 a 6 m, na cena, apoiado no chão, a menos de 8 m da casa." } ] },
+    { "nome": "placa", "pedidos": [
+      { "n": 17, "texto": "faz uma placa de madeira pra por na entrada da vila", "criterio": "Placa com painel preso a um ou dois postes, 1 a 2,6 m de altura." } ] },
+    { "nome": "janela", "pedidos": [
+      { "n": 18, "texto": "uma janela de madeira com 4 vidros", "criterio": "Janela com moldura e 4 vidros separados por travessas; vidro diferente da madeira." } ] },
+    { "nome": "porta", "pedidos": [
+      { "n": 19, "texto": "no blender, modela uma porta velha de castelo, bem larga", "criterio": "Porta rústica, mais larga que a medida comum, feita no Blender e não por imagem." } ] },
+    { "nome": "bicho", "pedidos": [
+      { "n": 20, "texto": "faz um cachorro", "criterio": "Não vira receita: a engine escolhe imagem para 3D ou um modelo pronto; sai um cachorro reconhecível." } ] }
+  ]
+}

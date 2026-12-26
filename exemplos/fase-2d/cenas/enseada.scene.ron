@@ -1,0 +1,740 @@
+// Enseada do Farol — fase 2D completa (entrega da Fase 6, modo 2D: plano z = 0, X horizontal,
+// Y vertical). A jogadora (Lia) chega ao acampamento do barqueiro Tomé ao entardecer: a Nina,
+// aprendiz do faroleiro, ficou presa no farol. Entre o acampamento e o farol há um poço de água
+// funda (partículas de água de verdade) e um fosso de lava (lava a 1300 °C, que esfria e vira
+// pedra com o tempo). A fogueira do acampamento é fogo de verdade (madeira acesa por um ponto de
+// ignição: vira brasa e solta fumaça levada pelo vento do mar).
+//
+// Objetivos com dependências: falar com o Tomé → tábua → cobrir o poço → (chave + ponte da lava)
+// → abrir o farol e resgatar a Nina → levá-la ao barco (vitória). Opcional: três conchas
+// (prefab com regra própria). Derrota: cair três vezes (afogar no poço ou cair na lava) ou a maré
+// cobrir o caminho (10 min). Checkpoints depois do poço e depois da lava. Roteiro de abertura com
+// câmera 2D lateral, falas com áudio, animação e expressão; máquina de estados da maré; música
+// por regra (exploração/perigo; vitória e derrota na saída); ação extra da fase ("chamar"),
+// tratada pelo script C# scripts/NinaSegue.cs.
+//
+// Os três personagens são modelos com esqueleto e animação (cápsula com gravidade, pulo e degrau); a
+// água, a lava, o fogo e as pontes continuam partículas. A origem deles fica nos pés.
+(
+    version: 2,
+    nome: "Enseada do Farol",
+    descricao: "Fase 2D: resgate a Nina no farol atravessando o poço e o fosso de lava.",
+    dim: D2,
+    seed: 26,
+    sim: (
+        dt: 0.016666668,
+        substeps: 8,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-34.0, -9.0, -1.0), max: (38.0, 20.0, 1.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 17.5,
+        dia_do_ano: 300.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 22.0,
+        amplitude_diaria: 5.0,
+        amplitude_sazonal: 4.0,
+        umidade_base: 0.75,
+        vento: (direcao: (1.0, 0.0, 0.0), velocidade: 2.5, rajada: 1.0),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 8.0),
+    ),
+    entidades: [
+        // ---------------------------------------------------------------- terreno (colisores)
+        (id: "fundo", nome: "Fundo do mar", kind: Gerador(tipo: "plano", params: {"material": "areia", "altura": -8.0})),
+        (
+            id: "chao_oeste",
+            nome: "Praia do acampamento",
+            transform: (translation: (-20.15, -2.5, 0.0)),
+            kind: Gerador(tipo: "caixa_estatica", params: {"material": "areia", "meia": (x: 11.85, y: 2.5, z: 1.0)}),
+        ),
+        (
+            id: "fundo_poco",
+            nome: "Fundo do poço",
+            transform: (translation: (-6.0, -5.5, 0.0)),
+            kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 2.0, y: 0.5, z: 1.0)}),
+        ),
+        (
+            id: "chao_meio",
+            nome: "Rochedo do meio",
+            transform: (translation: (3.0, -2.5, 0.0)),
+            kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 6.7, y: 2.5, z: 1.0)}),
+        ),
+        (
+            id: "fundo_lava",
+            nome: "Fundo do fosso",
+            transform: (translation: (12.0, -3.5, 0.0)),
+            kind: Gerador(tipo: "caixa_estatica", params: {"material": "granito", "meia": (x: 2.0, y: 0.5, z: 1.0)}),
+        ),
+        (
+            id: "chao_leste",
+            nome: "Pontal do farol",
+            transform: (translation: (25.15, -2.5, 0.0)),
+            kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 10.85, y: 2.5, z: 1.0)}),
+        ),
+        // degraus de 0,2 m nas quatro beiras: a tábua e a ponte encaixam neles, rentes ao chão. Por cima do chão, a
+        // Lia bateria no topo delas ao andar e as jogaria longe
+        (id: "beira_poco_oeste", nome: "Encaixe da tábua", transform: (translation: (-8.15, -2.6, 0.0)), kind: Gerador(tipo: "caixa_estatica", params: {"material": "areia", "meia": (x: 0.15, y: 2.4, z: 1.0)})),
+        (id: "beira_poco_leste", nome: "Encaixe da tábua", transform: (translation: (-3.85, -2.6, 0.0)), kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 0.15, y: 2.4, z: 1.0)})),
+        (id: "beira_fosso_oeste", nome: "Encaixe da ponte", transform: (translation: (9.85, -2.6, 0.0)), kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 0.15, y: 2.4, z: 1.0)})),
+        (id: "beira_fosso_leste", nome: "Encaixe da ponte", transform: (translation: (14.15, -2.6, 0.0)), kind: Gerador(tipo: "caixa_estatica", params: {"material": "pedra", "meia": (x: 0.15, y: 2.4, z: 1.0)})),
+        // ---------------------------------------------------------------- água, lava e fogo
+        (
+            id: "agua_poco",
+            nome: "Água do poço",
+            transform: (translation: (-6.0, -3.3, 0.0)),
+            kind: Gerador(tipo: "bloco", params: {"material": "agua", "fase": "liquido", "tamanho": (x: 3.8, y: 3.4, z: 0.2), "raio": 0.1}),
+        ),
+        (
+            id: "lava_fosso",
+            nome: "Lava do fosso",
+            transform: (translation: (12.0, -2.4, 0.0)),
+            kind: Gerador(tipo: "bloco", params: {"material": "lava", "fase": "liquido", "tamanho": (x: 3.8, y: 1.2, z: 0.2), "raio": 0.1, "temperatura": 1300.0}),
+        ),
+        (
+            id: "fogueira",
+            nome: "Fogueira do acampamento",
+            transform: (translation: (-29.5, 0.25, 0.0)),
+            tags: ["fogo"],
+            kind: Gerador(tipo: "bloco", params: {"material": "madeira", "tamanho": (x: 1.2, y: 0.5, z: 0.2), "raio": 0.05}),
+        ),
+        (
+            id: "faisca",
+            nome: "Acendimento da fogueira",
+            transform: (translation: (-29.5, 0.25, 0.0)),
+            kind: Fonte(Ignicao(temperatura: 900.0, raio: 0.5, instante: 1.0)),
+        ),
+        (
+            id: "brisa",
+            nome: "Brisa do mar",
+            kind: Fonte(Vento(direcao: (1.0, 0.0, 0.0), velocidade: 3.0, rajada: 1.5)),
+        ),
+        // ---------------------------------------------------------------- construções
+        // fundo: só visual, atrás do caminho (z < 0), para a Lia passar na frente
+        (
+            id: "barracao",
+            nome: "Barracão do Tomé",
+            transform: (translation: (-17.0, 1.2, -1.6), scale: (2.4, 2.4, 1.0)),
+            kind: Modelo((caminho: "forma:caixa", cor: Some((0.42, 0.27, 0.14, 1.0)))),
+        ),
+        // fundo: só visual
+        (
+            id: "farol",
+            nome: "Farol",
+            transform: (translation: (27.5, 4.0, -1.8), scale: (2.4, 8.0, 1.2)),
+            kind: Modelo((caminho: "forma:caixa", cor: Some((0.86, 0.84, 0.80, 1.0)))),
+        ),
+        // fundo: só visual
+        (
+            id: "barco",
+            nome: "Barco do Tomé",
+            transform: (translation: (33.0, 0.3, -1.4), scale: (3.6, 0.7, 1.0)),
+            kind: Modelo((caminho: "forma:caixa", cor: Some((0.35, 0.20, 0.10, 1.0)))),
+        ),
+        (
+            id: "ponte_tabua",
+            nome: "Tábua sobre o poço",
+            transform: (translation: (-6.0, -0.1, 0.0)),
+            kind: Gerador(tipo: "bloco", params: {"material": "madeira", "tamanho": (x: 4.4, y: 0.2, z: 0.2), "raio": 0.1, "ligado": true, "rigido": true}),
+        ),
+        (
+            id: "ponte_levadica",
+            nome: "Ponte levadiça",
+            transform: (translation: (12.0, -0.1, 0.0)),
+            kind: Gerador(tipo: "bloco", params: {"material": "ferro", "tamanho": (x: 4.4, y: 0.2, z: 0.2), "raio": 0.1, "ligado": true, "rigido": true}),
+        ),
+        // ---------------------------------------------------------------- personagens e objetos
+        (
+            id: "jogador",
+            nome: "Lia",
+            transform: (translation: (-25.0, 0.05, 0.0)),
+            tags: ["jogador"],
+            kind: Modelo((caminho: "assets/pessoas/lia.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 4.0, corrida: 6.5)), animacao: Some((inicial: "parado", clipes: {"andar": "trotar"})))),
+        ),
+        // em 2D ninguém dá a volta: o Tomé e a Nina não colidem com personagens (camada 2), senão fechariam o caminho
+        (
+            id: "tome",
+            nome: "Tomé, o barqueiro",
+            transform: (translation: (-22.0, 0.05, 0.0)),
+            tags: ["npc"],
+            kind: Modelo((caminho: "assets/pessoas/tome.gltf", fisica: Some((colide_com: 4294967293)), personagem: Some((altura: 1.75, raio: 0.3, velocidade: 4.0, corrida: 6.5)), animacao: Some((inicial: "parado")))),
+        ),
+        (
+            id: "nina",
+            nome: "Nina",
+            transform: (translation: (27.0, 0.05, 0.0)),
+            tags: ["npc"],
+            kind: Modelo((caminho: "assets/pessoas/nina.gltf", fisica: Some((colide_com: 4294967293)), personagem: Some((altura: 1.75, raio: 0.3, velocidade: 4.0, corrida: 6.5)), animacao: Some((inicial: "parado")))),
+        ),
+        (
+            id: "tabua",
+            nome: "Tábua",
+            transform: (translation: (-15.4, 0.5, 0.0)),
+            tags: ["coletavel"],
+            kind: Marcador(tipo: "item", props: {"item": "tabua"}),
+        ),
+        (
+            id: "beira_poco",
+            nome: "Beira do poço",
+            transform: (translation: (-8.8, 0.5, 0.0)),
+            kind: Marcador(tipo: "ponto", props: {}),
+        ),
+        (
+            id: "chave",
+            nome: "Chave do farol",
+            transform: (translation: (5.0, 0.5, 0.0)),
+            tags: ["coletavel"],
+            kind: Marcador(tipo: "item", props: {"item": "chave"}),
+        ),
+        (
+            id: "alavanca",
+            nome: "Alavanca da ponte",
+            transform: (translation: (8.6, 0.5, 0.0)),
+            kind: Marcador(tipo: "alavanca", props: {}),
+        ),
+        (
+            id: "porta_farol",
+            nome: "Porta do farol",
+            transform: (translation: (25.0, 0.8, 0.0)),
+            tags: ["porta"],
+            kind: Marcador(tipo: "porta", props: {"meia": (x: 0.2, y: 0.8, z: 0.2)}),
+        ),
+        (
+            id: "mirante",
+            nome: "Centro da vista geral",
+            transform: (translation: (2.0, 5.0, 0.0)),
+            kind: Marcador(tipo: "ponto", props: {}),
+        ),
+        (id: "concha1", transform: (translation: (-12.5, 0.4, 0.0)), kind: Prefab(caminho: "prefabs/concha.prefab.ron")),
+        (id: "concha2", transform: (translation: (1.5, 0.4, 0.0)), kind: Prefab(caminho: "prefabs/concha.prefab.ron", params: {"tipo": "perolada", "brilha": true})),
+        (id: "concha3", transform: (translation: (19.5, 0.4, 0.0)), kind: Prefab(caminho: "prefabs/concha.prefab.ron", params: {"tipo": "espiral"})),
+        // ---------------------------------------------------------------- luzes e câmeras
+        (
+            id: "sol",
+            nome: "Sol do entardecer",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.8, 0.6), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "lanterna_farol",
+            nome: "Lanterna do farol",
+            transform: (translation: (27.5, 8.6, 0.0)),
+            kind: Luz((tipo: Ponto, cor: (1.0, 0.9, 0.6), intensidade: 400.0, alcance: 30.0, angulo_deg: 45.0, sombras: false, acompanha_sol: false)),
+        ),
+        (
+            id: "cam_jogador",
+            nome: "Lateral (segue a Lia)",
+            kind: Camera((id: "cam_jogador", name: "Lateral (segue a Lia)", mode: Side2D(target: "jogador", half_height: 6.0, bounds: Some(((-27.0, 1.0), (31.0, 8.0)))), fov_deg: 60.0, near: 0.05, far: 200.0)),
+        ),
+        (
+            id: "cam_panorama",
+            nome: "Vista geral da enseada",
+            kind: Camera((id: "cam_panorama", name: "Vista geral da enseada", mode: Side2D(target: "mirante", half_height: 15.0, bounds: None), fov_deg: 60.0, near: 0.05, far: 200.0)),
+        ),
+        (
+            id: "cam_final",
+            nome: "Barco",
+            kind: Camera((id: "cam_final", name: "Barco", mode: Side2D(target: "barco", half_height: 4.0, bounds: None), fov_deg: 60.0, near: 0.05, far: 200.0)),
+        ),
+        // ---------------------------------------------------------------- arredores_visual
+        // Só visual. As caixas do gerador colidem, mas em 2D não se desenham cheias; estas as preenchem.
+        // Atrás (z < 0), o fundo em camadas: mar, ilhas e morros.
+        (id: "solo_oeste", transform: (translation: (-27.0, -7.0, 0.0), scale: (38.0, 14.0, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.52, 0.38, 0.22, 1.0)), sem_sombra: true))),
+        (id: "capa_oeste", transform: (translation: (-27.0, -0.09, 0.02), scale: (38.0, 0.18, 0.52)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.68, 0.54, 0.33, 1.0)), sem_sombra: true))),
+        (id: "solo_poco", transform: (translation: (-6.0, -9.5, 0.0), scale: (4.0, 9.0, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.17, 0.15, 0.17, 1.0)), sem_sombra: true))),
+        (id: "solo_meio", transform: (translation: (3.0, -7.0, 0.0), scale: (14.0, 14.0, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.17, 0.15, 0.17, 1.0)), sem_sombra: true))),
+        (id: "capa_meio", transform: (translation: (3.0, -0.09, 0.02), scale: (14.0, 0.18, 0.52)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.20, 0.27, 0.12, 1.0)), sem_sombra: true))),
+        (id: "solo_fosso", transform: (translation: (12.0, -8.5, 0.0), scale: (4.0, 11.0, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.10, 0.07, 0.07, 1.0)), sem_sombra: true))),
+        (id: "solo_leste", transform: (translation: (25.0, -7.0, 0.0), scale: (22.0, 14.0, 0.5)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.17, 0.15, 0.17, 1.0)), sem_sombra: true))),
+        (id: "capa_leste", transform: (translation: (25.0, -0.09, 0.02), scale: (22.0, 0.18, 0.52)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.20, 0.27, 0.12, 1.0)), sem_sombra: true))),
+        (id: "veio_1", transform: (translation: (-26.0, -3.2, 0.25), scale: (3.0, 1.0, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.43, 0.30, 0.17, 1.0)), sem_sombra: true))),
+        (id: "veio_2", transform: (translation: (-15.0, -2.2, 0.25), scale: (2.2, 0.8, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.43, 0.30, 0.17, 1.0)), sem_sombra: true))),
+        (id: "veio_3", transform: (translation: (-31.0, -6.0, 0.25), scale: (4.0, 1.2, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.43, 0.30, 0.17, 1.0)), sem_sombra: true))),
+        (id: "veio_4", transform: (translation: (1.0, -2.6, 0.25), scale: (2.6, 0.9, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "veio_5", transform: (translation: (6.0, -5.0, 0.25), scale: (3.4, 1.1, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "veio_6", transform: (translation: (-2.0, -7.0, 0.25), scale: (3.0, 1.0, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "veio_7", transform: (translation: (18.0, -3.0, 0.25), scale: (3.0, 1.0, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "veio_8", transform: (translation: (24.0, -5.4, 0.25), scale: (3.8, 1.2, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "veio_9", transform: (translation: (31.0, -2.4, 0.25), scale: (2.2, 0.7, 0.06)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.24, 0.215, 0.235, 1.0)), sem_sombra: true))),
+        (id: "mar_fundo", transform: (translation: (5.0, -5.6, -30.0), scale: (200.0, 13.0, 0.2)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.10, 0.17, 0.27, 1.0)), sem_sombra: true))),
+        (id: "mar_brilho", transform: (translation: (5.0, 0.8, -29.8), scale: (200.0, 0.14, 0.2)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.75, 0.50, 0.38, 1.0)), sem_sombra: true))),
+        (id: "morro_1", transform: (translation: (-30.0, 1.0, -28.0), scale: (26.0, 9.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.35, 0.29, 0.40, 1.0)), sem_sombra: true))),
+        (id: "morro_2", transform: (translation: (-8.0, 1.0, -27.5), scale: (18.0, 6.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.37, 0.30, 0.41, 1.0)), sem_sombra: true))),
+        (id: "morro_3", transform: (translation: (16.0, 1.0, -28.0), scale: (30.0, 11.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.33, 0.28, 0.39, 1.0)), sem_sombra: true))),
+        (id: "morro_4", transform: (translation: (42.0, 1.0, -27.6), scale: (26.0, 8.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.36, 0.29, 0.40, 1.0)), sem_sombra: true))),
+        (id: "morro_5", transform: (translation: (-22.0, -0.6, -16.0), scale: (22.0, 7.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.20, 0.19, 0.27, 1.0)), sem_sombra: true))),
+        (id: "morro_6", transform: (translation: (4.0, -1.0, -15.0), scale: (16.0, 5.4, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.18, 0.25, 1.0)), sem_sombra: true))),
+        (id: "morro_7", transform: (translation: (33.0, -0.6, -16.0), scale: (20.0, 7.0, 0.4)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.20, 0.19, 0.27, 1.0)), sem_sombra: true))),
+        (id: "tronco_1", transform: (translation: (-23.5, 1.60, -2.4), scale: (0.22, 3.4, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_1_1", transform: (translation: (-23.50, 3.60, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_1_2", transform: (translation: (-24.20, 3.15, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_1_3", transform: (translation: (-22.75, 3.20, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_2", transform: (translation: (-12.2, 1.35, -2.4), scale: (0.22, 2.9, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_2_1", transform: (translation: (-12.20, 3.10, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_2_2", transform: (translation: (-12.90, 2.65, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_2_3", transform: (translation: (-11.45, 2.70, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_3", transform: (translation: (-3.0, 1.10, -2.4), scale: (0.22, 2.4, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_3_1", transform: (translation: (-3.00, 2.60, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_3_2", transform: (translation: (-3.70, 2.15, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_3_3", transform: (translation: (-2.25, 2.20, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_4", transform: (translation: (8.2, 1.40, -2.4), scale: (0.22, 3.0, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_4_1", transform: (translation: (8.20, 3.20, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_4_2", transform: (translation: (7.50, 2.75, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_4_3", transform: (translation: (8.95, 2.80, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_5", transform: (translation: (16.4, 1.70, -2.4), scale: (0.22, 3.6, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_5_1", transform: (translation: (16.40, 3.80, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_5_2", transform: (translation: (15.70, 3.35, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_5_3", transform: (translation: (17.15, 3.40, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_6", transform: (translation: (22.2, 1.30, -2.4), scale: (0.22, 2.8, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_6_1", transform: (translation: (22.20, 3.00, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_6_2", transform: (translation: (21.50, 2.55, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_6_3", transform: (translation: (22.95, 2.60, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "tronco_7", transform: (translation: (35.2, 1.50, -2.4), scale: (0.22, 3.2, 0.22)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.12, 0.08, 0.07, 1.0)), sem_sombra: true))),
+        (id: "copa_7_1", transform: (translation: (35.20, 3.40, -2.5), scale: (1.70, 1.36, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.18, 0.29, 0.14, 1.0)), sem_sombra: true))),
+        (id: "copa_7_2", transform: (translation: (34.50, 2.95, -2.6), scale: (1.20, 0.96, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "copa_7_3", transform: (translation: (35.95, 3.00, -2.7), scale: (1.25, 1.00, 0.5)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.22, 0.13, 1.0)), sem_sombra: true))),
+        (id: "telhado_barracao", transform: (translation: (-17.0, 2.55, -1.5), scale: (3.0, 0.3, 1.2)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.36, 0.12, 0.08, 1.0)), sem_sombra: true))),
+        (id: "porta_barracao", transform: (translation: (-17.0, 0.85, -1.05), scale: (0.8, 1.7, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.16, 0.10, 0.06, 1.0)), sem_sombra: true))),
+        (id: "faixa_farol_1", transform: (translation: (27.5, 1.6, -1.15), scale: (2.44, 1.1, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.62, 0.10, 0.08, 1.0)), sem_sombra: true))),
+        (id: "faixa_farol_2", transform: (translation: (27.5, 4.4, -1.15), scale: (2.44, 1.1, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.62, 0.10, 0.08, 1.0)), sem_sombra: true))),
+        (id: "faixa_farol_3", transform: (translation: (27.5, 7.2, -1.15), scale: (2.44, 1.1, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.62, 0.10, 0.08, 1.0)), sem_sombra: true))),
+        (id: "cupula_farol", transform: (translation: (27.5, 9.7, -1.8), scale: (2.6, 1.3, 1.2)), kind: Modelo((caminho: "forma:cone", cor: Some((0.30, 0.09, 0.08, 1.0)), sem_sombra: true))),
+        (id: "vidro_farol", transform: (translation: (27.5, 8.55, -1.8), scale: (1.7, 1.1, 1.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((1.0, 0.82, 0.45, 1.0)), sem_sombra: true))),
+        (id: "mastro_barco", transform: (translation: (33.0, 1.9, -1.4), scale: (0.1, 3.0, 0.1)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.20, 0.12, 0.07, 1.0)), sem_sombra: true))),
+        (id: "vela_barco", transform: (translation: (33.6, 2.2, -1.45), scale: (1.1, 1.8, 0.04)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.80, 0.74, 0.62, 1.0)), sem_sombra: true))),
+    ],
+    camera_ativa: Some("cam_panorama"),
+    variaveis: {"vida": 100.0, "conchas": 0, "motivo_derrota": "", "tem_save": false},
+    game: (
+        jogador: Some("jogador"),
+        variaveis: {"falou_tome": false, "passou_poco": false, "aviso_salvo": false, "ponte_posta": false, "ponte_lava": false, "nina_salva": false, "coragem": 0},
+        gatilhos: [
+            (
+                id: "perto_tome",
+                nome: "Perto do Tomé",
+                volume: Esfera(centro: (-22.0, 0.5, 0.0), raio: 2.5),
+                ao_entrar: [Falar(falante: "tome", texto: "Aqui! Venha cá!", duracao_s: 1.2, audio: Some("audio/falas/tome_perto.wav"))],
+                uma_vez: true,
+            ),
+            (
+                id: "queda_poco",
+                nome: "Beira do poço",
+                // abaixo da beira: quem pula por cima não conta, quem cai cai pela gravidade
+                volume: Caixa(centro: (-6.0, -0.9, 0.0), meia: (1.9, 0.5, 1.0)),
+                ao_entrar: [Falar(falante: "@ator", texto: "Aaah!", duracao_s: 0.8, audio: Some("audio/falas/lia_ai.wav"))],
+            ),
+            (
+                id: "poco",
+                nome: "Água funda",
+                // os pés já na água, que começa em -1,6
+                volume: Caixa(centro: (-6.0, -3.5, 0.0), meia: (1.9, 1.5, 1.0)),
+                condicao: Some("water_depth('poco') > 0.5"),
+                ao_condicao: [
+                    Falar(falante: "@ator", texto: "Glub...", duracao_s: 0.6),
+                    SomarVar(nome: "vida", delta: -100.0),
+                    Matar(entidade: "@ator"),
+                ],
+            ),
+            (
+                id: "queda_lava",
+                nome: "Beira do fosso",
+                volume: Caixa(centro: (12.0, -0.8, 0.0), meia: (1.9, 0.5, 1.0)),
+                ao_entrar: [Falar(falante: "@ator", texto: "Ai, ai, ai!", duracao_s: 0.8, audio: Some("audio/falas/lia_ai.wav"))],
+            ),
+            (
+                id: "fosso",
+                nome: "Lava",
+                volume: Caixa(centro: (12.0, -2.4, 0.0), meia: (1.9, 0.9, 1.0)),
+                condicao: Some("temperature_in('fosso') > 400"),
+                ao_condicao: [
+                    SomarVar(nome: "vida", delta: -100.0),
+                    Dano(entidade: "@ator", quantidade: 200.0),
+                ],
+            ),
+            (id: "zona_lava", nome: "Perto da lava", volume: Caixa(centro: (12.0, 1.0, 0.0), meia: (5.0, 3.0, 1.0))),
+            (
+                id: "calor_fogueira",
+                nome: "Calor da fogueira",
+                volume: Esfera(centro: (-29.5, 0.4, 0.0), raio: 1.2),
+                ao_permanecer: Some((
+                    segundos: 0.5,
+                    repetir: true,
+                    efeitos: [
+                        Se(
+                            condicao: "temperature_in('calor_fogueira') > 120",
+                            entao: [
+                                Dano(entidade: "@ator", quantidade: 15.0),
+                                SomarVar(nome: "vida", delta: -15.0),
+                                Falar(falante: "@ator", texto: "Está quente!", duracao_s: 0.6),
+                            ],
+                        ),
+                    ],
+                )),
+            ),
+            (
+                id: "porta_trancada",
+                nome: "Porta trancada",
+                volume: Caixa(centro: (25.6, 0.5, 0.0), meia: (0.4, 1.0, 1.0)),
+                se: Some("exists('porta_farol')"),
+                ao_entrar: [
+                    Mover(entidade: "@ator", ponto: (24.2, 0.05, 0.0)),
+                    Falar(falante: "@ator", texto: "Está trancada. Preciso da chave.", duracao_s: 1.2),
+                ],
+            ),
+            (id: "barco_area", nome: "No barco", volume: Caixa(centro: (33.0, 1.0, 0.0), meia: (1.6, 1.2, 1.0))),
+        ],
+        spawns: [
+            (id: "inicio", tipo: Jogador, modelo: Entidade(id: "jogador"), ponto: (-25.0, 0.05, 0.0)),
+        ],
+        checkpoints: [
+            (
+                id: "cp_poco",
+                nome: "Depois do poço",
+                volume: Esfera(centro: (-2.5, 0.5, 0.0), raio: 1.0),
+                efeitos: [DefinirVar(nome: "passou_poco", valor: true)],
+            ),
+            (
+                id: "cp_lava",
+                nome: "Depois da lava",
+                volume: Esfera(centro: (15.5, 0.5, 0.0), raio: 1.0),
+            ),
+        ],
+        objetivos: [
+            (id: "conversar", titulo: "Fale com o barqueiro Tomé", concluir: Some("var('falou_tome') == true")),
+            (
+                id: "tabua",
+                titulo: "Pegue a tábua no barracão",
+                depende_de: ["conversar"],
+                concluir: Some("has('jogador', 'tabua') or var('ponte_posta') == true or pos('jogador').x > -4"),
+            ),
+            (
+                id: "ponte",
+                titulo: "Atravesse o poço (a tábua cobre)",
+                depende_de: ["tabua"],
+                // quem pula o poço correndo também passou
+                concluir: Some("var('ponte_posta') == true or pos('jogador').x > -4"),
+            ),
+            (
+                id: "chave",
+                titulo: "Pegue a chave do farol",
+                depende_de: ["ponte"],
+                concluir: Some("has('jogador', 'chave') or not exists('porta_farol')"),
+            ),
+            (
+                id: "ponte_lava",
+                titulo: "Atravesse a lava (a alavanca baixa a ponte)",
+                depende_de: ["ponte"],
+                concluir: Some("var('ponte_lava') == true or pos('jogador').x > 14"),
+            ),
+            (
+                id: "resgate",
+                titulo: "Abra o farol e resgate a Nina",
+                depende_de: ["chave", "ponte_lava"],
+                concluir: Some("var('nina_salva') == true"),
+            ),
+            (
+                id: "barco",
+                titulo: "Leve a Nina até o barco",
+                depende_de: ["resgate"],
+                concluir: Some("inside('jogador', 'barco_area')"),
+            ),
+            (
+                id: "conchas",
+                titulo: "Junte as três conchas",
+                descricao: "Opcional: o Tomé troca as conchas por moedas.",
+                opcional: true,
+                concluir: Some("var('conchas') >= 3"),
+                ao_concluir: [
+                    DarItem(entidade: "jogador", item: "moeda", quantidade: 5),
+                    Falar(falante: "jogador", texto: "Três conchas! O Tomé vai gostar.", duracao_s: 1.5),
+                ],
+            ),
+        ],
+        vitoria: [
+            (
+                id: "fuga",
+                titulo: "Nina a salvo no barco",
+                condicoes: ["objectives_done()", "inside('jogador', 'barco_area')"],
+                saida: (
+                    camera: Some("cam_final"),
+                    transicao: Smooth(duration_s: 1.5),
+                    roteiro: Some("final"),
+                    tela: Some("vitoria"),
+                    musica: Some("vitoria"),
+                ),
+            ),
+        ],
+        derrota: [
+            (
+                id: "quedas",
+                titulo: "Você caiu três vezes",
+                condicoes: ["deaths() >= 3"],
+                saida: (
+                    tela: Some("derrota"),
+                    musica: Some("derrota"),
+                    efeitos: [DefinirVar(nome: "motivo_derrota", valor: "Você caiu três vezes.")],
+                ),
+            ),
+            (
+                id: "mare",
+                titulo: "A maré cobriu o caminho",
+                condicoes: ["time() > 600"],
+                saida: (
+                    tela: Some("derrota"),
+                    musica: Some("derrota"),
+                    efeitos: [DefinirVar(nome: "motivo_derrota", valor: "A maré cobriu o caminho.")],
+                ),
+            ),
+        ],
+        roteiros: [
+            (
+                id: "abertura",
+                nome: "Chegada à enseada",
+                cinematica: true,
+                iniciar_quando: Some("time() > 0.1"),
+                faixas: [
+                    (nome: "camera", chaves: [
+                        (t: 0.0, acao: Camera(camera: "cam_panorama")),
+                        (t: 4.0, acao: Camera(camera: "cam_jogador", transicao: Smooth(duration_s: 1.5))),
+                    ]),
+                    (nome: "falas", chaves: [
+                        (t: 0.5, acao: Fala(falante: "tome", texto: "Ei, você aí! Ainda bem que chegou.", duracao_s: 2.2, audio: Some("audio/falas/tome_chegou.wav"))),
+                        (t: 2.8, acao: Fala(falante: "tome", texto: "A Nina ficou presa no farol. A maré vai subir!", duracao_s: 3.0, audio: Some("audio/falas/tome_nina.wav"))),
+                    ]),
+                    (nome: "anim:tome", chaves: [
+                        (t: 0.5, acao: Animacao(entidade: "tome", clipe: "acenar")),
+                        (t: 2.8, acao: Expressao(entidade: "tome", expressao: "triste", intensidade: 0.9, duracao_s: 3.0)),
+                    ]),
+                    (nome: "logica", chaves: [
+                        (t: 5.8, acao: Variavel(nome: "abertura_vista", valor: true)),
+                        (t: 5.9, acao: Efeitos(efeitos: [MostrarTela(tela: "hud")])),
+                    ]),
+                ],
+            ),
+            (
+                id: "final",
+                nome: "No barco",
+                cinematica: true,
+                faixas: [
+                    (nome: "logica", chaves: [
+                        (t: 0.0, acao: Efeitos(efeitos: [Mover(entidade: "nina", ponto: (32.2, 0.05, 0.0))])),
+                    ]),
+                    (nome: "falas", chaves: [
+                        (t: 0.3, acao: Fala(falante: "nina", texto: "Obrigada! O farol vai brilhar de novo.", duracao_s: 2.6, audio: Some("audio/falas/nina_obrigada.wav"))),
+                    ]),
+                    (nome: "anim:nina", chaves: [
+                        (t: 0.3, acao: Expressao(entidade: "nina", expressao: "feliz", intensidade: 1.0, duracao_s: 2.6)),
+                        (t: 0.3, acao: Animacao(entidade: "nina", clipe: "comemorar")),
+                    ]),
+                ],
+            ),
+        ],
+        maquinas: [
+            // "Progresso salvo" aparece no checkpoint e some sozinho
+            (
+                id: "aviso_salvo",
+                inicial: "quieto",
+                estados: [
+                    (id: "quieto", ao_entrar: [DefinirVar(nome: "aviso_salvo", valor: false)], transicoes: [(para: "mostrando", evento: Some("checkpoint"))]),
+                    (id: "mostrando", ao_entrar: [DefinirVar(nome: "aviso_salvo", valor: true)], transicoes: [(para: "quieto", apos_s: Some(3.0))]),
+                ],
+            ),
+            (
+                id: "mare",
+                inicial: "calma",
+                estados: [
+                    (id: "calma", transicoes: [(para: "subindo", condicao: Some("time() > 300"))]),
+                    (
+                        id: "subindo",
+                        ao_entrar: [Falar(falante: "tome", texto: "A maré está subindo! Depressa!", duracao_s: 2.0, audio: Some("audio/falas/tome_mare.wav"))],
+                    ),
+                ],
+            ),
+        ],
+        interacoes: [
+            (
+                id: "falar_tome",
+                tipo: Falar,
+                rotulo: "Falar com o Tomé",
+                entidade: Some("tome"),
+                alcance: 2.5,
+                efeitos: [IniciarDialogo(id: "tome")],
+            ),
+            (
+                id: "pegar_tabua",
+                tipo: Pegar,
+                rotulo: "Pegar a tábua",
+                entidade: Some("tabua"),
+                alcance: 1.5,
+                condicao: Some("objective('tabua') == 'active'"),
+                efeitos: [DarItem(item: "tabua"), Esconder(entidade: "@alvo")],
+            ),
+            (
+                id: "colocar_tabua",
+                tipo: Usar,
+                rotulo: "Cobrir o poço com a tábua",
+                entidade: Some("beira_poco"),
+                alcance: 2.0,
+                condicao: Some("has('@ator', 'tabua')"),
+                efeitos: [
+                    TirarItem(item: "tabua"),
+                    Mostrar(entidade: "ponte_tabua"),
+                    DefinirVar(nome: "ponte_posta", valor: true),
+                    Falar(falante: "@ator", texto: "Pronto, agora dá para passar.", duracao_s: 1.6, audio: Some("audio/falas/lia_ponte.wav")),
+                ],
+                uma_vez: true,
+            ),
+            (
+                id: "pegar_chave",
+                tipo: Pegar,
+                rotulo: "Pegar a chave do farol",
+                entidade: Some("chave"),
+                alcance: 1.5,
+                efeitos: [DarItem(item: "chave"), Esconder(entidade: "@alvo")],
+            ),
+            (
+                id: "puxar_alavanca",
+                tipo: Usar,
+                rotulo: "Puxar a alavanca da ponte",
+                entidade: Some("alavanca"),
+                alcance: 1.8,
+                condicao: Some("var('ponte_lava') != true"),
+                efeitos: [
+                    Mostrar(entidade: "ponte_levadica"),
+                    DefinirVar(nome: "ponte_lava", valor: true),
+                    Evento(tipo: "ponte.baixou", alvo: "ponte_levadica"),
+                    Falar(falante: "@ator", texto: "A ponte desceu!", duracao_s: 1.2),
+                ],
+                uma_vez: true,
+            ),
+            (
+                id: "abrir_porta",
+                tipo: Abrir,
+                rotulo: "Abrir a porta do farol",
+                entidade: Some("porta_farol"),
+                alcance: 2.0,
+                condicao: Some("has('@ator', 'chave')"),
+                efeitos: [
+                    TirarItem(item: "chave"),
+                    Remover(entidade: "@alvo"),
+                    Falar(falante: "@ator", texto: "Aberta!", duracao_s: 0.8),
+                ],
+            ),
+            (
+                id: "falar_nina",
+                tipo: Falar,
+                rotulo: "Chamar a Nina",
+                entidade: Some("nina"),
+                alcance: 2.2,
+                condicao: Some("not exists('porta_farol')"),
+                efeitos: [IniciarDialogo(id: "nina")],
+            ),
+        ],
+        dialogos: [
+            (
+                id: "tome",
+                nos: [
+                    (
+                        id: "oi",
+                        falante: "tome",
+                        texto: "Graças aos céus, você veio!",
+                        audio: Some("audio/falas/tome_gracas.wav"),
+                        expressao: Some("feliz"),
+                        proximo: Some("pedido"),
+                    ),
+                    (
+                        id: "pedido",
+                        falante: "tome",
+                        texto: "O poço desabou e há lava no caminho. Pode ajudar?",
+                        audio: Some("audio/falas/tome_pedido.wav"),
+                        expressao: Some("triste"),
+                        opcoes: [
+                            (
+                                texto: "Eu vou buscá-la.",
+                                efeitos: [DefinirVar(nome: "falou_tome", valor: true), SomarVar(nome: "coragem", delta: 1.0)],
+                                proximo: Some("instrucoes"),
+                            ),
+                            (texto: "Como eu atravesso o poço?", proximo: Some("dica")),
+                            (
+                                texto: "Já estou com a tábua.",
+                                condicao: Some("has('@ator', 'tabua')"),
+                                efeitos: [DefinirVar(nome: "falou_tome", valor: true)],
+                                proximo: Some("instrucoes"),
+                            ),
+                        ],
+                    ),
+                    (
+                        id: "dica",
+                        falante: "tome",
+                        texto: "Tem uma tábua no barracão. Ela cobre o poço.",
+                        audio: Some("audio/falas/tome_dica.wav"),
+                        animacao: Some("apontar"),
+                        proximo: Some("pedido"),
+                    ),
+                    (
+                        id: "instrucoes",
+                        falante: "tome",
+                        texto: "A chave do farol caiu na outra margem. Cuidado com o fogo!",
+                        audio: Some("audio/falas/tome_instrucoes.wav"),
+                        animacao: Some("apontar"),
+                    ),
+                ],
+                ao_terminar: [Evento(tipo: "conversa.tome")],
+            ),
+            (
+                id: "nina",
+                nos: [
+                    (
+                        id: "oi",
+                        falante: "nina",
+                        texto: "Você veio! Vamos para o barco!",
+                        audio: Some("audio/falas/nina_veio.wav"),
+                        expressao: Some("feliz"),
+                        efeitos: [DefinirVar(nome: "nina_salva", valor: true)],
+                    ),
+                ],
+            ),
+        ],
+        itens: [
+            (id: "tabua", nome: "Tábua", descricao: "Comprida o bastante para cobrir o poço."),
+            (id: "chave", nome: "Chave do farol", descricao: "Abre a porta do farol."),
+            (id: "concha", nome: "Concha", empilha: 10),
+            (id: "moeda", nome: "Moeda", empilha: 99),
+            (id: "lanterna", nome: "Lanterna", descricao: "Ilumina pouco, mas ilumina."),
+        ],
+        inventarios: {"jogador": [(item: "lanterna", quantidade: 1)]},
+        musica: (
+            padrao: "exploracao",
+            transicao_s: 2.0,
+            regras: [
+                (estado: "perigo", condicao: "inside('jogador', 'zona_lava') and var('ponte_lava') != true", prioridade: 2, sair_apos_s: 2.0),
+                (id: "mare_subindo", estado: "perigo", condicao: "state('mare') == 'subindo'", prioridade: 1, sair_apos_s: 3.0),
+            ],
+        ),
+        regras: [
+            (id: "vida_cheia", evento: Some("respawn"), efeitos: [DefinirVar(nome: "vida", valor: 100.0)], uma_vez: false),
+            (
+                id: "lembrete_alavanca",
+                quando: Some("has('jogador', 'chave') and var('ponte_lava') != true and pos('jogador').x < 10"),
+                efeitos: [Falar(falante: "jogador", texto: "E a ponte sobre a lava? Deve ter uma alavanca.", duracao_s: 2.0)],
+            ),
+            (
+                id: "tome_conchas",
+                evento: Some("objective.done"),
+                de: Some("conchas"),
+                efeitos: [Falar(falante: "tome", texto: "Conchas bonitas! Guarde estas moedas.", duracao_s: 2.0)],
+            ),
+        ],
+        // a Lia é um personagem híbrido: `andar`, `correr` e `pular` vão para o mundo rígido
+        acoes_extras: [
+            (nome: "chamar", tipo: Botao, descricao: "Chamar a Nina (ela corre até você)", ligacoes: [Tecla(tecla: "q"), BotaoControle(botao: "rb")]),
+        ],
+        escondidas: ["ponte_tabua", "ponte_levadica"],
+    ),
+)

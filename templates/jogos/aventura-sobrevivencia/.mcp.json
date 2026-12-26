@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "evengia": {
+      "type": "stdio",
+      "command": "evengia-mcp",
+      "args": ["--projeto", "."]
+    }
+  }
+}

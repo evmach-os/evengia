@@ -1,0 +1,11 @@
+// Aviso de progresso salvo (checkpoint): sobreposição pequena no topo da tela, enquanto a máquina `aviso_salvo` da cena manda.
+(
+    version: 1,
+    telas: [
+        (
+            id: "aviso_checkpoint",
+            tipo: Sobreposicao,
+            raiz: Texto((id: "aviso_texto", visivel: "var.aviso_salvo == true", ancora: Topo, deslocamento: (0, 40), texto: "Progresso salvo", estilo: "aviso_salvo")),
+        ),
+    ],
+)

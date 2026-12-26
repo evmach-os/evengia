@@ -1,0 +1,47 @@
+// Plástico: carcaça, balde e para-choque. Amassa pouco e racha.
+Material(
+    version: 1,
+    name: "plastico",
+    display_name: "Plástico",
+    sound: "madeira",
+    physics: (
+        density: 1050.0, // kg/m³
+        stiffness: 0.8, // 0 mole .. 1 rígido
+        friction: 0.35, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.1, // 0..1 (líquidos)
+        thermal_conductivity: 0.2, // W/(m·K)
+        specific_heat: 1500.0, // J/(kg·K)
+        melting_point: 160.0, // °C
+        boiling_point: inf, // °C
+        ignition_point: 390.0, // °C (inf = não queima)
+        heat_value: 4.0e7, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.08, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.45, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.72, 0.72, 0.70),
+        wet_color: (0.66, 0.66, 0.64),
+        burnt_color: (0.10, 0.09, 0.08),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.45,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 4.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.3, // 0 quebra .. 1 amassa
+        rigidez: 2.0e9, // Pa
+        espessura: 0.003, // m
+        esmagamento_max: 0.25, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.2, // 0 escorre .. 1 encharca
+        seca_em_s: 90.0,
+    ),
+)

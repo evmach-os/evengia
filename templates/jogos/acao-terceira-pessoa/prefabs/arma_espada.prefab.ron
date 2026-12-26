@@ -1,0 +1,8 @@
+// Espada como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Espada no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_espada.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(1.3), forma: Caixa((0.095, 0.5, 0.02)), centro: (0.0, 0.38, 0.0)))))),
+    ],
+)

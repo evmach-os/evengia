@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Evengia.FakeEngine</RootNamespace>
+    <AssemblyName>Evengia.FakeEngine</AssemblyName>
+    <Description>Núcleo falso da Evengia para demos e testes: servidor gRPC em memória dos contratos engine.proto e gameplay.proto (Kestrel, 127.0.0.1, HTTP/2 sem TLS) e API HTTP de controle opcional.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compilação separada só do servidor, com os tipos gerados internos: quem referenciar este projeto junto com o
+         Evengia.Protocol (testes da Fase 10) não vê dois Evengia.Protocol.V1.* públicos. -->
+    <Protobuf Include="$(EvengiaProtoRoot)/evengia/v1/engine.proto" ProtoRoot="$(EvengiaProtoRoot)" GrpcServices="Server" Access="Internal" />
+    <Protobuf Include="$(EvengiaProtoRoot)/evengia/v1/gameplay.proto" ProtoRoot="$(EvengiaProtoRoot)" GrpcServices="Server" Access="Internal" />
+  </ItemGroup>
+
+</Project>

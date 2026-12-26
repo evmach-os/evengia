@@ -1,0 +1,24 @@
+// Peças feitas para o kit. As de `basico.json` vêm dos modelos de jogo, com a procedência na pasta de cada um.
+(
+    versao: 1,
+    arquivos: {
+        "moveis/mesa_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita mesa"),
+        "moveis/cadeira_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita cadeira"),
+        "moveis/banco_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita banco"),
+        "moveis/estante_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita estante"),
+        "moveis/porta_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita porta"),
+        "moveis/caixa_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita caixa"),
+        "moveis/armario_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita armario"),
+        "moveis/cama_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita cama"),
+        "moveis/cerca_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita cerca"),
+        "moveis/janela_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita janela"),
+        "moveis/escada_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita escada"),
+        "moveis/barril_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita barril"),
+        "moveis/poste_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita poste"),
+        "moveis/placa_rustico.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, receita placa"),
+        "moveis/texturas/moveis_madeira.jpg": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, textura.py"),
+        "moveis/texturas/moveis_madeira_relevo.jpg": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, textura.py"),
+        "moveis/texturas/moveis_metal.jpg": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, textura.py"),
+        "moveis/texturas/moveis_tecido.jpg": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "tools/evengia-blender/gerar_kit.py, textura.py"),
+    },
+)

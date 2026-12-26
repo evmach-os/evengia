@@ -1,0 +1,13 @@
+# Caches, snapshots, replays, eras e estado do editor: a engine reconstrói ao abrir.
+.evengia/
+# Saídas de compilação dos scripts C#.
+bin/
+obj/
+# Pacotes gerados por "Empacotar projeto".
+*.evpack
+# Temporários.
+*.tmp
+*.tmp-evengia
+*~
+# Saída do Python das ferramentas.
+__pycache__/

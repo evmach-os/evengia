@@ -1,0 +1,8 @@
+// Facao como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Facao no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_facao.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(0.7), forma: Caixa((0.04, 0.25, 0.015)), centro: (0.0, 0.18, 0.0)))))),
+    ],
+)

@@ -1,0 +1,24 @@
+// Malhas ↔ partículas: o mesmo enquadramento (casa de pedra, árvore, rocha e um corpo humano)
+// desenhado com as malhas (padrão) e com a depuração por partículas (menu Ver ou tecla P).
+(
+    saida: Some("{temp}/evengia-roteiro-modo-visual"),
+    continuar_em_erro: true,
+    passos: [
+        CriarProjeto(pasta: "{temp}/evengia-roteiro-modo-visual-projeto", nome: "ModoVisual", substituir: true),
+        Esperar(30),
+        Adicionar(tipo: Arvore, id: Some("arvore_t"), posicao: Some((-2.0, 0.0, -1.0))),
+        Adicionar(tipo: Rocha, id: Some("rocha_t"), posicao: Some((1.5, 0.0, 0.5))),
+        Adicionar(tipo: Corpo, id: Some("corpo_t"), posicao: Some((-0.5, 0.0, 1.5))),
+        Esperar(20),
+        OlharPara(posicao: (4.0, 3.0, 9.0), alvo: (-2.5, 1.2, -2.0)),
+        Esperar(10),
+        Print("01_malhas.png"),
+        ModoVisual("particulas"),
+        Esperar(5),
+        Print("02_particulas.png"),
+        ModoVisual("malhas"),
+        Esperar(5),
+        Print("03_malhas_de_novo.png"),
+        Sair,
+    ],
+)

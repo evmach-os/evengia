@@ -1,0 +1,8 @@
+// Mosquete como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Mosquete no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_mosquete.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(4.0), forma: Caixa((0.03, 0.06, 0.6)), centro: (0.0, 0.03, -0.2)))))),
+    ],
+)

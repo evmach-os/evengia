@@ -1,0 +1,24 @@
+// Manifesto do modelo de jogo. Todos os caminhos são relativos a esta pasta.
+(
+    version: 1,
+    nome: "A Represa",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    dependencias_externas: {
+        "blender": (usada: false, uso: "Não usado: personagens gerados por código, cenário de formas da engine"),
+        "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
+        "mpfb": (usada: false, uso: "Não usado"),
+        "opensim": (usada: false, uso: "Não usado"),
+    },
+    cena_inicial: "cenas/menu.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+        "passos_por_segundo": 60,
+        // A cena inteira no nível ativo: além de 30 m (o padrão) personagens param e partículas são
+        // reduzidas, o que atrapalharia as ondas de inimigos e as massas dos sensores.
+        "lod": {
+            "tamanho_regiao": 32.0,
+            "politica": {"active_radius": 120.0, "reduced_radius": 160.0, "hysteresis": 20.0, "load_radius": 220.0, "unload_radius": 300.0},
+        },
+    },
+)

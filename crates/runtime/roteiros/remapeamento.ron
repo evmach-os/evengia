@@ -1,0 +1,35 @@
+// Remapeamento ponta a ponta da parte de eixo `andar_frente` (a tecla "cima" do WASD de
+// `andar`): menu principal → Opções → "Andar para frente" → tecla U → volta → Jogar → segura U
+// e o jogador anda para frente. Rode num projeto do `projeto_verificacao` com
+// `--cena cenas/verificacao_3d.scene.ron --dados-jogador <pasta> --saves <pasta> --frames 420`;
+// confira o `controles.ron` da pasta do jogador (`cima: "u"`) e os prints.
+(
+    version: 1,
+    passo_fixo: true,
+    passos: [
+        (quadro: 20, print: "01_menu", nota: "menu principal"),
+        (quadro: 30, teclas: ["seta_baixo"], nota: "foco em Opções"),
+        (quadro: 40, teclas: ["enter"], nota: "abre Opções"),
+        (quadro: 60, teclas: ["tab"]),
+        (quadro: 64, teclas: ["tab"]),
+        (quadro: 68, teclas: ["tab"]),
+        (quadro: 72, teclas: ["tab"]),
+        (quadro: 76, teclas: ["tab"]),
+        (quadro: 80, teclas: ["tab"]),
+        (quadro: 84, teclas: ["tab"]),
+        (quadro: 88, teclas: ["tab"], nota: "foco em Andar para frente"),
+        (quadro: 96, print: "02_opcoes_andar_frente"),
+        (quadro: 100, teclas: ["enter"], nota: "captura da tecla"),
+        (quadro: 110, teclas: ["u"], nota: "nova tecla: U"),
+        (quadro: 124, print: "03_opcoes_remapeado"),
+        (quadro: 130, teclas: ["esc"], nota: "volta ao menu"),
+        (quadro: 140, teclas: ["seta_cima"], nota: "foco em Jogar"),
+        (quadro: 150, teclas: ["enter"], nota: "joga"),
+        (quadro: 240, print: "04_jogo_antes"),
+        (quadro: 250, teclas: ["u"], duracao: 120, nota: "anda para frente com U"),
+        (quadro: 300, print: "05_andando_com_u"),
+        (quadro: 372, print: "06_depois"),
+        (quadro: 380, teclas: ["w"], duracao: 30, nota: "W não anda mais para frente"),
+        (quadro: 412, print: "07_w_sem_efeito"),
+    ],
+)

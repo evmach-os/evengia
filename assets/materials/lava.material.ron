@@ -1,0 +1,43 @@
+// Lava: Rocha derretida: escoa devagar, brilha e vira pedra abaixo de 1000 °C.
+Material(
+    version: 1,
+    name: "lava",
+    display_name: "Lava",
+    sound: "lava",
+    physics: (
+        density: 2600.0, // kg/m³
+        stiffness: 0.0, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.5, // coesão seca 0..1
+        wet_cohesion: 0.5, // coesão encharcado 0..1
+        viscosity: 0.95, // 0..1 (líquidos)
+        thermal_conductivity: 1.5, // W/(m·K)
+        specific_heat: 1100.0, // J/(kg·K)
+        melting_point: 1000.0, // °C
+        boiling_point: 2500.0, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        adhesion: 500.0, // Pa que o líquido gruda em superfícies (vezes a molhabilidade delas)
+        restitution: 0.0, // quique 0..1
+        default_phase: Liquid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+        // Reologia por umidade (sem água: um ponto só (comportamento fixo)): entre os pontos, interpolação linear.
+        // coesão = gruda nos vizinhos; viscosidade = arrasta a velocidade dos vizinhos;
+        // fluidez ≥ 0,5 = escoa como líquido (granular vira lama); elasticidade = volta à forma
+        // (gelatina). Tudo 0..1.
+        rheology: [
+            (saturation: 0.0, cohesion: 0.5, viscosity: 0.95, fluidity: 1.0, elasticity: 0.2, yield_stress: 1500.0), // rocha derretida: muito viscosa, escorre devagar e segura a crosta
+        ],
+    ),
+    visual: (
+        color: (1.00, 0.35, 0.05),
+        wet_color: (0.60, 0.20, 0.05),
+        burnt_color: (0.15, 0.12, 0.11),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.6,
+        emissive: 1.0,
+        opacity: 1.0,
+    ),
+)

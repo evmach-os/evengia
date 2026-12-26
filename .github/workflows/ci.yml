@@ -1,0 +1,37 @@
+name: validacao
+
+# Só ao gerar versão (tag v2.0.0, por exemplo) ou pelo botão "Run workflow" do GitHub.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatação
+        run: cargo fmt --all -- --check
+      - name: Build
+        run: cargo build --workspace --all-targets
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Validação dos formatos de arquivo
+        run: cargo run -p cli -- validate assets examples
+
+  csharp:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet build scripting/Evengia.Scripting.sln -warnaserror
+      - name: Formatação
+        run: dotnet format scripting/Evengia.Scripting.sln --verify-no-changes

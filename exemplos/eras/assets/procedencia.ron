@@ -1,0 +1,9 @@
+// Gerado por templates/ferramentas/gerar_modelos.py.
+// Malha, esqueleto e animação escritos em código; nada foi baixado nem feito por modelo de IA de 3D.
+// Para refazer: python templates/ferramentas/gerar_modelos.py (no repositório da engine).
+(
+    versao: 1,
+    arquivos: {
+        "assets/explorador.glb": (origem: "proprio", licenca: "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)", pedido: "templates/ferramentas/gerar_modelos.py, modelo explorador", data: "2026-12-23T00:00:00Z"),
+    },
+)

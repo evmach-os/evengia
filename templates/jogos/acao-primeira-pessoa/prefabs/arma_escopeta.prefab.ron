@@ -1,0 +1,8 @@
+// Escopeta como objeto: é o que cai da mão de quem morre. Gerado por templates/ferramentas/gerar_maos.py.
+(
+    version: 2,
+    nome: "Escopeta no chão",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "assets/arma_escopeta.glb", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(3.2), forma: Caixa((0.022, 0.05, 0.46)), centro: (0.0, 0.02, -0.21)))))),
+    ],
+)

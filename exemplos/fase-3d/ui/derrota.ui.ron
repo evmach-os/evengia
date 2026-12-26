@@ -1,0 +1,34 @@
+// Tela de derrota (saídas "afogado" e "cheia"): o motivo vem da variável motivo_derrota, gravada
+// pelos efeitos da saída.
+(
+    version: 1,
+    telas: [
+        (
+            id: "derrota",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "#2A0707D0",
+            foco_inicial: "derrota_tentar",
+            ao_voltar: Some(Nenhuma),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(780),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 18,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Fim de jogo", estilo: "titulo", cor: "perigo", alinhamento: Centro)),
+                            Texto((texto: "${var.motivo_derrota}", alinhamento: Centro, visivel: "var.motivo_derrota != ''")),
+                            Espaco((altura: Fixo(12))),
+                            Botao((id: "derrota_save", texto: "Carregar o jogo salvo", visivel: "var.tem_save", acao: EmitirEvento("carregar_save", {"slot": 1}))),
+                            Botao((id: "derrota_tentar", texto: "Recomeçar a fase", acao: IniciarJogo("cenas/vale.scene.ron"))),
+                            Botao((id: "derrota_menu", texto: "Menu principal", estilo: "botao_perigo", acao: EmitirEvento("ir_menu_principal", {}))),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

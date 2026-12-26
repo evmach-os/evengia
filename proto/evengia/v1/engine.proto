@@ -1,0 +1,546 @@
+// Evengia — API da engine (gRPC local). Contrato entre o núcleo Rust (crate `api`) e os seus
+// clientes fora do processo: o host de scripts C# (scripting/), ferramentas e a IA.
+//
+// Regras (docs/CONTRACTS.md §8):
+//  * Só escuta em 127.0.0.1. Porta padrão 47960 (variável EVENGIA_API = "tcp://127.0.0.1:porta").
+//  * Unidades: metros, segundos, °C, graus nas câmeras; Y para cima.
+//  * Erros viram status gRPC (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION, PERMISSION_DENIED).
+//  * O contrato só cresce: campo novo ganha número novo; nada é renumerado.
+//  * Operações de cena (compositor) e de regras de jogo viajam como JSON da enum `SceneOp` do
+//    crate `world` (o formato está em docs/CONTRACTS.md §7), para que o proto não mude a cada
+//    operação nova. Toda operação entra na pilha de desfazer com o autor informado.
+//  * Leituras em massa (posições de milhares de partículas) vão pela memória compartilhada
+//    descrita por OpenSharedMemory.
+syntax = "proto3";
+
+package evengia.v1;
+
+option csharp_namespace = "Evengia.Protocol.V1";
+
+// ---------- tipos comuns ----------
+
+message Empty {}
+
+message Vec3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+message Quat {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  float w = 4;
+}
+
+message Transform {
+  Vec3 translation = 1;
+  Quat rotation = 2;
+  Vec3 scale = 3;
+}
+
+// Valor dinâmico (variáveis de jogo, dados de eventos, parâmetros).
+message Value {
+  oneof kind {
+    bool bool_value = 1;
+    int64 int_value = 2;
+    double double_value = 3;
+    string string_value = 4;
+    Vec3 vec3_value = 5;
+    ValueList list_value = 6;
+  }
+}
+
+message ValueList {
+  repeated Value values = 1;
+}
+
+// ---------- engine / sessão ----------
+
+message EngineInfo {
+  string engine_version = 1;
+  uint32 api_version = 2;
+  string project_name = 3;
+  string project_dir = 4;
+  string scene = 5;
+  // "2d" | "3d"
+  string dim = 6;
+  // "editor" | "runtime" | "headless"
+  string mode = 7;
+  repeated string capabilities = 8;
+}
+
+service Engine {
+  rpc GetInfo(Empty) returns (EngineInfo);
+  rpc Log(LogRequest) returns (Empty);
+  rpc GetLogs(GetLogsRequest) returns (LogLines);
+}
+
+message LogRequest {
+  // "trace" | "debug" | "info" | "warn" | "error"
+  string level = 1;
+  string source = 2;
+  string message = 3;
+}
+
+message GetLogsRequest {
+  uint32 max_lines = 1;
+  string min_level = 2;
+}
+
+message LogLines {
+  repeated string lines = 1;
+}
+
+// ---------- simulação ----------
+
+message SimState {
+  bool playing = 1;
+  uint64 step = 2;
+  double time_s = 3;
+  // Multiplicador de tempo (1 = tempo real).
+  float speed = 4;
+  uint32 particles = 5;
+  uint32 constraints = 6;
+  uint32 bodies = 7;
+  uint64 state_hash = 8;
+  // Tempo do mundo nas eras, em anos simulados.
+  double world_years = 9;
+  // Hora do dia 0..24 e dia do ano 0..365.
+  float hour_of_day = 10;
+  float day_of_year = 11;
+  // Passo atual da simulação, ms (100/75/50/33/25/16/10 ou livre de 2 a 10; ver CONTRACTS.md
+  // "Ritmos").
+  float step_dt_ms = 12;
+}
+
+message SimMetrics {
+  double total_mass = 1;
+  double kinetic_energy = 2;
+  double potential_energy = 3;
+  double thermal_energy = 4;
+  double step_ms = 5;
+  uint32 particles = 6;
+  uint32 active_regions = 7;
+  uint32 reduced_regions = 8;
+  uint32 aggregated_regions = 9;
+  // Ritmos (ver CONTRACTS.md "Ritmos").
+  float step_dt_ms = 10;
+  // O passo está fora das predefinições (passo livre, abaixo de 10 ms).
+  bool step_free = 11;
+  // Ritmo adaptativo (o governador escolhe o passo).
+  bool adaptive_rhythm = 12;
+  uint32 substeps = 13;
+  // Custo de parede dos passos na janela do governador.
+  double step_cost_p50_ms = 14;
+  double step_cost_p99_ms = 15;
+  double steps_per_second = 16;
+  // Latência das entradas enfileiradas (chegada → fim do passo que as aplicou).
+  double input_latency_ms = 17;
+  double input_latency_max_ms = 18;
+  // Scripts no processo: último passo, média móvel e maior dos últimos 120 passos. O passo espera por eles.
+  double scripts_ms = 19;
+  double scripts_mean_ms = 20;
+  double scripts_max_ms = 21;
+}
+
+message StepRequest {
+  uint32 steps = 1;
+}
+
+message SetSpeedRequest {
+  float speed = 1;
+}
+
+message RewindRequest {
+  // Volta tantos passos (usa os snapshots automáticos do editor).
+  uint32 steps = 1;
+}
+
+message FastForwardRequest {
+  // Avança o mundo agregado por este tempo, em anos simulados (eras).
+  double years = 1;
+  // Grava um snapshot nomeado ao fim (vazio = não grava).
+  string snapshot_name = 2;
+}
+
+message FastForwardReply {
+  SimState state = 1;
+  double wall_seconds = 2;
+  string snapshot = 3;
+}
+
+message ReadParticlesRequest {
+  // Caixa opcional (min/max); ausente = todas.
+  Vec3 min = 1;
+  Vec3 max = 2;
+  uint32 limit = 3;
+}
+
+message ParticleBatch {
+  repeated uint32 ids = 1;
+  // x,y,z intercalados.
+  repeated float positions = 2;
+  repeated string materials = 3;
+  repeated float temperatures = 4;
+  repeated float moistures = 5;
+}
+
+message SharedMemoryInfo {
+  // Caminho do arquivo mapeado (memória compartilhada entre processos).
+  string path = 1;
+  uint64 size_bytes = 2;
+  // Layout: ver docs/CONTRACTS.md §8.2 (cabeçalho de 64 bytes + arrays).
+  uint32 layout_version = 3;
+}
+
+service Simulation {
+  rpc GetState(Empty) returns (SimState);
+  rpc Play(Empty) returns (SimState);
+  rpc Pause(Empty) returns (SimState);
+  rpc Step(StepRequest) returns (SimState);
+  rpc SetSpeed(SetSpeedRequest) returns (SimState);
+  rpc Rewind(RewindRequest) returns (SimState);
+  rpc FastForward(FastForwardRequest) returns (FastForwardReply);
+  rpc GetMetrics(Empty) returns (SimMetrics);
+  rpc ReadParticles(ReadParticlesRequest) returns (ParticleBatch);
+  rpc OpenSharedMemory(Empty) returns (SharedMemoryInfo);
+}
+
+// ---------- entidades ----------
+
+message Entity {
+  string id = 1;
+  string name = 2;
+  // "body" | "asset" | "generator" | "sdf" | "prefab" | "camera" | "trigger" | "spawn" | "source" | "npc" | "player"
+  string kind = 3;
+  Transform transform = 4;
+  bool alive = 5;
+  double health = 6;
+  repeated string tags = 7;
+  map<string, Value> props = 8;
+}
+
+message EntityList {
+  repeated Entity entities = 1;
+}
+
+message EntityRequest {
+  string id = 1;
+}
+
+message ListEntitiesRequest {
+  // Filtro por tipo (vazio = todos).
+  string kind = 1;
+  string tag = 2;
+}
+
+message BodyInfo {
+  string entity = 1;
+  repeated string bones = 2;
+  repeated string muscles = 3;
+  repeated float activations = 4;
+  repeated float tensions = 5;
+  repeated float joint_angles = 6;
+  Vec3 center_of_mass = 7;
+  float pain = 8;
+  float temperature = 9;
+  bool grounded = 10;
+}
+
+message ActionRequest {
+  // Entidade que recebe a ação (personagem).
+  string entity = 1;
+  // Ação nomeada (mesmas do mapeamento de controles: "andar", "pular", "interagir", "mirar"...).
+  string action = 2;
+  // Valor: botão (0/1) ou eixo (-1..1).
+  float value = 3;
+  // Eixo 2D opcional (ex.: "andar").
+  float x = 4;
+  float y = 5;
+  // Parâmetros extras (ex.: alvo de "andar_ate").
+  map<string, Value> params = 6;
+}
+
+message MuscleRequest {
+  string entity = 1;
+  // Ativações por músculo, na ordem de BodyInfo.muscles.
+  repeated float activations = 2;
+}
+
+message MoveEntityRequest {
+  string id = 1;
+  Transform transform = 2;
+}
+
+service Entities {
+  rpc List(ListEntitiesRequest) returns (EntityList);
+  rpc Get(EntityRequest) returns (Entity);
+  rpc Move(MoveEntityRequest) returns (Entity);
+  rpc Despawn(EntityRequest) returns (Empty);
+  rpc InspectBody(EntityRequest) returns (BodyInfo);
+  rpc SendAction(ActionRequest) returns (Empty);
+  rpc SetMuscles(MuscleRequest) returns (Empty);
+}
+
+// ---------- cena (compositor), desfazer e histórico ----------
+
+message SceneOp {
+  // JSON de `world::edit::SceneOp` (ex.: {"PlacePrefab":{"prefab":"casa","id":"casa1",...}}).
+  string json = 1;
+}
+
+message ApplyOpsRequest {
+  repeated SceneOp ops = 1;
+  // Autor para o histórico: "user" | "claude" | "script" | "ai-builder".
+  string author = 2;
+  // Agrupa todas as operações num único passo de desfazer.
+  bool single_undo_step = 3;
+}
+
+message ApplyOpsReply {
+  // Ids criados/alterados, na ordem das operações.
+  repeated string ids = 1;
+  uint64 history_len = 2;
+}
+
+message HistoryEntry {
+  uint64 index = 1;
+  string author = 2;
+  string description = 3;
+  int64 timestamp_ms = 4;
+  bool undone = 5;
+}
+
+message History {
+  repeated HistoryEntry entries = 1;
+}
+
+message SceneFileRequest {
+  // Caminho relativo à pasta do projeto.
+  string path = 1;
+}
+
+message SceneText {
+  string path = 1;
+  string ron = 2;
+}
+
+service Scene {
+  rpc ApplyOps(ApplyOpsRequest) returns (ApplyOpsReply);
+  rpc Undo(Empty) returns (History);
+  rpc Redo(Empty) returns (History);
+  rpc GetHistory(Empty) returns (History);
+  rpc Load(SceneFileRequest) returns (EngineInfo);
+  rpc Save(SceneFileRequest) returns (Empty);
+  rpc GetText(Empty) returns (SceneText);
+}
+
+// ---------- câmeras ----------
+
+message Camera {
+  string id = 1;
+  string name = 2;
+  // JSON de `world::CameraMode`.
+  string mode_json = 3;
+  float fov_deg = 4;
+  bool active = 5;
+}
+
+message CameraList {
+  repeated Camera cameras = 1;
+}
+
+message SetActiveCameraRequest {
+  string id = 1;
+  // 0 = corte seco; > 0 = transição suave com essa duração.
+  float transition_s = 2;
+}
+
+service Cameras {
+  rpc List(Empty) returns (CameraList);
+  rpc Upsert(Camera) returns (Camera);
+  rpc SetActive(SetActiveCameraRequest) returns (Camera);
+}
+
+// ---------- jogo: variáveis, objetivos, eventos de jogo ----------
+
+message VarRequest {
+  string name = 1;
+}
+
+message SetVarRequest {
+  string name = 1;
+  Value value = 2;
+}
+
+message VarMap {
+  map<string, Value> vars = 1;
+}
+
+message Objective {
+  string id = 1;
+  string title = 2;
+  // "locked" | "active" | "done" | "failed"
+  string status = 3;
+  bool optional = 4;
+  repeated string depends_on = 5;
+}
+
+message ObjectiveList {
+  repeated Objective objectives = 1;
+  // "playing" | "won" | "lost"
+  string outcome = 2;
+}
+
+message FireEventRequest {
+  string type = 1;
+  string source = 2;
+  string target = 3;
+  map<string, Value> data = 4;
+}
+
+message ConditionRequest {
+  // Expressão da linguagem de condições (docs/CONTRACTS.md §9), ex.: "alive(\"npc1\") and var(\"chaves\") >= 2".
+  string expression = 1;
+}
+
+message ConditionReply {
+  bool value = 1;
+  string error = 2;
+}
+
+service Game {
+  rpc GetVar(VarRequest) returns (Value);
+  rpc SetVar(SetVarRequest) returns (Empty);
+  rpc GetVars(Empty) returns (VarMap);
+  rpc GetObjectives(Empty) returns (ObjectiveList);
+  rpc FireEvent(FireEventRequest) returns (Empty);
+  rpc Evaluate(ConditionRequest) returns (ConditionReply);
+}
+
+// ---------- snapshots e replays ----------
+
+message SnapshotRequest {
+  string name = 1;
+}
+
+message SnapshotInfo {
+  string name = 1;
+  string path = 2;
+  uint64 step = 3;
+  double world_years = 4;
+  uint64 size_bytes = 5;
+  uint32 format_version = 6;
+}
+
+message SnapshotList {
+  repeated SnapshotInfo snapshots = 1;
+}
+
+message ReplayRequest {
+  string path = 1;
+}
+
+message ReplayInfo {
+  string path = 1;
+  uint64 seed = 2;
+  uint64 steps = 3;
+  uint64 final_hash = 4;
+}
+
+service Snapshots {
+  rpc Save(SnapshotRequest) returns (SnapshotInfo);
+  rpc Load(SnapshotRequest) returns (SimState);
+  rpc List(Empty) returns (SnapshotList);
+  rpc StartReplayRecording(ReplayRequest) returns (Empty);
+  rpc StopReplayRecording(Empty) returns (ReplayInfo);
+  rpc PlayReplay(ReplayRequest) returns (ReplayInfo);
+}
+
+// ---------- mídia ----------
+
+message ScreenshotRequest {
+  // Câmera (vazio = ativa; "editor" = viewport do editor; "head:<entidade>" = cabeça).
+  string camera = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  // Visualização de depuração: "" | "temperature" | "moisture" | "tension" | "wind" | "lod".
+  string debug_view = 4;
+}
+
+message Image {
+  uint32 width = 1;
+  uint32 height = 2;
+  // PNG.
+  bytes png = 3;
+}
+
+service Media {
+  rpc Screenshot(ScreenshotRequest) returns (Image);
+}
+
+// ---------- eventos (scripts) ----------
+
+message SubscribeRequest {
+  // Prefixos de tipo (vazio = todos). Ex.: "trigger.", "game.", "physics.", "tick".
+  repeated string types = 1;
+  // Emite "tick" a cada N passos (0 = sem tick).
+  uint32 tick_every = 2;
+  // Nome do cliente (aparece nos logs).
+  string client = 3;
+}
+
+message GameEvent {
+  // Ex.: "tick", "game.start", "game.stop", "trigger.enter", "trigger.exit", "objective.done",
+  // "game.won", "game.lost", "dialog.line", "interaction", "physics.impact", "entity.died".
+  string type = 1;
+  uint64 step = 2;
+  double time_s = 3;
+  string source = 4;
+  string target = 5;
+  map<string, Value> data = 6;
+  // Só em "tick": intervalo de tempo simulado desde o tick anterior.
+  float dt = 7;
+}
+
+service Events {
+  rpc Subscribe(SubscribeRequest) returns (stream GameEvent);
+}
+
+// ---------- scripts (host C# informa o estado da compilação) ----------
+
+message Diagnostic {
+  string file = 1;
+  uint32 line = 2;
+  uint32 column = 3;
+  // "error" | "warning"
+  string severity = 4;
+  string code = 5;
+  string message = 6;
+}
+
+message ScriptStatus {
+  string host = 1;
+  // "ok" | "error"
+  string state = 2;
+  repeated string scripts = 3;
+  repeated Diagnostic diagnostics = 4;
+  int64 last_reload_ms = 5;
+  uint32 reload_count = 6;
+  // Os que pesam no passo agora, para o painel de desempenho.
+  repeated HeavyScript heavy = 7;
+}
+
+message HeavyScript {
+  string name = 1;
+  // Pior tick da última conta, em microssegundos.
+  uint32 worst_us = 2;
+}
+
+service Scripts {
+  // O host C# reporta cada compilação; o MCP lê para devolver erros com arquivo e linha.
+  rpc ReportStatus(ScriptStatus) returns (Empty);
+  rpc GetStatus(Empty) returns (ScriptStatus);
+}

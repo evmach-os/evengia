@@ -1,0 +1,285 @@
+// Shape matching (solver/shape.rs): um workgroup por grupo com somas na mesma ordem da CPU
+// (faixas k % 64 + redução em árvore), extração de rotação de Müller et al. 2016, correções,
+// fratura por impacto e projeção.
+
+var<workgroup> sh_a: array<vec4<f32>, GROUP_WG>;
+var<workgroup> sh_b: array<vec4<f32>, GROUP_WG>;
+var<workgroup> sh_c: array<vec4<f32>, GROUP_WG>;
+var<workgroup> sh_rot: vec4<f32>;
+var<workgroup> sh_active: u32;
+var<workgroup> sh_n: u32;
+var<workgroup> sh_m: f32;
+var<workgroup> sh_pula: u32;
+
+var<workgroup> gc_movel: atomic<u32>;
+var<workgroup> gc_solta: atomic<u32>;
+
+// classe do grupo: a do primeiro membro móvel; NONE_U se todos os que não estão presos dormem. O workgroup inteiro
+// procura: num grupo que dorme é preciso olhar todos os membros, e uma invocação só levava mais que o resto do passo
+fn grupo_classe(gr: Group, t: u32) -> u32 {
+    if (t == 0u) {
+        atomicStore(&gc_movel, NONE_U);
+        atomicStore(&gc_solta, 0u);
+    }
+    workgroupBarrier();
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        if (wbuf[p] > 0.0) {
+            atomicMin(&gc_movel, k);
+            break;
+        }
+        let presa = is_fixed(p) && (kindb[p] & K_KINEMATIC) == 0u;
+        if ((kindb[p] & K_SLEEP) == 0u && !presa) { atomicMax(&gc_solta, k + 1u); }
+    }
+    workgroupBarrier();
+    let movel = atomicLoad(&gc_movel);
+    if (movel != NONE_U) { return kindb[gparts[gr.start + movel]]; }
+    let solta = atomicLoad(&gc_solta);
+    if (solta != 0u) { return kindb[gparts[gr.start + solta - 1u]]; }
+    return NONE_U;
+}
+
+// lista dos grupos que não dormem: a classe vale o passo inteiro. A ordem da lista muda de uma execução para outra e o
+// resultado não: cada grupo só escreve nas partículas de que é dono
+@compute @workgroup_size(GROUP_WG)
+fn k_grupos(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
+    let g = wid.x + wid.y * DISPATCH_X;
+    if (g >= P.n_groups) { return; }
+    let classe = grupo_classe(groups[g], lid.x);
+    if (lid.x == 0u && classe != NONE_U) {
+        frames[g].classe = classe;
+        frames[atomicAdd(&ctrl.grupos, 1u)].lista = g;
+    }
+}
+
+fn guardar_frame(g: u32, origin: vec3<f32>, c: vec3<f32>, r: vec4<f32>, mu: vec4<f32>) {
+    frames[g].origin = vec4<f32>(origin, 0.0);
+    frames[g].c = vec4<f32>(c, 0.0);
+    frames[g].r = r;
+    frames[g].mu = mu;
+}
+
+fn classe_ativa(c: u32) -> bool {
+    return c != NONE_U && (ctrl.completo != 0u || (c & K_RAPIDA) != 0u);
+}
+
+fn tree3(t: u32) {
+    for (var s = GROUP_WG / 2u; s > 0u; s = s / 2u) {
+        if (t < s) {
+            sh_a[t] = sh_a[t] + sh_a[t + s];
+            sh_b[t] = sh_b[t] + sh_b[t + s];
+            sh_c[t] = sh_c[t] + sh_c[t + s];
+        }
+        workgroupBarrier();
+    }
+}
+
+fn mass_weight(inv_mass: f32, m_fixed: f32) -> f32 {
+    if (inv_mass > 0.0) { return 1.0 / inv_mass; }
+    return m_fixed;
+}
+
+fn extract_rotation(a0: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, warm: vec4<f32>) -> vec4<f32> {
+    var q = quat_normalize(warm);
+    if (!all(q == q)) { q = vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    for (var it = 0u; it < POLAR_ITERS; it = it + 1u) {
+        let r = quat_to_mat(q);
+        let num = cross(r[0], a0) + cross(r[1], a1) + cross(r[2], a2);
+        let den = abs(dot(r[0], a0) + dot(r[1], a1) + dot(r[2], a2)) + 1e-9;
+        let omega = num / den;
+        let wl = length(omega);
+        if (wl < 1e-7) { break; }
+        q = quat_normalize(quat_mul(quat_axis_angle(omega / wl, wl), q));
+    }
+    return q;
+}
+
+fn frame_delta(f: Frame, x: vec3<f32>, q: vec3<f32>) -> vec3<f32> {
+    return (f.c.xyz + quat_rotate(f.r, q)) - (x - f.origin.xyz) - f.mu.xyz;
+}
+
+@compute @workgroup_size(GROUP_WG)
+fn k_shape_frame(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
+    let t = lid.x;
+    let ordem = wid.x + wid.y * DISPATCH_X;
+    if (ordem >= P.n_groups) { return; }
+    if (t == 0u) { sh_active = select(0u, ctrl.live, ordem < atomicLoad(&ctrl.grupos)); }
+    if (workgroupUniformLoad(&sh_active) == 0u) { return; }
+    let g = frames[ordem].lista;
+    let gr = groups[g];
+    let classe = frames[g].classe;
+    if (t == 0u) {
+        // a ilha inteira é rápida ou lenta: fora do subpasso o grupo é pulado
+        sh_n = gr.count;
+        sh_pula = select(1u, 0u, classe_ativa(classe));
+    }
+    if (workgroupUniformLoad(&sh_pula) != 0u) { return; }
+    let n = workgroupUniformLoad(&sh_n);
+    if (n == 0u) {
+        if (t == 0u) {
+            guardar_frame(g, vec3<f32>(0.0), vec3<f32>(0.0), gr.rot, vec4<f32>(0.0));
+        }
+        return;
+    }
+    // 1) massa e quantidade de partículas dinâmicas
+    var acc = vec4<f32>(0.0);
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let w = pd[gparts[gr.start + k]].inv_mass;
+        if (w > 0.0) {
+            acc = acc + vec4<f32>(1.0 / w, 1.0, 0.0, 0.0);
+        } else {
+            acc = acc + vec4<f32>(0.0);
+        }
+    }
+    sh_a[t] = acc;
+    sh_b[t] = vec4<f32>(0.0);
+    sh_c[t] = vec4<f32>(0.0);
+    workgroupBarrier();
+    tree3(t);
+    let mn = sh_a[0];
+    var m_fixed = 1.0;
+    if (mn.y > 0.0) { m_fixed = 1000.0 * mn.x / mn.y; }
+    workgroupBarrier();
+    // 2) centro de massa relativo à primeira partícula
+    let origin = pos[gparts[gr.start]].xyz;
+    var sv = vec4<f32>(0.0);
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let m = mass_weight(pd[p].inv_mass, m_fixed);
+        sv = sv + vec4<f32>((pos[p].xyz - origin) * m, m);
+    }
+    sh_a[t] = sv;
+    workgroupBarrier();
+    tree3(t);
+    let tot = sh_a[0];
+    if (t == 0u) { sh_m = tot.w; }
+    let msum = workgroupUniformLoad(&sh_m);
+    if (msum <= 0.0) {
+        if (t == 0u) {
+            guardar_frame(g, origin, vec3<f32>(0.0), gr.rot, vec4<f32>(0.0));
+        }
+        return;
+    }
+    let c = tot.xyz / msum;
+    // 3) matriz de covariância A = Σ m (x - c) qᵀ
+    var c0 = vec3<f32>(0.0);
+    var c1 = vec3<f32>(0.0);
+    var c2 = vec3<f32>(0.0);
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let m = mass_weight(pd[p].inv_mass, m_fixed);
+        let d = (pos[p].xyz - origin - c) * m;
+        let q = rest_off[gr.start + k].xyz;
+        c0 = c0 + d * q.x;
+        c1 = c1 + d * q.y;
+        c2 = c2 + d * q.z;
+    }
+    sh_a[t] = vec4<f32>(c0, 0.0);
+    sh_b[t] = vec4<f32>(c1, 0.0);
+    sh_c[t] = vec4<f32>(c2, 0.0);
+    workgroupBarrier();
+    tree3(t);
+    if (t == 0u) {
+        let a0 = sh_a[0].xyz;
+        let a1 = sh_b[0].xyz;
+        let a2 = sh_c[0].xyz;
+        var r: vec4<f32>;
+        if (P.dim2 != 0u) {
+            let theta = atan2(a0.y - a1.x, a0.x + a1.y);
+            r = vec4<f32>(0.0, 0.0, sin(theta * 0.5), cos(theta * 0.5));
+        } else {
+            r = extract_rotation(a0, a1, a2, gr.rot);
+        }
+        sh_rot = r;
+    }
+    workgroupBarrier();
+    let r = sh_rot;
+    // 4) correção média (conserva a quantidade de movimento)
+    var f = Frame(vec4<f32>(origin, 0.0), vec4<f32>(c, 0.0), r, vec4<f32>(0.0), 0u, 0u, 0u, 0u);
+    var mu = vec3<f32>(0.0);
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let m = mass_weight(pd[p].inv_mass, m_fixed);
+        mu = mu + frame_delta(f, pos[p].xyz, rest_off[gr.start + k].xyz) * m;
+    }
+    workgroupBarrier();
+    sh_a[t] = vec4<f32>(mu, 0.0);
+    sh_b[t] = vec4<f32>(0.0);
+    sh_c[t] = vec4<f32>(0.0);
+    workgroupBarrier();
+    tree3(t);
+    if (t == 0u) {
+        guardar_frame(g, origin, c, r, vec4<f32>(sh_a[0].xyz / msum, msum));
+        groups[g].rot = r;
+    }
+}
+
+var<workgroup> sr_active: u32;
+var<workgroup> sr_n: u32;
+var<workgroup> sr_h: f32;
+
+// correções, fratura por impacto e projeção de um grupo (um workgroup por grupo), só nas
+// partículas de que o grupo é dono (solver/shape.rs::solve_shapes, fase 2)
+@compute @workgroup_size(GROUP_WG)
+fn k_shape_rest(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
+    let t = lid.x;
+    let ordem = wid.x + wid.y * DISPATCH_X;
+    if (ordem >= P.n_groups) { return; }
+    if (t == 0u) { sr_active = select(0u, ctrl.live, ordem < atomicLoad(&ctrl.grupos)); }
+    if (workgroupUniformLoad(&sr_active) == 0u) { return; }
+    let g = frames[ordem].lista;
+    let gr = groups[g];
+    let classe = frames[g].classe;
+    if (t == 0u) {
+        sr_n = gr.count;
+        sr_h = 0.0;
+        if (classe_ativa(classe)) { sr_h = h_de(classe); }
+    }
+    let h = workgroupUniformLoad(&sr_h);
+    if (h <= 0.0) { return; }
+    let n = workgroupUniformLoad(&sr_n);
+    let f = frames[g];
+    // 1) correções-alvo
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        if (group_of[p] == g) {
+            goal[p] = vec4<f32>(frame_delta(f, pos[p].xyz, rest_off[gr.start + k].xyz), 0.0);
+        }
+    }
+    storageBarrier();
+    workgroupBarrier();
+    // 2) ligações internas: deformação de impacto
+    let b0 = group_bond_off[g];
+    let b1 = group_bond_off[g + 1u];
+    for (var q = b0 + t; q < b1; q = q + GROUP_WG) {
+        let k = group_bonds[q];
+        let d = dist[k];
+        if (d.broken != 0u || d.break_strain >= BIG) { continue; }
+        let dev = goal[d.a].xyz - goal[d.b].xyz;
+        let eps = length(dev) / max(d.rest, 1e-6) * (FRACTURE_REF_H / h);
+        let thr = effective_break(d.break_strain, pd[d.a].damage, pd[d.b].damage);
+        if (eps > thr) {
+            dist[k].broken = 1u;
+            atomicOr(&quebras[k >> 5u], 1u << (k & 31u));
+        }
+    }
+    storageBarrier();
+    workgroupBarrier();
+    // 3) projeção
+    var s = clamp(gr.stiffness, 0.0, 1.0);
+    if (s < 1.0) {
+        s = 1.0 - pow(1.0 - s, h / SHAPE_REF_DT);
+    }
+    for (var k = t; k < n; k = k + GROUP_WG) {
+        let i = gparts[gr.start + k];
+        if (group_of[i] != g || wa(i) <= 0.0) { continue; }
+        let dev = goal[i].xyz;
+        if (gr.allow_fracture != 0u) {
+            let eps = length(dev) / max(2.0 * pd[i].radius, 1e-6) * (FRACTURE_REF_H / h);
+            if (eps > DAMAGE_IMPACT_STRAIN) {
+                pd[i].damage = min(pd[i].damage + (eps - DAMAGE_IMPACT_STRAIN) * DAMAGE_IMPACT_STRAIN_RATE * h, 1.0);
+            }
+        }
+        pos[i] = vec4<f32>(pos[i].xyz + dev * s, 0.0);
+    }
+}

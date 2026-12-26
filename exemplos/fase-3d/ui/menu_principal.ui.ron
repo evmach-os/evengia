@@ -1,0 +1,30 @@
+// Menu principal: logotipo, título e botões. Navegável por setas/Tab/Enter/Esc ou D-pad/A/B.
+(
+    version: 1,
+    telas: [
+        (
+            id: "menu_principal",
+            tipo: Menu,
+            pausa_jogo: true,
+            fundo: "#081019",
+            foco_inicial: "jogar",
+            raiz: Coluna((
+                id: "menu_raiz",
+                ancora: Centro,
+                largura: Fixo(640),
+                espacamento: 20,
+                alinhamento: Esticar,
+                filhos: [
+                    Imagem((ancora: Topo, largura: Fixo(640), altura: Fixo(200), caminho: "imagens/logo.png", ajuste: Conter)),
+                    Texto((texto: "Vale da Nascente", estilo: "titulo", alinhamento: Centro)),
+                    Texto((texto: "uma fase 3D da Evengia", estilo: "rodape", alinhamento: Centro)),
+                    Espaco((altura: Fixo(24))),
+                    Botao((id: "jogar", texto: "Jogar", acao: IniciarJogo("cenas/vale.scene.ron"))),
+                    Botao((id: "continuar", texto: "Continuar", visivel: "var.tem_save", acao: EmitirEvento("carregar_save", {"slot": 0}))),
+                    Botao((id: "opcoes", texto: "Opções", acao: AbrirTela("opcoes"))),
+                    Botao((id: "sair", texto: "Sair", estilo: "botao_perigo", acao: Sair)),
+                ],
+            )),
+        ),
+    ],
+)

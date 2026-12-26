@@ -1,0 +1,53 @@
+// HUD: vida (var.vida), quedas (var.mortes, contada pelo runtime de jogo), conchas (var.conchas),
+// objetivo atual e indicador da interação disponível com a tecla atual. Tudo atualiza sozinho
+// a partir das variáveis de jogo, sem script.
+(
+    version: 1,
+    telas: [
+        (
+            id: "hud",
+            tipo: Hud,
+            raiz: Painel((
+                estilo: "camada",
+                largura: Preencher,
+                altura: Preencher,
+                filhos: [
+                    Coluna((
+                        id: "hud_status",
+                        ancora: TopoEsquerda,
+                        espacamento: 10,
+                        filhos: [
+                            Texto((texto: "Lia", estilo: "rodape")),
+                            Barra((
+                                id: "barra_vida",
+                                estilo: "barra_vida",
+                                largura: Fixo(420),
+                                altura: Fixo(30),
+                                valor: "var.vida",
+                                maximo: "100",
+                                cor_baixa: "perigo",
+                                limiar_baixo: 0.3,
+                                texto: "${valor:.0} / ${maximo:.0}",
+                            )),
+                            Texto((id: "hud_quedas", texto: "Quedas: ${var.mortes} de 3", estilo: "rodape", visivel: "var.mortes > 0")),
+                            Texto((id: "alerta_vida", texto: "Cuidado: você está ferida!", estilo: "alerta", visivel: "var.vida < 40 e var.vida > 0")),
+                        ],
+                    )),
+                    // as teclas do começo; somem depois do poço e continuam na pausa
+                    Coluna((
+                        id: "hud_teclas",
+                        ancora: BaseEsquerda,
+                        espacamento: 4,
+                        filhos: [
+                            Texto((texto: "Pular: Espaço, W ou seta para cima", estilo: "rodape", visivel: "var.passou_poco != true")),
+                            Texto((texto: "Andar: A/D ou setas · Correr: Shift · Usar e falar: E", estilo: "rodape", visivel: "var.passou_poco != true")),
+                        ],
+                    )),
+                    ObjetivoAtual((id: "hud_objetivo", ancora: TopoDireita, largura: Fixo(560))),
+                    Texto((id: "hud_conchas", ancora: BaseDireita, texto: "Conchas: ${var.conchas} / 3", estilo: "secao", visivel: "var.conchas > 0")),
+                    IndicadorDeInteracao((id: "hud_interacao", ancora: Base, deslocamento: (0, -80))),
+                ],
+            )),
+        ),
+    ],
+)

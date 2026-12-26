@@ -1,0 +1,47 @@
+// Tela de vitória: resumo da fase e próximos passos.
+(
+    version: 1,
+    telas: [
+        (
+            id: "vitoria",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "vitoria_proxima",
+            ao_voltar: Some(Nenhuma),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(760),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 14,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Vitória!", estilo: "titulo", cor: "sucesso", alinhamento: Centro)),
+                            Texto((texto: "${resultado.motivo}", alinhamento: Centro, quebrar: true, visivel: "resultado.motivo > ''")),
+                            Texto((texto: "Tempo: ${corrida.chegada:tc}", alinhamento: Centro, visivel: "corrida.chegada > 0")),
+                            Texto((texto: "Melhor volta: ${corrida.melhor_volta:tc}", alinhamento: Centro, visivel: "corrida.melhor_volta > 0")),
+                            Texto((
+                                texto: "Objetivos concluídos: ${objetivos.concluidos} de ${objetivos.quantidade}",
+                                alinhamento: Centro,
+                                estilo: "rodape",
+                                visivel: "objetivos.quantidade > 0",
+                            )),
+                            Espaco((altura: Fixo(8))),
+                            Botao((id: "vitoria_proxima", texto: "Continuar", visivel: "resultado.tem_proxima", acao: Jogo(ProximaFase))),
+                            Botao((
+                                id: "vitoria_placar",
+                                texto: "Ver o placar",
+                                visivel: "tela.placar e placar.quantidade > 0",
+                                acao: AbrirSeExistir("placar"),
+                            )),
+                            Botao((id: "vitoria_repetir", texto: "Jogar de novo", acao: Jogo(ReiniciarFase))),
+                            Botao((id: "vitoria_menu", texto: "Menu principal", acao: Jogo(VoltarAoMenu))),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

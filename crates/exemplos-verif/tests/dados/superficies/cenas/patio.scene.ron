@@ -1,0 +1,22 @@
+// Uma lata e duas pessoas iguais, uma para molhar e outra de comparação.
+(
+    version: 2,
+    nome: "Pátio",
+    dim: D3,
+    seed: 4,
+    sim: (substeps: 4, thermal: false, bounds: Some((min: (-8.0, -3.0, -8.0), max: (8.0, 8.0, 8.0)))),
+    entidades: [
+        (id: "chao", transform: (translation: (0.0, -0.5, 0.0), scale: (14.0, 1.0, 14.0)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "lata", transform: (translation: (3.0, 0.5, 0.0)), kind: Modelo((caminho: "forma:caixa", material: "lataria", fisica: Some((tipo: Estatico))))),
+        (id: "molhada", tags: ["pessoa"], transform: (translation: (-2.0, 0.05, 0.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3))))),
+        (id: "seca", tags: ["pessoa"], transform: (translation: (-4.5, 0.05, 0.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3))))),
+    ],
+    game: (
+        combatentes: [(id: "pessoas", tag: Some("pessoa"), vida: 100.0)],
+        necessidades: [
+            (id: "calor", entidade: "molhada", maximo: 100.0, por_minuto: 600.0, molhado_gasta: 1.0, dano: 0.0),
+            (id: "calor_seco", entidade: "seca", maximo: 100.0, por_minuto: 600.0, molhado_gasta: 1.0, dano: 0.0),
+        ],
+        respawn: (ativo: false),
+    ),
+)

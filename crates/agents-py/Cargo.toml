@@ -1,0 +1,21 @@
+[package]
+name = "agents-py"
+description = "Ambiente Gym em Python (PyO3) sobre a interface de agente."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agents = { workspace = true }
+pyo3 = { workspace = true }
+
+# Módulo Python `evengia_gym` (ABI estável, Python 3.9+). No Windows, copie o
+# `evengia_gym.dll` gerado para `evengia_gym.pyd` numa pasta do `sys.path`.
+[lib]
+name = "evengia_gym"
+crate-type = ["cdylib", "rlib"]

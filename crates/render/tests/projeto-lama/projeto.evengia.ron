@@ -1,0 +1,11 @@
+// Lama escorrendo de uma vala, para o teste `cintilacao`: vista de perto e da altura do carro.
+(
+    version: 1,
+    nome: "Prova da lama",
+    versao_engine: "0.1.0",
+    formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
+    cena_inicial: "cenas/lama_perto.scene.ron",
+    configuracoes: {
+        "dim_padrao": "3d",
+    },
+)

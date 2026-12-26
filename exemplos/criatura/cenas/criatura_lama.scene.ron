@@ -1,0 +1,120 @@
+// Entrega da Fase 2: "a criatura aprendendo a andar em terreno que vira lama com chuva".
+//
+// Terreno gerado com solo de terra solta (granular, já úmida de chuvas anteriores: 34%) na região
+// ativa, uma nuvem parada chovendo forte em cima e duas criaturas de quatro patas
+// (Species::Critter, 0,5 m, 10 kg):
+//
+// - `criatura`: controlada pela política treinada `politicas/criatura.onnx` (controlador
+//   `ia:<arquivo.onnx>`; a rede modula o padrão de marcha das quatro pernas a partir dos
+//   sensores — ver README.md para treinar de novo);
+// - `criatura_manual`: a mesma criatura com o controlador de marcha feito à mão
+//   (`marcha:auto:1.0`), para comparar.
+//
+// A chuva molha a terra; acima de 40% de umidade a terra vira lama (regra `terra_vira_lama` da
+// biblioteca de transições) e as criaturas andam por cima. Câmera em terceira pessoa seguindo a
+// criatura treinada (foco dos níveis de detalhe) e uma câmera fixa olhando para ela.
+(
+    version: 2,
+    nome: "Criatura na lama",
+    descricao: "Chuva sobre terra solta: a terra vira lama e uma criatura de quatro patas aprende a andar por cima.",
+    dim: D3,
+    seed: 7,
+    sim: (
+        dt: 0.016666668,
+        substeps: 16,
+        iterations: 3,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-12.0, -4.0, -12.0), max: (12.0, 16.0, 12.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 14.0,
+        dia_do_ano: 120.0,
+        ano_inicial: 0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 18.0,
+        amplitude_diaria: 4.0,
+        amplitude_sazonal: 5.0,
+        umidade_base: 0.8,
+        vento: (direcao: (1.0, 0.0, 0.0), velocidade: 0.5, rajada: 0.2),
+        aceleracao_tempo: 1.0,
+        grade_clima: (celula: 8.0, passo: 0.5, raio_gota: 0.06, max_gotas_por_passo: 32),
+    ),
+    entidades: [
+        (
+            id: "terreno",
+            nome: "Terreno com solo de terra",
+            kind: Gerador(
+                tipo: "terreno",
+                params: {
+                    "parametros": {
+                        "tamanho": (24.0, 24.0),
+                        "resolucao": 0.5,
+                        "origem": (x: -12.0, y: 0.0, z: -12.0),
+                        "seed": 3,
+                        "oitavas": 3,
+                        "frequencia": 0.06,
+                        "escala_altura": 0.4,
+                        "cristas": 0.0,
+                        "distorcao": 0.0,
+                        "rocha": "pedra",
+                        "camadas": [
+                            {"material": "terra", "espessura": 0.4, "variacao": 0.0, "inclinacao_max": 60.0, "granular": true},
+                        ],
+                    },
+                    "regiao_ativa": {"min": (x: -2.5, y: -3.0, z: -3.0), "max": (x: 2.5, y: 4.0, z: 4.5)},
+                    "espacamento_solo": 0.2,
+                    "umidade": 0.34,
+                },
+            ),
+        ),
+        (
+            id: "nuvem",
+            nome: "Nuvem de chuva",
+            transform: (translation: (0.0, 0.0, 0.75)),
+            kind: Fonte(Nuvem(umidade: 1.0, altitude: 5.0, area: (2.5, 3.75), taxa: 3000.0, deriva: false)),
+        ),
+        (
+            id: "criatura",
+            nome: "Criatura (política treinada)",
+            transform: (translation: (-0.9, 0.05, -2.0)),
+            tags: ["no_chao"],
+            kind: Corpo(
+                def: {"species": "Critter", "height": 0.5, "mass": 10.0, "proportions": {"legs": 4.0}, "especie": "lagarto", "seed": 3, "espacamento_carne": 0.08},
+                controlador: Some("ia:politicas/criatura.onnx"),
+            ),
+        ),
+        (
+            id: "criatura_manual",
+            nome: "Criatura (marcha feita à mão)",
+            transform: (translation: (0.9, 0.05, -2.0)),
+            tags: ["no_chao"],
+            kind: Corpo(
+                def: {"species": "Critter", "height": 0.5, "mass": 10.0, "proportions": {"legs": 4.0}, "especie": "lagarto", "seed": 3, "espacamento_carne": 0.08},
+                controlador: Some("marcha:auto:1.0"),
+            ),
+        ),
+        (
+            id: "sol",
+            nome: "Sol",
+            kind: Luz((tipo: Sol, cor: (1.0, 0.97, 0.9), intensidade: 1.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: true)),
+        ),
+        (
+            id: "cam_criatura",
+            nome: "Segue a criatura",
+            kind: Camera((id: "cam_criatura", name: "Segue a criatura", mode: ThirdPerson(target: "criatura", distance: 4.0, height: 1.5, min_distance: 1.0, spring: 4.0, yaw: 160.0, pitch: -20.0), fov_deg: 60.0, near: 0.05, far: 500.0)),
+        ),
+        (
+            id: "cam_lado",
+            nome: "Lado do canteiro",
+            kind: Camera((id: "cam_lado", name: "Lado do canteiro", mode: FixedLookAt(position: (5.0, 2.5, 1.0), target: "criatura"), fov_deg: 50.0, near: 0.05, far: 500.0)),
+        ),
+        // campo em volta do terreno, só visual: a cena não acaba no vazio
+        (id: "arredores_visual", transform: (translation: (0.0, -1.5, 0.0), scale: (1600.0, 1.0, 1600.0)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.20, 0.13, 0.08, 1.0)), sem_sombra: true))),
+    ],
+    camera_ativa: Some("cam_criatura"),
+)

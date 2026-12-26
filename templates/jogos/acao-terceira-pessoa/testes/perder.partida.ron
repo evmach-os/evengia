@@ -1,0 +1,12 @@
+// Perde a fase 1 sem trapaça: vai até a tenda dos bandidos e não luta.
+(
+    version: 1,
+    cena: Some("cenas/fase1.scene.ron"),
+    espera: Derrota,
+    limite_s: 400.0,
+    passos: [
+        Ir(ponto: Some((0.0, 0.0, 4.5)), distancia: 0.8, limite_s: 60.0),
+        Ir(ponto: Some((-9.5, 0.0, -7.5)), distancia: 1.0, limite_s: 40.0, opcional: true),
+        Esperar(condicao: "dead('jogador')", limite_s: 240.0),
+    ],
+)

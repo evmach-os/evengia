@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Evengia.Sdk</RootNamespace>
+    <AssemblyName>Evengia.Sdk</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>SDK de jogo para scripts C# da Evengia: IGameScript, ScriptContext e APIs tipadas sobre o gRPC local do núcleo.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Evengia.Protocol\Evengia.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- O host cria os contextos, atualiza passo/tempo e usa o canal gRPC do cliente. -->
+    <InternalsVisibleTo Include="evengia-scripthost" />
+  </ItemGroup>
+
+</Project>

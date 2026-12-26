@@ -1,0 +1,63 @@
+[package]
+name = "mcp"
+description = "Servidor MCP (stdio e HTTP local) para o Claude Code, com permissões por grupo e histórico."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["ia"]
+# Ferramentas de IA do grupo "IA e projeto" (crate `agents`, feature `construcao`): rascunho de
+# fase por IA, teste automático de fases e experimentos em segundo plano.
+ia = ["dep:agents"]
+
+# O executável `evengia-mcp` fica no crate `cli` (que tem o render para os prints); a lógica
+# dele está em `mcp::launcher`.
+[dependencies]
+api = { workspace = true }
+scripts = { workspace = true }
+agents = { workspace = true, optional = true, features = ["construcao"] }
+world = { workspace = true }
+game = { workspace = true }
+ui = { workspace = true }
+materials = { workspace = true }
+bodies = { workspace = true }
+generators = { workspace = true }
+audio = { workspace = true }
+sim-core = { workspace = true }
+runtime = { workspace = true }
+exportar = { workspace = true }
+visual = { workspace = true }
+blender = { workspace = true }
+import = { workspace = true }
+motor = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ron = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+axum = { workspace = true }
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+base64 = { workspace = true }
+toml_edit = { workspace = true }
+image = { workspace = true }
+parking_lot = { workspace = true }
+walkdir = { workspace = true }
+blake3 = { workspace = true }
+dirs = { workspace = true }
+pastas = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+png = { workspace = true }
+anyhow = { workspace = true }
+tracing-subscriber = { workspace = true }

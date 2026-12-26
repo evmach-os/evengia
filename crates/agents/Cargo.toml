@@ -1,0 +1,91 @@
+[package]
+name = "agents"
+description = "Interface de agente, neuroevolução, ONNX em lote (CPU/GPU), teste automático de fases e construção assistida por IA."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["gpu", "llm", "construcao"]
+# Inferência em lote na GPU (wgpu, compute shaders WGSL). Sem ela, só a CPU.
+gpu = ["dep:wgpu", "dep:pollster"]
+# Cliente do motor-llm (crate `motor`), reexportado em `agents::llm`.
+llm = ["dep:motor"]
+# Teste automático de fases (`playtest`), construção assistida por IA (`builder`) e
+# experimentos em segundo plano (`experimentos`): usam a engine da `api`, o `game` e o `nav`.
+construcao = ["llm", "dep:api", "dep:game", "dep:nav", "dep:png", "dep:anyhow", "dep:glam"]
+
+# O núcleo (treino) não usa o `api` nem o `game`: tem o seu próprio pool de mundos
+# (`pool::WorldPool`) e os ambientes usam `World<()>`. `api`, `game`, `nav` e `png` só entram
+# com a feature `construcao`.
+[dependencies]
+sim-core = { workspace = true }
+bodies = { workspace = true }
+world = { workspace = true }
+materials = { workspace = true }
+sim-lod = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+postcard = { workspace = true }
+rayon = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+bytemuck = { workspace = true }
+memmap2 = { workspace = true }
+prost = { workspace = true }
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+motor = { workspace = true, optional = true }
+api = { workspace = true, optional = true }
+game = { workspace = true, optional = true }
+nav = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
+glam = { workspace = true, optional = true }
+
+# Só os exemplos com motor simulado (servidor gRPC no próprio processo).
+[dev-dependencies]
+tonic = { workspace = true }
+tokio = { workspace = true }
+
+[build-dependencies]
+prost-build = { workspace = true }
+protoc-bin-vendored = { workspace = true }
+
+[[example]]
+name = "gpu_lote"
+required-features = ["gpu"]
+
+[[example]]
+name = "motor_llm"
+required-features = ["llm"]
+
+[[example]]
+name = "motor_llm_simulado"
+required-features = ["llm"]
+
+[[example]]
+name = "playtest_fase"
+required-features = ["construcao"]
+
+[[example]]
+name = "playtest_impossivel"
+required-features = ["construcao"]
+
+[[example]]
+name = "builder_vila"
+required-features = ["construcao"]
+
+[[example]]
+name = "builder_motor_simulado"
+required-features = ["construcao"]
+
+[[example]]
+name = "experimentos_demo"
+required-features = ["construcao"]

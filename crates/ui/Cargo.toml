@@ -1,0 +1,21 @@
+[package]
+name = "ui"
+description = "Interface do jogo descrita em arquivos *.ui.ron: telas, HUD, menus, inventário, ligações a variáveis, foco por teclado e controle, escala e recarga a quente."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+world = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+thiserror = { workspace = true }
+notify = { workspace = true }
+egui = { workspace = true, features = ["default_fonts"] }
+image = { workspace = true }
+png = { workspace = true }

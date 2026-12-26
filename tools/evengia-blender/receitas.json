@@ -1,0 +1,685 @@
+{
+  "estilos": [
+    "simples",
+    "rustico",
+    "moderno"
+  ],
+  "materiais": [
+    "madeira",
+    "metal",
+    "pedra",
+    "tecido"
+  ],
+  "receitas": [
+    {
+      "nome": "mesa",
+      "palavras": [
+        "mesa",
+        "mesinha",
+        "escrivaninha",
+        "bancada"
+      ],
+      "em_ingles": [
+        "table",
+        "desk",
+        "workbench"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.4,
+          "comum": 1.4,
+          "maximo": 5.0,
+          "sobre": "de um lado a outro do tampo"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 0.8,
+          "maximo": 3.0,
+          "sobre": "da frente ao fundo do tampo"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.25,
+          "comum": 0.75,
+          "maximo": 1.8,
+          "sobre": "do chão ao tampo; pernas mais altas = altura maior"
+        },
+        {
+          "nome": "grossura_das_pernas",
+          "tipo": "metros",
+          "minimo": 0.03,
+          "comum": 0.07,
+          "maximo": 0.25,
+          "sobre": "de cada perna"
+        },
+        {
+          "nome": "gavetas",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 0,
+          "maximo": 12,
+          "sobre": "gavetas na frente"
+        }
+      ]
+    },
+    {
+      "nome": "cadeira",
+      "palavras": [
+        "cadeira",
+        "cadeirinha",
+        "trono"
+      ],
+      "em_ingles": [
+        "chair",
+        "throne"
+      ],
+      "material": "madeira",
+      "tecido": true,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 0.45,
+          "maximo": 1.2,
+          "sobre": "do assento"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 0.45,
+          "maximo": 1.0,
+          "sobre": "do assento"
+        },
+        {
+          "nome": "altura_do_assento",
+          "tipo": "metros",
+          "minimo": 0.2,
+          "comum": 0.46,
+          "maximo": 1.1,
+          "sobre": "do chão ao assento; pernas mais altas = altura_do_assento maior"
+        },
+        {
+          "nome": "altura_do_encosto",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.48,
+          "maximo": 1.5,
+          "sobre": "do assento à ponta do encosto"
+        },
+        {
+          "nome": "grossura_das_pernas",
+          "tipo": "metros",
+          "minimo": 0.025,
+          "comum": 0.045,
+          "maximo": 0.12,
+          "sobre": "de cada perna"
+        }
+      ]
+    },
+    {
+      "nome": "banco",
+      "palavras": [
+        "banco",
+        "banquinho",
+        "banqueta",
+        "tamborete"
+      ],
+      "em_ingles": [
+        "bench",
+        "stool"
+      ],
+      "material": "madeira",
+      "tecido": true,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.25,
+          "comum": 1.2,
+          "maximo": 4.0,
+          "sobre": "do assento"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.2,
+          "comum": 0.35,
+          "maximo": 1.0,
+          "sobre": "do assento"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.45,
+          "maximo": 1.2,
+          "sobre": "do chão ao assento; pernas mais altas = altura maior"
+        },
+        {
+          "nome": "grossura_das_pernas",
+          "tipo": "metros",
+          "minimo": 0.03,
+          "comum": 0.06,
+          "maximo": 0.2,
+          "sobre": "de cada perna"
+        }
+      ]
+    },
+    {
+      "nome": "estante",
+      "palavras": [
+        "estante",
+        "prateleira",
+        "prateleiras",
+        "livreiro"
+      ],
+      "em_ingles": [
+        "bookshelf",
+        "bookcase",
+        "shelf",
+        "shelves"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 1.0,
+          "maximo": 4.0,
+          "sobre": "de um lado a outro"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.32,
+          "maximo": 1.0,
+          "sobre": "da frente ao fundo"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.4,
+          "comum": 1.8,
+          "maximo": 4.0,
+          "sobre": "do chão ao alto"
+        },
+        {
+          "nome": "prateleiras",
+          "tipo": "quantas",
+          "minimo": 2,
+          "comum": 5,
+          "maximo": 12,
+          "sobre": "prateleiras, contando a de baixo e a de cima"
+        }
+      ]
+    },
+    {
+      "nome": "porta",
+      "palavras": [
+        "porta",
+        "portao"
+      ],
+      "em_ingles": [
+        "door"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.5,
+          "comum": 0.9,
+          "maximo": 4.0,
+          "sobre": "do vão"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 1.2,
+          "comum": 2.1,
+          "maximo": 6.0,
+          "sobre": "do vão"
+        },
+        {
+          "nome": "grossura",
+          "tipo": "metros",
+          "minimo": 0.03,
+          "comum": 0.05,
+          "maximo": 0.3,
+          "sobre": "da folha"
+        },
+        {
+          "nome": "folhas",
+          "tipo": "quantas",
+          "minimo": 1,
+          "comum": 1,
+          "maximo": 2,
+          "sobre": "folhas que abrem"
+        }
+      ]
+    },
+    {
+      "nome": "caixa",
+      "palavras": [
+        "caixa",
+        "caixote",
+        "engradado",
+        "bau"
+      ],
+      "em_ingles": [
+        "box",
+        "crate",
+        "chest"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.8,
+          "maximo": 4.0,
+          "sobre": "de um lado a outro"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.8,
+          "maximo": 4.0,
+          "sobre": "da frente ao fundo"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.15,
+          "comum": 0.8,
+          "maximo": 4.0,
+          "sobre": "do chão ao alto"
+        }
+      ]
+    },
+    {
+      "nome": "armario",
+      "palavras": [
+        "armario",
+        "guarda-roupa",
+        "guarda roupa",
+        "roupeiro",
+        "comoda",
+        "gaveteiro",
+        "closet"
+      ],
+      "em_ingles": [
+        "wardrobe",
+        "closet",
+        "cabinet",
+        "cupboard",
+        "dresser"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.4,
+          "comum": 1.2,
+          "maximo": 4.0,
+          "sobre": "de um lado a outro"
+        },
+        {
+          "nome": "profundidade",
+          "tipo": "metros",
+          "minimo": 0.25,
+          "comum": 0.55,
+          "maximo": 1.2,
+          "sobre": "da frente ao fundo"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.5,
+          "comum": 2.0,
+          "maximo": 3.5,
+          "sobre": "do chão ao alto"
+        },
+        {
+          "nome": "portas",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 2,
+          "maximo": 8,
+          "sobre": "portas"
+        },
+        {
+          "nome": "gavetas",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 0,
+          "maximo": 8,
+          "sobre": "gavetas, embaixo das portas"
+        }
+      ]
+    },
+    {
+      "nome": "cama",
+      "palavras": [
+        "cama",
+        "beliche",
+        "bercinho"
+      ],
+      "em_ingles": [
+        "bed"
+      ],
+      "material": "madeira",
+      "tecido": true,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.7,
+          "comum": 1.4,
+          "maximo": 2.4,
+          "sobre": "solteiro 0,9; casal 1,4 a 1,9"
+        },
+        {
+          "nome": "comprimento",
+          "tipo": "metros",
+          "minimo": 1.2,
+          "comum": 2.0,
+          "maximo": 2.6,
+          "sobre": "da cabeceira aos pés"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 0.5,
+          "maximo": 1.0,
+          "sobre": "do chão ao alto do colchão"
+        },
+        {
+          "nome": "altura_da_cabeceira",
+          "tipo": "metros",
+          "minimo": 0.45,
+          "comum": 1.0,
+          "maximo": 2.0,
+          "sobre": "do chão ao alto da cabeceira"
+        }
+      ]
+    },
+    {
+      "nome": "cerca",
+      "palavras": [
+        "cerca",
+        "cercado",
+        "grade",
+        "paliçada",
+        "palicada"
+      ],
+      "em_ingles": [
+        "fence"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "comprimento",
+          "tipo": "metros",
+          "minimo": 0.6,
+          "comum": 3.0,
+          "maximo": 30.0,
+          "sobre": "de ponta a ponta"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 1.1,
+          "maximo": 3.0,
+          "sobre": "do chão ao alto"
+        }
+      ]
+    },
+    {
+      "nome": "janela",
+      "palavras": [
+        "janela",
+        "vitro",
+        "vidraca"
+      ],
+      "em_ingles": [
+        "window"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 1.1,
+          "maximo": 4.0,
+          "sobre": "de um lado a outro"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 1.2,
+          "maximo": 3.5,
+          "sobre": "de baixo ao alto"
+        },
+        {
+          "nome": "vidros",
+          "tipo": "quantas",
+          "minimo": 1,
+          "comum": 4,
+          "maximo": 16,
+          "sobre": "vidros"
+        }
+      ]
+    },
+    {
+      "nome": "escada",
+      "palavras": [
+        "escada",
+        "escadaria"
+      ],
+      "em_ingles": [
+        "stairs",
+        "staircase",
+        "stairway"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "degraus",
+          "tipo": "quantas",
+          "minimo": 2,
+          "comum": 8,
+          "maximo": 30,
+          "sobre": "degraus"
+        },
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.4,
+          "comum": 1.0,
+          "maximo": 6.0,
+          "sobre": "de um lado a outro"
+        },
+        {
+          "nome": "altura_do_degrau",
+          "tipo": "metros",
+          "minimo": 0.08,
+          "comum": 0.17,
+          "maximo": 0.35,
+          "sobre": "de cada degrau"
+        },
+        {
+          "nome": "profundidade_do_degrau",
+          "tipo": "metros",
+          "minimo": 0.18,
+          "comum": 0.28,
+          "maximo": 0.8,
+          "sobre": "onde se pisa"
+        },
+        {
+          "nome": "corrimao",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 0,
+          "maximo": 2,
+          "sobre": "lados com corrimão"
+        }
+      ]
+    },
+    {
+      "nome": "barril",
+      "palavras": [
+        "barril",
+        "tonel",
+        "pipa"
+      ],
+      "em_ingles": [
+        "barrel",
+        "keg"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "diametro",
+          "tipo": "metros",
+          "minimo": 0.2,
+          "comum": 0.62,
+          "maximo": 2.0,
+          "sobre": "na parte mais larga"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.25,
+          "comum": 0.9,
+          "maximo": 2.5,
+          "sobre": "do chão ao alto"
+        },
+        {
+          "nome": "aros",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 4,
+          "maximo": 8,
+          "sobre": "aros de metal"
+        }
+      ]
+    },
+    {
+      "nome": "poste",
+      "palavras": [
+        "poste",
+        "lampiao",
+        "luminaria de rua"
+      ],
+      "em_ingles": [
+        "lamppost",
+        "streetlight",
+        "streetlamp"
+      ],
+      "material": "metal",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 1.5,
+          "comum": 3.2,
+          "maximo": 10.0,
+          "sobre": "do chão ao alto"
+        },
+        {
+          "nome": "grossura",
+          "tipo": "metros",
+          "minimo": 0.05,
+          "comum": 0.12,
+          "maximo": 0.4,
+          "sobre": "do poste"
+        },
+        {
+          "nome": "lampadas",
+          "tipo": "quantas",
+          "minimo": 0,
+          "comum": 1,
+          "maximo": 2,
+          "sobre": "lâmpadas"
+        }
+      ]
+    },
+    {
+      "nome": "placa",
+      "palavras": [
+        "placa",
+        "letreiro",
+        "tabuleta"
+      ],
+      "em_ingles": [
+        "signpost",
+        "signboard",
+        "sign"
+      ],
+      "material": "madeira",
+      "tecido": false,
+      "medidas": [
+        {
+          "nome": "largura",
+          "tipo": "metros",
+          "minimo": 0.3,
+          "comum": 1.0,
+          "maximo": 4.0,
+          "sobre": "do painel"
+        },
+        {
+          "nome": "altura_do_painel",
+          "tipo": "metros",
+          "minimo": 0.2,
+          "comum": 0.5,
+          "maximo": 2.0,
+          "sobre": "do painel"
+        },
+        {
+          "nome": "altura",
+          "tipo": "metros",
+          "minimo": 0.6,
+          "comum": 1.6,
+          "maximo": 4.0,
+          "sobre": "do chão ao alto"
+        },
+        {
+          "nome": "postes",
+          "tipo": "quantas",
+          "minimo": 1,
+          "comum": 2,
+          "maximo": 2,
+          "sobre": "postes"
+        }
+      ]
+    }
+  ]
+}

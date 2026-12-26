@@ -1,0 +1,34 @@
+[package]
+name = "estudio"
+description = "Agente que cria jogos completos: conversa, ferramentas, orçamento, histórico e autoteste."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+motor = { workspace = true }
+mcp = { workspace = true }
+api = { workspace = true }
+world = { workspace = true }
+game = { workspace = true }
+sim-core = { workspace = true }
+glam = { workspace = true }
+agents = { workspace = true, features = ["construcao"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+blake3 = { workspace = true }
+futures-util = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+audio = { workspace = true }
+motor = { workspace = true, features = ["simulado"] }
+png = { workspace = true }

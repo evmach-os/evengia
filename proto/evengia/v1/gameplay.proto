@@ -1,0 +1,94 @@
+// Serviços de jogabilidade da Evengia: entrada, som, interface, física, animação e regras de jogo.
+// Complementa engine.proto (mesmo pacote). Só acréscimos: nunca renumerar campos.
+syntax = "proto3";
+
+package evengia.v1;
+
+import "evengia/v1/engine.proto";
+
+option csharp_namespace = "Evengia.Protocol.V1";
+
+// Entrada do jogador, lida do último quadro.
+service Input {
+  rpc GetState(InputRequest) returns (InputState);      // jogador 0 = principal
+  rpc GetBindings(Empty) returns (BindingList);
+}
+message InputRequest { uint32 player = 1; }
+message InputState {
+  uint32 player = 1;
+  uint64 frame = 2;
+  repeated string keys = 3;            // nomes de game::input::normalizar
+  repeated string mouse_buttons = 4;
+  float mouse_dx = 5; float mouse_dy = 6; float wheel = 7;
+  repeated string pad_buttons = 8;
+  map<string, float> pad_axes = 9;
+  map<string, ActionValue> actions = 10; // ação nomeada → valor já mapeado
+}
+message ActionValue { float value = 1; float x = 2; float y = 3; bool pressed = 4; bool released = 5; }
+message Binding { string action = 1; string description = 2; repeated string bindings = 3; }
+message BindingList { repeated Binding bindings = 1; }
+
+service Audio {
+  rpc Play(PlaySoundRequest) returns (Empty);           // vira game::comandos::tocar_som
+  rpc Stop(StopSoundRequest) returns (Empty);
+  rpc SetMusic(SetMusicRequest) returns (Empty);        // vazio = volta às regras
+}
+message PlaySoundRequest { string sound = 1; string entity = 2; Vec3 position = 3; float volume = 4; float pitch = 5; }
+message StopSoundRequest { string sound = 1; string entity = 2; }
+message SetMusicRequest { string state = 1; }
+
+service Ui {
+  rpc Show(UiRequest) returns (Empty);
+  rpc Hide(UiRequest) returns (Empty);
+  rpc GetScreens(Empty) returns (UiScreens);
+}
+message UiRequest { string screen = 1; map<string, Value> data = 2; }
+message UiScreens { repeated string open = 1; repeated string available = 2; }
+
+// Consultas de crates/api/src/hibrido.rs (frente rigido).
+service Physics {
+  rpc Raycast(RaycastRequest) returns (RaycastHit);
+  rpc Overlap(OverlapRequest) returns (EntityIds);
+  rpc GetBody(EntityRequest) returns (BodyState);
+  rpc ApplyImpulse(VectorRequest) returns (Empty);
+  rpc SetVelocity(VectorRequest) returns (Empty);
+  rpc Teleport(MoveEntityRequest) returns (Empty);
+}
+message RaycastRequest { Vec3 origin = 1; Vec3 direction = 2; float distance = 3; repeated string ignore = 4; float radius = 5; }
+message RaycastHit { bool hit = 1; string entity = 2; Vec3 point = 3; Vec3 normal = 4; float distance = 5; string material = 6; }
+message OverlapRequest { Vec3 center = 1; float radius = 2; Vec3 half_extents = 3; string tag = 4; }
+message EntityIds { repeated string ids = 1; }
+message BodyState { Vec3 velocity = 1; bool grounded = 2; bool swimming = 3; }
+message VectorRequest { string entity = 1; Vec3 vector = 2; }
+
+service Animation {
+  rpc Play(PlayAnimationRequest) returns (Empty);
+}
+message PlayAnimationRequest { string entity = 1; string clip = 2; float weight = 3; float speed = 4; bool loop = 5; }
+
+service Gameplay {
+  rpc GetCombat(EntityRequest) returns (CombatState);
+  rpc GetNeeds(EntityRequest) returns (NeedList);
+  rpc GetRecipes(EntityRequest) returns (RecipeList);
+  rpc GetShop(ShopRequest) returns (Shop);
+  rpc GetRace(RaceRequest) returns (Race);
+  rpc GetInventory(EntityRequest) returns (Inventory);
+  rpc RunEffects(EffectsRequest) returns (Empty);        // JSON de game::Effect
+  rpc Command(CommandRequest) returns (CommandReply);    // game::comandos
+}
+message CombatState { string entity = 1; float health = 2; float max_health = 3; string weapon = 4; string weapon_name = 5; int32 magazine = 6; int32 reserve = 7; float reload = 8; bool invulnerable = 9; repeated string weapons = 10; } // -1 = não se aplica
+message Need { string id = 1; string name = 2; float value = 3; float max = 4; }
+message NeedList { repeated Need needs = 1; }
+message Recipe { string id = 1; string name = 2; bool available = 3; string reason = 4; }
+message RecipeList { repeated Recipe recipes = 1; }
+message ShopRequest { string shop = 1; string buyer = 2; }
+message Offer { string item = 1; string name = 2; int32 buy = 3; int32 sell = 4; int32 stock = 5; }
+message Shop { string id = 1; string name = 2; uint32 balance = 3; repeated Offer offers = 4; }
+message RaceRequest { string race = 1; }
+message Racer { string entity = 1; uint32 place = 2; uint32 lap = 3; uint32 next_point = 4; double best_lap_s = 5; double finish_s = 6; }
+message Race { string id = 1; uint32 laps = 2; double countdown_s = 3; double time_s = 4; repeated Racer racers = 5; }
+message ItemStack { string item = 1; uint32 count = 2; }
+message Inventory { repeated ItemStack items = 1; }
+message EffectsRequest { string json = 1; string actor = 2; string target = 3; }
+message CommandRequest { string command = 1; string source = 2; string target = 3; map<string, Value> data = 4; } // "jogo.fabricar"...
+message CommandReply { bool ok = 1; string error = 2; Value value = 3; }

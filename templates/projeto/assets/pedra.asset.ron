@@ -1,0 +1,17 @@
+// Asset de partículas (generators::ParticleAsset em RON): uma pedra rígida de 8 partículas.
+(
+    version: 1,
+    name: "pedra",
+    materials: ["pedra"],
+    particles: [
+        (pos: (-0.1, -0.1, -0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (0.1, -0.1, -0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (-0.1, 0.1, -0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (0.1, 0.1, -0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (-0.1, -0.1, 0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (0.1, -0.1, 0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (-0.1, 0.1, 0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+        (pos: (0.1, 0.1, 0.1), radius: 0.1, material: 0, phase: Solid, depth: 0.1),
+    ],
+    shape_groups: [(particles: [0, 1, 2, 3, 4, 5, 6, 7], stiffness: 1.0, fracture: false)],
+)

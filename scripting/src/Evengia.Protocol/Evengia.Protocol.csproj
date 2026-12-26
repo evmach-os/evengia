@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Evengia.Protocol</RootNamespace>
+    <AssemblyName>Evengia.Protocol</AssemblyName>
+    <Description>Cliente gRPC gerado do contrato proto/evengia/v1 (engine.proto e gameplay.proto; namespace C# Evengia.Protocol.V1).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fonte da verdade: proto/evengia/v1/*.proto (contrato com o crate `api`). Só o cliente: o servidor de
+         verdade é o núcleo Rust; a FakeEngine (tools/) gera o seu próprio servidor numa compilação separada. -->
+    <Protobuf Include="$(EvengiaProtoRoot)/evengia/v1/engine.proto" ProtoRoot="$(EvengiaProtoRoot)" GrpcServices="Client" />
+    <Protobuf Include="$(EvengiaProtoRoot)/evengia/v1/gameplay.proto" ProtoRoot="$(EvengiaProtoRoot)" GrpcServices="Client" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,45 @@
+// Lama do atoleiro: a `lama` da biblioteca, bem mais leve. Com a densidade real (1.700 kg/m³) o carro para na vala e não
+// sai nem com o acelerador no fundo; com 420 ele perde velocidade e atravessa. Fluidez 0,5: assenta e dorme.
+Material(
+    version: 1,
+    name: "lama_da_pista",
+    display_name: "Lama da pista",
+    sound: "lama",
+    physics: (
+        density: 420.0, // kg/m³: bem mais leve que a real, para segurar o carro sem pará-lo como um muro
+        stiffness: 0.05, // 0 mole .. 1 rígido
+        friction: 0.4, // coeficiente de atrito
+        cohesion: 0.6, // coesão seca 0..1
+        wet_cohesion: 0.7, // coesão encharcado 0..1
+        viscosity: 0.8, // 0..1 (líquidos)
+        thermal_conductivity: 1.0, // W/(m·K)
+        specific_heat: 2500.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Liquid, // Solid, Liquid ou Gas
+        granular: true,  // atrito/coesão entre grãos, sem ligações
+        // Reologia por umidade (saturação = umidade / 0,6; abaixo de 25% de água (0,42) volta a ser terra): entre os pontos, interpolação linear.
+        // coesão = gruda nos vizinhos; viscosidade = arrasta a velocidade dos vizinhos;
+        // fluidez ≥ 0,5 = escoa como líquido (granular vira lama); elasticidade = volta à forma
+        // (gelatina). Tudo 0..1.
+        rheology: [
+            (saturation: 0.4, cohesion: 0.7, viscosity: 0.85, fluidity: 0.5, elasticity: 0.0), // lama grossa: pasta que escorre devagar e segura forma
+            (saturation: 0.7, cohesion: 0.55, viscosity: 0.65, fluidity: 0.5, elasticity: 0.0), // lama: viscosa e com bastante água
+            (saturation: 1.0, cohesion: 0.25, viscosity: 0.25, fluidity: 0.5, elasticity: 0.0), // lodo: pouca viscosidade, muita água
+        ],
+    ),
+    visual: (
+        color: (0.34, 0.19, 0.10),
+        wet_color: (0.24, 0.125, 0.062),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.25,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+)

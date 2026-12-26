@@ -1,0 +1,44 @@
+// Tela de pausa: escurece o jogo e oferece continuar, salvar e carregar (saves do runtime em
+// .evengia/saves), inventário, opções e voltar ao menu.
+// "Voltar" (Esc / B) continua o jogo.
+(
+    version: 1,
+    telas: [
+        (
+            id: "pausa",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "pausa_continuar",
+            ao_voltar: Some(Continuar),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(620),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 18,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Pausado", estilo: "subtitulo", alinhamento: Centro)),
+                            Texto((texto: "Andar: W/A/S/D · Olhar: mouse · Correr: Shift esquerdo", estilo: "rodape", alinhamento: Centro)),
+                            Texto((texto: "Pular: Espaço · Usar e falar: E · Assobiar: Q · Inventário: I", estilo: "rodape", alinhamento: Centro)),
+                            Espaco((altura: Fixo(8))),
+                            Botao((id: "pausa_continuar", texto: "Continuar", acao: Continuar)),
+                            Botao((id: "pausa_salvar", texto: "Salvar jogo", acao: Varias([EmitirEvento("salvar_jogo", {"slot": 1}), DefinirVariavel("tem_save", true)]))),
+                            Botao((id: "pausa_carregar", texto: "Carregar jogo salvo", visivel: "var.tem_save", acao: EmitirEvento("carregar_save", {"slot": 1}))),
+                            Botao((id: "pausa_inventario", texto: "Inventário", acao: AbrirTela("inventario"))),
+                            Botao((id: "pausa_opcoes", texto: "Opções", acao: AbrirTela("opcoes"))),
+                            Botao((
+                                id: "pausa_menu",
+                                texto: "Menu principal",
+                                estilo: "botao_perigo",
+                                acao: EmitirEvento("ir_menu_principal", {}),
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

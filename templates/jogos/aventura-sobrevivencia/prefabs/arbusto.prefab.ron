@@ -1,0 +1,14 @@
+// Fonte de frutas (interação 'colher_fruta').
+(
+    version: 2,
+    nome: "Arbusto de frutas",
+    descricao: "Folhagem com frutas vermelhas, sem colisão.",
+    categoria: "sobrevivencia",
+    params: {},
+    entidades: [
+        (id: "folhagem", transform: (translation: (0.0, 0.45, 0.0), scale: (1.2, 0.95, 1.2)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.13, 0.34, 0.14, 1.0)), material: "folha"))),
+        (id: "fruta_a", transform: (translation: (0.35, 0.7, 0.4), scale: (0.16, 0.16, 0.16)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.8, 0.1, 0.1, 1.0)), material: "folha"))),
+        (id: "fruta_b", transform: (translation: (-0.3, 0.6, 0.45), scale: (0.16, 0.16, 0.16)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.8, 0.1, 0.1, 1.0)), material: "folha"))),
+        (id: "fruta_c", transform: (translation: (0.05, 0.9, -0.2), scale: (0.16, 0.16, 0.16)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.8, 0.1, 0.1, 1.0)), material: "folha"))),
+    ],
+)

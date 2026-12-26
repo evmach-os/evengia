@@ -1,0 +1,59 @@
+// Prego: Prego de aço: forte ao cisalhamento, arranca com menos força; solta quando a madeira em volta queima.
+Material(
+    version: 1,
+    name: "prego",
+    display_name: "Prego",
+    sound: "metal",
+    physics: (
+        density: 7850.0, // kg/m³
+        stiffness: 1.0, // 0 mole .. 1 rígido
+        friction: 0.4, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 50.0, // W/(m·K)
+        specific_heat: 450.0, // J/(kg·K)
+        melting_point: 1500.0, // °C
+        boiling_point: 2860.0, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.2, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.4, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.50, 0.50, 0.52),
+        wet_color: (0.42, 0.42, 0.44),
+        burnt_color: (0.30, 0.16, 0.08),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.4,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Propriedades de ligação (materials::ligante). Prego 17x27 em pinho: ~600 N de arrancamento, ~900 N ao corte.
+    ligante: Some((
+        tipo: Pontual, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 600.0, // resistência à tração, N por ponto
+        compressao: 4000.0, // resistência à compressão (esmagamento), N por ponto
+        cisalhamento: 900.0, // resistência ao cisalhamento, N por ponto
+        deformacao_ruptura: 0.15, // deformação relativa da ligação ao romper por tração
+        amolece_c: 500.0, // °C em que começa a perder resistência (inf = nunca)
+        perde_c: 1100.0, // °C em que a ligação se perde de vez (inf = nunca)
+        queima_da_peca_s: 25.0, // s de queima da peça em volta até soltar (inf = não depende)
+        umidade_residual: 0.9, // fração da resistência com as peças encharcadas
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 4.0e8, // Pa; 0 = nunca marca
+        ductilidade: 0.85, // 0 quebra .. 1 amassa
+        rigidez: 2.0e11, // Pa
+        espessura: 0.004, // m
+        esmagamento_max: 0.1, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.25, // 0 escorre .. 1 encharca
+        seca_em_s: 120.0,
+    ),
+)

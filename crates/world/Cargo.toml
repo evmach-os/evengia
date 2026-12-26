@@ -1,0 +1,36 @@
+[package]
+name = "world"
+description = "Mundo: cena autoral (RON), snapshot, replay, variáveis de jogo, clima, prefabs, projeto portátil, histórico de edição."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-core = { workspace = true, features = ["gpu"] }
+materials = { workspace = true }
+sim-lod = { workspace = true }
+bodies = { workspace = true }
+generators = { workspace = true }
+import = { workspace = true }
+visual = { workspace = true }
+rigid = { workspace = true }
+rayon = { workspace = true }
+parking_lot = { workspace = true }
+crossbeam-channel = { workspace = true }
+bytemuck = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+zstd = { workspace = true }
+blake3 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+glam = { workspace = true }
+zip = { workspace = true }
+walkdir = { workspace = true }

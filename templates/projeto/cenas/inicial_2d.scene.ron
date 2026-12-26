@@ -1,0 +1,66 @@
+// Cena inicial 2D (vista lateral, plano z = 0): chão, uma ponte quebrada (prefab), areia, uma
+// nascente, câmera lateral seguindo o jogador.
+(
+    version: 2,
+    nome: "Cena inicial 2D",
+    descricao: "Ponte quebrada sobre um riacho, em vista lateral.",
+    dim: D2,
+    seed: 2,
+    sim: (
+        dt: 0.016666668,
+        substeps: 8,
+        iterations: 1,
+        gravity: (0.0, -9.81, 0.0),
+        max_velocity: 60.0,
+        thermal: true,
+        bounds: Some((min: (-24.0, -4.0, -1.0), max: (24.0, 20.0, 1.0))),
+        plane_z: 0.0,
+        impact_threshold: 0.05,
+    ),
+    ambiente: (
+        hora_inicial: 17.0,
+        dia_do_ano: 200.0,
+        latitude: -23.5,
+        clima: Temperado,
+        temperatura_media: 18.0,
+        vento: (direcao: (1.0, 0.0, 0.0), velocidade: 1.5, rajada: 0.5),
+        grade_clima: (celula: 8.0),
+    ),
+    entidades: [
+        (
+            id: "chao",
+            nome: "Chão",
+            kind: Gerador(tipo: "plano", params: {"material": "terra"}),
+        ),
+        (
+            id: "ponte",
+            nome: "Ponte velha",
+            transform: (translation: (0.0, 0.0, 0.0)),
+            kind: Prefab(caminho: "prefabs/ponte.prefab.ron", params: {"quebrada": true, "material": "madeira"}),
+        ),
+        (
+            id: "areia",
+            nome: "Monte de areia",
+            transform: (translation: (-10.0, 0.5, 0.0)),
+            kind: Gerador(tipo: "bloco", params: {"tamanho": (x: 3.0, y: 1.0, z: 0.1), "material": "areia", "raio": 0.05}),
+        ),
+        (
+            id: "nascente",
+            nome: "Nascente",
+            transform: (translation: (8.0, 1.0, 0.0)),
+            kind: Fonte(Nascente(taxa: 0.5, material: "agua", velocidade: (-1.0, 0.0, 0.0))),
+        ),
+        (
+            id: "spawn_jogador",
+            nome: "Início do jogador",
+            transform: (translation: (-14.0, 0.0, 0.0)),
+            kind: Marcador(tipo: "spawn", props: {"quem": "jogador"}),
+        ),
+        (
+            id: "cam_lateral",
+            nome: "Lateral",
+            kind: Camera((id: "cam_lateral", name: "Lateral", mode: Side2D(target: "spawn_jogador", half_height: 8.0, bounds: Some(((-20.0, 0.0), (20.0, 12.0)))), fov_deg: 60.0, near: 0.05, far: 200.0)),
+        ),
+    ],
+    camera_ativa: Some("cam_lateral"),
+)

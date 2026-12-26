@@ -1,0 +1,17 @@
+// Ritmo fixo de 100 ms em tempo real (sem passo fixo por quadro): o jogador anda e a câmera que
+// o segue anda junto; os quadros entre dois passos desenham posições intermediárias
+// (interpolação visual). Rode com `--ritmo fixo:100 --desempenho --print-a-cada 3 <pasta>`
+// (o painel de desempenho mostra o passo, o custo, os passos/s, a latência e o alpha) num
+// projeto do `projeto_verificacao` com `--cena cenas/verificacao_2d.scene.ron`; o resumo diz
+// quantos quadros saíram interpolados.
+(
+    version: 1,
+    passo_fixo: false,
+    passos: [
+        (quadro: 20, teclas: ["enter"], nota: "joga"),
+        (quadro: 120, print: "antes"),
+        (quadro: 140, teclas: ["d"], duracao: 150, nota: "anda para a direita"),
+        (quadro: 200, print: "andando"),
+        (quadro: 300, print: "depois"),
+    ],
+)

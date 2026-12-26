@@ -1,0 +1,61 @@
+[package]
+name = "editor"
+description = "Editor: compositor de cena, inspetores, câmeras, linha do tempo e detecção de ferramentas externas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+render = { workspace = true }
+api = { workspace = true }
+scripts = { workspace = true }
+world = { workspace = true }
+game = { workspace = true }
+import = { workspace = true }
+materials = { workspace = true }
+motor = { workspace = true }
+blender = { workspace = true }
+estudio = { workspace = true }
+arboard = { workspace = true }
+mcp = { workspace = true }
+ui = { workspace = true }
+audio = { workspace = true }
+exportar = { workspace = true }
+runtime = { workspace = true, features = ["painel"] }
+agents = { workspace = true, features = ["construcao"] }
+sim-core = { workspace = true }
+generators = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui-wgpu = { workspace = true }
+wgpu = { workspace = true }
+bevy_ecs = { workspace = true }
+glam = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+sysinfo = { workspace = true }
+tracing-subscriber = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ron = { workspace = true }
+dirs = { workspace = true }
+pastas = { workspace = true }
+which = { workspace = true }
+parking_lot = { workspace = true }
+clap = { workspace = true }
+image = { workspace = true }
+gilrs = { workspace = true }
+crossbeam-channel = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = { workspace = true }
+
+[[bin]]
+name = "evengia-editor"
+path = "src/main.rs"

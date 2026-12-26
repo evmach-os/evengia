@@ -1,0 +1,32 @@
+struct CheckpointSalvo { id: String, passo: u64, tempo_s: f64, }
+struct Deslize { de: Vec3, ate: Vec3, inicio: f64, segundos: f32, }
+struct DetRng { s: [u64; 4], }
+struct DialogView { dialogo: String, no: String, falante: String, ouvinte: String, texto: String, audio: Option<String>, opcoes: Vec<OpcaoView>, aguardando_escolha: bool, restante_s: f64, }
+struct DialogoAtivo { id: String, no: String, ator: Option<String>, alvo: Option<String>, desde: f64, fim_linha: f64, opcoes: Vec<usize>, serial: u64, visao: DialogView, }
+struct EstadoCheckpoint { ativado: bool, dentro: bool, }
+struct EstadoCorredor { passados: u32, inicio_volta: f64, melhor: Option<f64>, chegada: Option<f64>, parado_desde: Option<f64>, piloto: Option<f32>, }
+struct EstadoCorrida { largada: f64, largou: bool, aviso: u32, estourou: bool, corredores: BTreeMap<String, EstadoCorredor>, }
+struct EstadoGatilho { ocupantes: BTreeMap<String, f64>, permanencia: BTreeMap<String, f64>, cond: BTreeSet<String>, cond_global: bool, esgotado: bool, ativo: Option<bool>, }
+struct EstadoInimigo { modo: ModoInimigo, desde: f64, posto: Vec3, ponto: usize, espera_ate: f64, alvo: String, visto: Vec3, visto_em: f64, vendo_desde: Option<f64>, vendo: bool, percebe_em: f64, ataca_em: f64, recuou: bool, fases: usize, destino: Option<Vec3>, ordem_em: f64, avisou: bool, }
+struct EstadoJog { lutas: BTreeMap<String, EstadoLuta>, projeteis: Vec<ProjetilVivo>, serial: u64, olhares: BTreeMap<String, Vec3>, empurroes: BTreeMap<String, Vec3>, inimigos: BTreeMap<String, EstadoInimigo>, fabricando: BTreeMap<String, Fabricando>, estoques: BTreeMap<String, u32>, necessidades_zeradas: BTreeSet<String>, corridas: BTreeMap<String, EstadoCorrida>, sensores: BTreeMap<String, EstadoSensor>, deslizes: BTreeMap<String, Deslize>, de_dia: Option<bool>, passos: BTreeMap<String, (Vec3, f32)>, pedais: BTreeMap<String, f32>, estados: BTreeMap<String, BTreeMap<String, f64>>, turbos: BTreeMap<String, (f32, f64)>, interagiu: BTreeMap<String, (u64, String, String, bool)>, cova: Option<String>, voltam: BTreeMap<String, f64>, }
+struct EstadoJogo { iniciado: bool, rng: DetRng, gatilhos: BTreeMap<String, EstadoGatilho>, checkpoints: BTreeMap<String, EstadoCheckpoint>, objetivos: BTreeMap<String, (StatusObjetivo, f64)>, antecipados: BTreeSet<String>, outcome: Outcome, roteiros: Vec<RoteiroAtivo>, roteiros_iniciados: BTreeSet<String>, serial: u64, maquinas: BTreeMap<String, EstadoMaquina>, dialogo: Option<DialogoAtivo>, inventarios: BTreeMap<String, Vec<Pilha>>, spawns: BTreeMap<String, EstadoSpawn>, regras: BTreeMap<String, EstadoRegra>, musica: EstadoMusica, interacoes_usadas: BTreeSet<String>, mortos: BTreeSet<String>, escondidas: BTreeMap<String, String>, erros: BTreeSet<String>, }
+struct EstadoLuta { arma: Option<String>, ganhas: Vec<String>, pentes: BTreeMap<String, u32>, pronto_em: f64, recarga: Option<Recarga>, golpe: Option<Golpe>, invulneravel_ate: f64, ultimo_dano: Option<f64>, ultimo_autor: String, pedido: Option<PedidoAtaque>, sumir_em: Option<f64>, morto_em: Option<f64>, deitado: bool, golpe_sofrido: Option<GolpeSofrido>, defende_desde: Option<f64>, esquiva_ate: f64, esquiva_dir: Vec3, esquiva_pronta: f64, cansou_em: Option<f64>, }
+struct EstadoMaquina { estado: String, desde: f64, }
+struct EstadoMusica { atual: String, forcado: Option<String>, regra_atual: Option<String>, regras: BTreeMap<String, (Option<f64>, Option<f64>)>, }
+struct EstadoRegra { disparos: u32, anterior: bool, }
+struct EstadoSensor { ativo: bool, desde: Option<f64>, valor: f32, }
+struct EstadoSpawn { liberado: bool, cond_anterior: bool, proxima: Option<f64>, ondas_feitas: u32, contador: u32, vivos: Vec<String>, }
+struct Fabricando { receita: String, fim: f64, }
+struct FimDeFase { id: String, motivo: String, passo: u64, tempo_s: f64, tela: Option<String>, proxima: Option<String>, }
+struct Golpe { arma: String, inicio: f64, direcao: Vec3, atingidos: BTreeSet<String>, }
+struct GolpeSofrido { arma: String, tipo: String, ponto: Vec3, velocidade: Vec3, critico: bool, }
+enum ModoInimigo { #[default] Patrulha, Procurar, Perseguir, Atacar, Cobertura, Recuar, Voltar, }
+struct OpcaoView { indice: usize, texto: String, }
+enum Outcome { #[default] Jogando, Venceu(FimDeFase), Perdeu(FimDeFase), }
+struct PedidoAtaque { alvo: String, origem: Option<Vec3>, direcao: Option<Vec3>, }
+struct Persistente { mortes: u32, respawns: u32, checkpoints: Vec<CheckpointSalvo>, ultimo_checkpoint: Option<String>, respawn_em: Option<f64>, respiro_ate: Option<f64>, }
+struct Pilha { item: String, quantidade: u32, }
+struct ProjetilVivo { serial: u64, projetil: String, arma: String, dono: String, pos: Vec3, vel: Vec3, morre_em: f64, atingidos: BTreeSet<String>, entidade: Option<String>, }
+struct Recarga { arma: String, inicio: f64, fim: f64, }
+struct RoteiroAtivo { id: String, t: f64, proxima: usize, esperando_desde: Option<f64>, serial: u64, }
+enum StatusObjetivo { #[default] Locked, Active, Done, Failed, }

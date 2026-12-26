@@ -1,0 +1,11 @@
+// Tempo restante no topo da tela; tempo_restante vem de scripts/Cronometro.cs.
+(
+    version: 1,
+    telas: [
+        (
+            id: "cronometro",
+            tipo: Hud,
+            raiz: Texto((id: "cronometro_texto", ancora: Topo, texto: "Sala ${var.sala}   ${var.tempo_restante:.0} s", estilo: "secao", visivel: "var.tempo_restante >= 0")),
+        ),
+    ],
+)

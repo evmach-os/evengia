@@ -1,0 +1,41 @@
+// Controles (formato v1): teclado e controle para as mesmas ações. O carro lê `acelerar` (negativo
+// freia e depois dá ré), `virar` (positivo = direita) e `freio_mao`. As escolhas do jogador ficam em
+// %APPDATA%/Evengia/<projeto>/controles.ron e não mexem neste arquivo.
+(
+    version: 1,
+    acoes: [
+        (
+            nome: "acelerar",
+            tipo: Eixo1D,
+            descricao: "Acelerar, frear e dar ré",
+            ligacoes: [
+                Composto1D(negativo: "s", positivo: "w"),
+                Composto1D(negativo: "seta_baixo", positivo: "seta_cima"),
+                EixoControle(eixo: "rt"),
+                EixoControle(eixo: "lt", invertido: true),
+            ],
+        ),
+        (
+            nome: "virar",
+            tipo: Eixo1D,
+            descricao: "Virar (negativo = esquerda, positivo = direita)",
+            ligacoes: [
+                Composto1D(negativo: "a", positivo: "d"),
+                Composto1D(negativo: "seta_esquerda", positivo: "seta_direita"),
+                EixoControle(eixo: "lx"),
+            ],
+        ),
+        (nome: "freio_mao", tipo: Botao, descricao: "Freio de mão", ligacoes: [Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "voltar_a_pista", tipo: Botao, descricao: "Voltar ao último ponto de volta", ligacoes: [Tecla(tecla: "r"), BotaoControle(botao: "norte")]),
+        (nome: "desvirar", tipo: Botao, descricao: "Pôr o carro em pé", ligacoes: [Tecla(tecla: "f"), BotaoControle(botao: "oeste")]),
+        (nome: "trocar_camera", tipo: Botao, descricao: "Trocar a câmera", ligacoes: [Tecla(tecla: "c"), BotaoControle(botao: "rb")]),
+        (nome: "olhar", tipo: Eixo2D, descricao: "Olhar em volta", ligacoes: [Mouse2D(escala: 0.1), Stick2D(x: "rx", y: "ry")]),
+        (nome: "pausa", tipo: Botao, descricao: "Pausar o jogo", ligacoes: [Tecla(tecla: "esc"), BotaoControle(botao: "start")]),
+        (nome: "confirmar", tipo: Botao, descricao: "Confirmar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "enter"), Tecla(tecla: "espaco"), BotaoControle(botao: "sul")]),
+        (nome: "voltar", tipo: Botao, descricao: "Voltar (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "esc"), Tecla(tecla: "retrocesso"), BotaoControle(botao: "leste")]),
+        (nome: "navegar_cima", tipo: Botao, descricao: "Navegar para cima (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_cima"), BotaoControle(botao: "dpad_cima")]),
+        (nome: "navegar_baixo", tipo: Botao, descricao: "Navegar para baixo (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_baixo"), BotaoControle(botao: "dpad_baixo")]),
+        (nome: "navegar_esquerda", tipo: Botao, descricao: "Navegar para a esquerda (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_esquerda"), BotaoControle(botao: "dpad_esquerda")]),
+        (nome: "navegar_direita", tipo: Botao, descricao: "Navegar para a direita (menus)", contexto: "menu", ligacoes: [Tecla(tecla: "seta_direita"), BotaoControle(botao: "dpad_direita")]),
+    ],
+)

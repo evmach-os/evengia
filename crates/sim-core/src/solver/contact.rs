@@ -1,0 +1,1053 @@
+//! Contatos partícula-partícula (gather pela lista de vizinhos), colisores estáticos e a fase
+//! de velocidades (restituição, XSPH, limite de velocidade, registro de impactos e respingos).
+//!
+//! Os contatos são Jacobi em duas passadas: a primeira conta os contatos ativos de cada
+//! partícula; a segunda soma as correções com divisão de massa ([`pair_share`]). O impulso é o mesmo
+//! dos dois lados, então a quantidade de movimento de cada par se conserva (uma escala só de `i`
+//! faria pares de corpos encostados se acelerarem sozinhos).
+
+use super::fluid::{pair_kernel, poly6};
+use super::granular::cohesion_pull;
+use super::lote::{Contatos, LARGURA, por};
+use super::params::*;
+use super::view::SlicePtr;
+use super::{
+    ImpactRec, K_GAS, K_GRANULAR, K_GRID, K_KINEMATIC, K_LIQUID, K_RAPIDA, K_SLEEP, PAIR_CONTACT,
+    PAIR_GAS, PAIR_NONE, Sub, fallback_normal, pair_kind,
+};
+use super::{cada_perto, por_ativa};
+use crate::collider::{Collider, Forma, Superficie};
+use crate::material::MaterialId;
+use crate::math::Aabb;
+use crate::sim::{Dim, Sim};
+use glam::{Quat, Vec3};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+
+/// Inteiros por colisor móvel em `SolverCache::acum`: impulso (3), torque (3) e contatos.
+pub(crate) const ACUM_POR_COLISOR: usize = 7;
+/// Unidades de ponto fixo por N·s nos impulsos acumulados (a soma não depende da ordem).
+pub(crate) const ACUM_ESCALA: f32 = 1_048_576.0;
+
+/// Colisor móvel num subpasso: forma no fim dele e o movimento desde o começo.
+#[derive(Clone, Debug)]
+pub(crate) struct ColPasso {
+    forma: Forma,
+    caixa: Aabb,
+    material: MaterialId,
+    /// Índice em `Sim::moveis`.
+    indice: usize,
+    centro0: Vec3,
+    centro1: Vec3,
+    giro: Quat,
+    velocidade: Vec3,
+    angular: Vec3,
+}
+
+impl ColPasso {
+    /// Onde estaria no fim do subpasso um ponto preso ao colisor que estava em `p` no começo.
+    #[inline]
+    fn levar(&self, p: Vec3) -> Vec3 {
+        self.centro1 + self.giro * (p - self.centro0)
+    }
+
+    #[inline]
+    fn sem_fundo(&self) -> bool {
+        matches!(&self.forma, Forma::Primitiva(c) if sem_fundo(c))
+    }
+
+    #[inline]
+    fn velocidade_em(&self, p: Vec3) -> Vec3 {
+        self.velocidade + self.angular.cross(p - self.centro1)
+    }
+}
+
+/// Poses dos colisores móveis no subpasso, para as partículas lentas (índice 0) e as rápidas (1).
+pub(crate) fn preparar_colisores(sim: &mut Sim, sub: Sub) {
+    for (cols, h) in sim.cache.cols.iter_mut().zip([sub.hl, sub.h]) {
+        cols.clear();
+        for (indice, m) in sim.moveis.iter().enumerate() {
+            let t1 = sub.t + h;
+            let forma = m.forma_em(t1);
+            cols.push(ColPasso {
+                caixa: forma.aabb(),
+                forma,
+                material: m.material,
+                indice,
+                centro0: m.centro + m.velocidade * sub.t,
+                centro1: m.centro + m.velocidade * t1,
+                giro: m.giro(h),
+                velocidade: m.velocidade,
+                angular: m.angular,
+            });
+        }
+    }
+}
+
+/// Mapa de alturas: abaixo dele ainda é dentro.
+#[inline]
+fn sem_fundo(c: &Collider) -> bool {
+    matches!(c, Collider::Heightfield(_))
+}
+
+/// O caminho de `a` a `b`, com folga `r`, certamente não toca o colisor de caixa `c` (abaixo de um
+/// mapa de alturas ainda é dentro dele).
+#[inline]
+fn longe(sem_fundo: bool, c: &Aabb, a: Vec3, b: Vec3, r: f32) -> bool {
+    let lo = a.min(b) - Vec3::splat(r);
+    let hi = a.max(b) + Vec3::splat(r);
+    lo.cmpgt(c.max).any() || hi.x < c.min.x || hi.z < c.min.z || (hi.y < c.min.y && !sem_fundo)
+}
+
+/// Tira a partícula de um colisor, com atrito de Coulomb. `prev` é a posição do começo do subpasso
+/// levada pelo movimento do colisor. Da sobreposição que já havia nela só a fração `sai` se desfaz neste subpasso
+/// (ver [`DEPENETRATION_RATE`]). Devolve `true` se tocou.
+#[inline]
+fn resolver(
+    x: &mut Vec3,
+    prev: Vec3,
+    r: f32,
+    mu_k: f32,
+    sai: f32,
+    forma: &impl Superficie,
+) -> bool {
+    if forma.fora_de_alcance(*x) {
+        return false;
+    }
+    let (dist, n) = forma.contato_continuo(prev, *x);
+    if dist >= r {
+        return false;
+    }
+    let mut pen = r - dist;
+    if sai < 1.0 {
+        let havia = (r - forma.sdf(prev).0).clamp(0.0, pen);
+        pen -= havia * (1.0 - sai);
+    }
+    *x += n * pen;
+    let mu_s = mu_k * STATIC_FRICTION_FACTOR;
+    let dx = *x - prev;
+    let dt = dx - n * dx.dot(n);
+    let tl = dt.length();
+    if tl > 1e-12 {
+        if tl < mu_s * pen {
+            *x -= dt;
+        } else {
+            *x -= dt * (mu_k * pen / tl).min(1.0);
+        }
+    }
+    true
+}
+
+/// Colisores parados que cada partícula pode alcançar no passo. As partículas são juntadas em células de
+/// [`LADO`]; cada célula guarda os colisores que tocam a caixa dela com folga. Enquanto a partícula está na
+/// caixa só esses importam; se sair, valem todos.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Perto {
+    /// Célula de cada partícula.
+    de: Vec<u32>,
+    celulas: Vec<Celula>,
+    itens: Vec<u32>,
+}
+
+#[derive(Clone, Debug)]
+struct Celula {
+    /// Onde a lista vale.
+    caixa: Aabb,
+    raio: f32,
+    inicio: u32,
+    fim: u32,
+}
+
+/// Lado das células, m.
+const LADO: f32 = 1.0;
+/// Com até estes colisores, conferir a caixa de todos é mais barato.
+const POUCOS: usize = 6;
+
+/// Prepara [`Perto`] com as posições do começo do passo.
+pub(crate) fn achar_perto(sim: &mut Sim) {
+    let mut q = std::mem::take(&mut sim.cache.perto);
+    q.de.clear();
+    q.celulas.clear();
+    q.itens.clear();
+    if sim.colliders.len() > POUCOS {
+        let p = &sim.particles;
+        let (kind, w) = (&sim.cache.kind, &sim.cache.w_cheio);
+        let dt = sim.config.dt;
+        let queda = 2.0 * sim.config.gravity.length() * dt * dt;
+        // (o mapa só dá o número da célula; a ordem dele nunca é percorrida)
+        let mut celula_de = std::collections::HashMap::<[i32; 3], u32>::new();
+        q.de.reserve(p.len());
+        for i in 0..p.len() {
+            if kind[i] & K_GRID == 0 || w[i] <= 0.0 || !p.pos[i].is_finite() {
+                q.de.push(u32::MAX);
+                continue;
+            }
+            let x = p.pos[i];
+            let c = (x / LADO).floor().as_ivec3().to_array();
+            let k = *celula_de.entry(c).or_insert_with(|| {
+                q.celulas.push(Celula {
+                    caixa: Aabb::EMPTY,
+                    raio: 0.0,
+                    inicio: 0,
+                    fim: 0,
+                });
+                q.celulas.len() as u32 - 1
+            });
+            let r = p.radius[i];
+            let m = Vec3::splat(r + queda + 1.5 * p.vel[i].length() * dt);
+            let c = &mut q.celulas[k as usize];
+            c.caixa.grow(x - m);
+            c.caixa.grow(x + m);
+            c.raio = c.raio.max(r);
+            q.de.push(k);
+        }
+        for c in &mut q.celulas {
+            c.inicio = q.itens.len() as u32;
+            let alcance = c.raio * FLUID_KERNEL_FACTOR;
+            for (k, (col, m)) in sim.colliders.iter().zip(&sim.sono.marcas).enumerate() {
+                if !longe(
+                    sem_fundo(&col.shape),
+                    &m.caixa,
+                    c.caixa.min,
+                    c.caixa.max,
+                    alcance,
+                ) {
+                    q.itens.push(k as u32);
+                }
+            }
+            c.fim = q.itens.len() as u32;
+        }
+    }
+    let total = sim.colliders.len();
+    let w = &sim.cache.w_cheio;
+    sim.cache.stats.colisores_vistos = (0..w.len())
+        .filter(|&i| w[i] > 0.0)
+        .map(
+            |i| match q.de.get(i).and_then(|&k| q.celulas.get(k as usize)) {
+                Some(c) => c.fim - c.inicio,
+                None => total as u32,
+            },
+        )
+        .sum();
+    sim.cache.perto = q;
+}
+
+impl Perto {
+    /// Colisores que importam para `i`, que foi de `a` a `b`. `None`: todos.
+    #[inline]
+    fn de(&self, i: usize, a: Vec3, b: Vec3) -> Option<&[u32]> {
+        let c = self.celulas.get(*self.de.get(i)? as usize)?;
+        (c.caixa.contains(a) && c.caixa.contains(b))
+            .then(|| &self.itens[c.inicio as usize..c.fim as usize])
+    }
+
+    /// Chama `f(k)`, em ordem, para os colisores que `i`, parada em `x`, pode tocar.
+    #[inline]
+    fn cada(&self, i: usize, x: Vec3, total: usize, mut f: impl FnMut(usize)) {
+        match self.de(i, x, x) {
+            Some(l) => l.iter().for_each(|&k| f(k as usize)),
+            None => (0..total).for_each(f),
+        }
+    }
+}
+
+/// Projeta uma partícula para fora dos colisores parados e depois dos móveis. `reage` recebe, para
+/// cada colisor móvel tocado, o índice dele, o ponto e o deslocamento que ele causou.
+#[inline]
+fn colidir(
+    sim: &Sim,
+    x: &mut Vec3,
+    i: usize,
+    mu_i: f32,
+    h: f32,
+    mut reage: impl FnMut(&ColPasso, Vec3, Vec3),
+) {
+    let (prev, r, k) = (
+        sim.particles.prev[i],
+        sim.particles.radius[i],
+        sim.cache.kind[i],
+    );
+    let liquid = k & K_LIQUID != 0;
+    let sai = if k & (K_LIQUID | K_GRANULAR) != 0 {
+        1.0
+    } else {
+        DEPENETRATION_RATE * h
+    };
+    let mu = |m: MaterialId| pair_friction(mu_i, sim.materials.get(m).friction, liquid);
+    let perto = &sim.cache.perto;
+    let mut lista = perto.de(i, prev, *x);
+    let mut q = 0;
+    loop {
+        let k = match lista {
+            Some(l) if q < l.len() => l[q] as usize,
+            None if q < sim.colliders.len() => q,
+            _ => break,
+        };
+        q += 1;
+        let (c, m) = (&sim.colliders[k], &sim.sono.marcas[k]);
+        if !longe(sem_fundo(&c.shape), &m.caixa, prev, *x, r)
+            && resolver(x, prev, r, mu(c.material), sai, &c.shape)
+            && lista.is_some()
+            && perto.de(i, prev, *x).is_none()
+        {
+            // empurrada para fora da caixa da lista: confere todos os seguintes
+            (lista, q) = (None, k + 1);
+        }
+    }
+    for c in &sim.cache.cols[(k & K_RAPIDA != 0) as usize] {
+        let p = c.levar(prev);
+        if longe(c.sem_fundo(), &c.caixa, p, *x, r) {
+            continue;
+        }
+        let antes = *x;
+        if resolver(x, p, r, mu(c.material), 1.0, &c.forma) {
+            reage(c, *x, *x - antes);
+        }
+    }
+}
+
+/// Chama `f(distância, normal)` para os colisores a menos de `alcance` de `x`, os parados e depois os
+/// móveis.
+#[inline]
+pub(crate) fn perto(
+    parados: &[crate::collider::StaticCollider],
+    marcas: &[crate::sono::MarcaColisor],
+    moveis: &[ColPasso],
+    x: Vec3,
+    alcance: f32,
+    f: &mut dyn FnMut(f32, Vec3),
+) {
+    let mut ver = |forma: &dyn Superficie| {
+        if !forma.fora_de_alcance(x) {
+            let (d, n) = forma.sdf(x);
+            if d < alcance {
+                f(d, n);
+            }
+        }
+    };
+    for (c, m) in parados.iter().zip(marcas) {
+        if !longe(sem_fundo(&c.shape), &m.caixa, x, x, alcance) {
+            ver(&c.shape);
+        }
+    }
+    for c in moveis {
+        if !longe(c.sem_fundo(), &c.caixa, x, x, alcance) {
+            ver(&c.forma);
+        }
+    }
+}
+
+/// Soma um impulso ao acumulado de um colisor móvel.
+fn acumular(acum: &[AtomicI64], c: &ColPasso, ponto: Vec3, j: Vec3, contato: bool) {
+    let t = (ponto - c.centro1).cross(j);
+    let a = &acum[c.indice * ACUM_POR_COLISOR..][..ACUM_POR_COLISOR];
+    for (a, v) in a.iter().zip([j.x, j.y, j.z, t.x, t.y, t.z]) {
+        a.fetch_add((v * ACUM_ESCALA) as i64, Ordering::Relaxed);
+    }
+    a[6].fetch_add(contato as i64, Ordering::Relaxed);
+}
+
+/// Vista atômica de um vetor de inteiros.
+fn atomicos(v: &mut [i64]) -> &[AtomicI64] {
+    // SAFETY: `AtomicI64` tem o mesmo tamanho, alinhamento e representação de `i64`, e o empréstimo
+    // exclusivo garante que ninguém mais acessa os itens enquanto a vista existir.
+    unsafe { std::slice::from_raw_parts(v.as_mut_ptr().cast::<AtomicI64>(), v.len()) }
+}
+
+/// Vista atômica dos pedidos de acordar.
+pub(crate) fn pedidos(v: &mut [bool]) -> &[AtomicBool] {
+    // SAFETY: `AtomicBool` tem a mesma representação de `bool`; empréstimo exclusivo.
+    unsafe { std::slice::from_raw_parts(v.as_mut_ptr().cast::<AtomicBool>(), v.len()) }
+}
+
+/// Fração da penetração do par que `i` desfaz numa passada de Jacobi, por divisão de massa (Tonge et
+/// al. 2012): cada corpo é repartido entre os seus contatos, então conta com `w × n`. O impulso
+/// `min(ω / (w_i n_i + w_j n_j), 1 / (w_i + w_j))` é o mesmo dos dois lados, e uma pedra com centenas
+/// de contatos não amolece o de cada grão (dividir tudo pelo maior `n` amolecia).
+#[inline]
+pub(crate) fn pair_share(wi: f32, wj: f32, ni: u32, nj: u32) -> f32 {
+    let dividido = CONTACT_OMEGA / (wi * ni.max(1) as f32 + wj * nj.max(1) as f32);
+    wi * dividido.min(1.0 / (wi + wj))
+}
+
+/// Contatos ativos (penetração ou coesão granular) da partícula `i` com vizinhos que podem se
+/// mover junto (`w_i + w_j > 0`).
+#[inline]
+fn contact_count(sim: &Sim, i: usize) -> u32 {
+    let p = &sim.particles;
+    let cache = &sim.cache;
+    let info = &cache.info;
+    let pi = info[i];
+    if pi.kind & K_GRID == 0 || pi.w <= 0.0 {
+        return 0;
+    }
+    let xi = p.pos[i];
+    let mut n = 0u32;
+    let perto = |j: usize| {
+        let range = (pi.radius + info[j].radius) * INTERACTION_FACTOR;
+        (xi - p.pos[j]).length_squared() < range * range
+    };
+    cada_perto(cache.listas().contatos(i), perto, |j| {
+        let pj = &info[j];
+        if pair_kind(pi.kind, pj.kind, pi.body, pj.body) != PAIR_CONTACT {
+            return;
+        }
+        let rsum = pi.radius + pj.radius;
+        let toca = (xi - p.pos[j]).length_squared() < rsum * rsum;
+        if toca || (pi.kind & pj.kind & K_GRANULAR != 0 && 0.5 * (pi.coh + pj.coh) > 0.0) {
+            n += 1;
+        }
+    });
+    n
+}
+
+/// Correção de contato de uma partícula (soma em ordem fixa de vizinhos). As vizinhas dormindo que
+/// ela empurra são marcadas em `acorda`.
+#[inline]
+fn contact_delta(sim: &Sim, count: &[u32], acorda: &[AtomicBool], i: usize) -> Vec3 {
+    let p = &sim.particles;
+    let cache = &sim.cache;
+    let info = &cache.info;
+    let pi = info[i];
+    let ki = pi.kind;
+    if ki & K_GRID == 0 || ki & K_SLEEP != 0 {
+        return Vec3::ZERO;
+    }
+    let wi = pi.w;
+    // uma cinemática não é corrigida, mas acorda quem ela empurra
+    if wi <= 0.0 && ki & K_KINEMATIC == 0 {
+        return Vec3::ZERO;
+    }
+    let xi = p.pos[i];
+    let ri = pi.radius;
+    let dxi = xi - p.prev[i];
+    let ni = count[i];
+    let mut d = Vec3::ZERO;
+    let wake_speed = sim.config.wake_speed;
+    let mut lote = Contatos::default();
+    let perto = |j: usize| {
+        let range = (ri + info[j].radius) * INTERACTION_FACTOR;
+        (xi - p.pos[j]).length_squared() < range * range
+    };
+    cada_perto(cache.listas().contatos(i), perto, |j| {
+        let pj = &info[j];
+        let kj = pj.kind;
+        let rsum = ri + pj.radius;
+        let range = rsum * INTERACTION_FACTOR;
+        let dv = xi - p.pos[j];
+        let dist2 = dv.length_squared();
+        // o caso comum vai em lote
+        if kj & (K_SLEEP | K_GAS) == 0 && ki & K_GAS == 0 && wi > 0.0 && dist2 > 1e-12 * rsum * rsum
+        {
+            if pair_kind(ki, kj, pi.body, pj.body) != PAIR_CONTACT {
+                return;
+            }
+            let k = lote.n;
+            por(&mut lote.d, k, dv);
+            por(&mut lote.u, k, dxi - (p.pos[j] - p.prev[j]));
+            lote.rsum[k] = rsum;
+            lote.wj[k] = pj.w;
+            lote.cj[k] = count[j].max(1) as f32;
+            lote.mu[k] = pair_friction(pi.mu, pj.mu, (ki | kj) & K_LIQUID != 0);
+            lote.coh[k] = if ki & kj & K_GRANULAR != 0 {
+                (0.5 * (pi.coh + pj.coh)).max(0.0)
+            } else {
+                0.0
+            };
+            lote.n += 1;
+            if lote.n == LARGURA {
+                d += lote.corrigir(wi, ni);
+            }
+            return;
+        }
+        let dist = dist2.sqrt();
+        let n = if dist > 1e-6 * rsum {
+            dv / dist
+        } else {
+            fallback_normal(i, j)
+        };
+        let pk = pair_kind(ki, kj, pi.body, pj.body);
+        if kj & K_SLEEP != 0 && dist < rsum * (1.0 + 2.0 * CONTACT_SLOP) {
+            let bate = -p.vel[i].dot(n) > wake_speed;
+            let afunda = pk == PAIR_CONTACT && rsum - dist > WAKE_PENETRATION * ri.min(pj.radius);
+            // o apoio de quem dorme em cima está saindo do lugar
+            let g = sim.config.gravity;
+            let lim = 2.0 * sim.config.limiar_sono;
+            // (num líquido, qualquer vizinha que escorre abre espaço)
+            let apoio = (n.dot(g) > 0.3 * g.length() || kj & K_LIQUID != 0)
+                && p.vel[i].length_squared() > lim * lim;
+            if bate || afunda || apoio {
+                acorda[j].store(true, Ordering::Relaxed);
+            }
+        }
+        if pk == PAIR_NONE || wi <= 0.0 {
+            return;
+        }
+        let wj = pj.w;
+        if pk == PAIR_GAS {
+            d += n * ((range - dist) * GAS_REPULSION * (wi / (wi + wj)));
+            return;
+        }
+        let s = pair_share(wi, wj, ni, count[j]);
+        if dist < rsum {
+            let dx = dxi - (p.pos[j] - p.prev[j]);
+            let dn = dx.dot(n);
+            let pen = rsum - dist;
+            d += n * (pen * s);
+            let mu_k = pair_friction(pi.mu, pj.mu, (ki | kj) & K_LIQUID != 0);
+            let mu_s = mu_k * STATIC_FRICTION_FACTOR;
+            let dt = dx - n * dn;
+            let tl = dt.length();
+            if tl > 1e-12 {
+                if tl < mu_s * pen {
+                    d -= dt * s;
+                } else {
+                    d -= dt * ((mu_k * pen / tl).min(1.0) * s);
+                }
+            }
+        } else if ki & kj & K_GRANULAR != 0 {
+            let coh = 0.5 * (pi.coh + pj.coh);
+            if coh > 0.0 {
+                d -= n * cohesion_pull(dist, rsum, coh, s);
+            }
+        }
+    });
+    if lote.n > 0 {
+        d += lote.corrigir(wi, ni);
+    }
+    // os pares de líquido com líquido ficam fora dos contatos: quem escorre passa por eles só para acordar as
+    // vizinhas que dormem
+    let lim = (2.0 * sim.config.limiar_sono).min(wake_speed);
+    if ki & K_LIQUID != 0 && p.vel[i].length_squared() > lim * lim {
+        for &j in cache.listas().liquidos(i) {
+            let j = j as usize;
+            if info[j].kind & K_SLEEP != 0 && perto(j) {
+                acorda[j].store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    d
+}
+
+/// Atrito de um par: a média dos dois materiais; com um líquido no par, o menor dos dois (a
+/// água escorre sobre a rocha: com a média, 0,02 da água e 0,6 do chão davam 0,31 e a água
+/// grudava no chão e nas paredes como areia).
+#[inline]
+pub(crate) fn pair_friction(mu_a: f32, mu_b: f32, liquid: bool) -> f32 {
+    if liquid {
+        mu_a.min(mu_b)
+    } else {
+        0.5 * (mu_a + mu_b)
+    }
+}
+
+/// Contatos (Jacobi com divisão de massa por par) e depois colisores. A contagem de contatos que dá a
+/// escala é sempre a das posições desta passada.
+pub(crate) fn solve_contacts(sim: &mut Sim, sub: Sub) {
+    let mut count = std::mem::take(&mut sim.cache.ccount);
+    let mut delta = std::mem::take(&mut sim.cache.delta);
+    let mut wake = std::mem::take(&mut sim.cache.wake);
+    {
+        let s: &Sim = sim;
+        let n = count.len();
+        if !sub.completo {
+            // quem não participa não conta contatos
+            count.fill(0);
+        }
+        let c = SlicePtr::new(&mut count);
+        // SAFETY (os dois laços): cada índice uma vez.
+        por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| unsafe {
+            *c.get(i) = contact_count(s, i);
+        });
+        let (cnt, acorda) = (&count, pedidos(&mut wake));
+        let d = SlicePtr::new(&mut delta);
+        por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| unsafe {
+            *d.get(i) = contact_delta(s, cnt, acorda, i);
+        });
+    }
+    let contatos: u64 = count.iter().map(|&c| c as u64).sum();
+    sim.cache.wake = wake;
+    sim.cache.ccount = count;
+    sim.cache.stats.contacts = (contatos / 2) as u32;
+    aplicar_e_colidir(sim, sub, &delta, false);
+    sim.cache.delta = delta;
+}
+
+/// Soma as correções e projeta nos colisores. `pbf`: segunda projeção do subpasso, só dos líquidos e
+/// sem atrito (o PBF acabou de empurrá-los, talvez para dentro de uma parede).
+pub(crate) fn aplicar_e_colidir(sim: &mut Sim, sub: Sub, delta: &[Vec3], pbf: bool) {
+    let is2d = sim.config.dim == Dim::D2;
+    let pz = sim.config.plane_z;
+    let mut pos = std::mem::take(&mut sim.particles.pos);
+    let mut acum = std::mem::take(&mut sim.cache.acum);
+    {
+        let s: &Sim = sim;
+        let acum = atomicos(&mut acum);
+        let (w, kind, info) = (&s.cache.w, &s.cache.kind, &s.cache.info);
+        let inv_mass = &s.particles.inv_mass;
+        let sem_colisor = s.colliders.is_empty() && s.moveis.is_empty();
+        let body = |(i, x): (usize, &mut Vec3)| {
+            if w[i] <= 0.0 || (pbf && kind[i] & K_LIQUID == 0) {
+                return;
+            }
+            *x += delta[i];
+            if !sem_colisor && kind[i] & K_GRID != 0 {
+                let mu = if pbf { 0.0 } else { info[i].mu };
+                colidir(s, x, i, mu, sub.de(kind[i]), |c, ponto, dx| {
+                    // a troca com líquidos vem da pressão e do arrasto (`flutuacao`)
+                    if kind[i] & K_LIQUID == 0 {
+                        let j = dx * (-1.0 / (inv_mass[i] * sub.de(kind[i])));
+                        acumular(acum, c, ponto, j, true);
+                    }
+                });
+            }
+            if is2d {
+                x.z = pz;
+            }
+        };
+        let n = pos.len();
+        let x = SlicePtr::new(&mut pos);
+        // SAFETY: cada índice uma vez.
+        por_ativa(&s.cache, n, sub, super::PAR_LIGHT, |i| {
+            body((i, unsafe { x.get(i) }))
+        });
+    }
+    sim.particles.pos = pos;
+    sim.cache.acum = acum;
+}
+
+/// Saída da fase de velocidades de uma partícula.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct VelOut {
+    v: Vec3,
+    rec: ImpactRec,
+    damage: f32,
+    /// Sólido apoiado e quase parado: volta para onde estava no começo do subpasso.
+    parada: bool,
+    /// Pasta (limite de escoamento ou adesão): a posição acompanha a velocidade corrigida, senão o que
+    /// a gravidade andou no subpasso ficaria e a lama parada escorreria.
+    pasta: bool,
+}
+
+/// Velocidade final de uma partícula: restituição (contatos e colisores), XSPH e limite.
+#[inline]
+fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut {
+    // velocidade nova `(x - prev) / h` (calculada na hora para os vizinhos, sem passada extra)
+    let p0 = &sim.particles;
+    let c0 = &sim.cache;
+    let (ih, ihl) = (1.0 / sub.h, 1.0 / sub.hl);
+    // (quem não se move neste subpasso fica com a velocidade que tem; fixas e dormindo têm zero)
+    let vel_new = |j: usize| -> Vec3 {
+        if c0.w[j] > 0.0 {
+            (p0.pos[j] - p0.prev[j]) * if c0.kind[j] & K_RAPIDA != 0 { ih } else { ihl }
+        } else {
+            p0.vel[j]
+        }
+    };
+    let p = &sim.particles;
+    let cache = &sim.cache;
+    let ki = cache.kind[i];
+    let wi = cache.w[i];
+    if wi <= 0.0 {
+        return VelOut {
+            v: vel_new(i),
+            ..Default::default()
+        };
+    }
+    let h = sub.de(ki);
+    let mats = &sim.materials;
+    let cfg = &sim.config;
+    // apoios: contatos com o que está parado ou se move livre (encostada numa cinemática ou num
+    // colisor em movimento, a partícula acompanha e não é travada)
+    let (mut apoios, mut levada, mut carga) = (0u32, false, 0.0f32);
+    let xi = p.pos[i];
+    let ri = p.radius[i];
+    let mi = mats.get(p.material[i]);
+    let vi_old = p.vel[i];
+    let vi = vel_new(i);
+    let thr = 2.0 * cfg.gravity.length() * h + 1e-4;
+    let mut dv_c = Vec3::ZERO;
+    let cnt = &cache.ccount;
+    let mut xsph = Vec3::ZERO;
+    let mut rec = ImpactRec::default();
+    let liquid_i = ki & K_LIQUID != 0;
+    let norm = cache.fluid;
+    let planar = norm.planar;
+    let s_i = if liquid_i { norm.rest(ri) } else { 1.0 };
+    // pasta: velocidade em volta no começo do subpasso e altura da coluna que ela sustenta
+    let escoamento = if liquid_i {
+        cache.rheo[i].yield_stress
+    } else {
+        0.0
+    };
+    let g = cfg.gravity.length().max(1.0);
+    let coluna = |k: usize| -cache.pbf_lambda[k] * cache.w[k] / (h * h * g);
+    let (mut v_volta, mut h_volta, mut w_volta) = (vi_old, 0.0f32, 1.0f32);
+    if escoamento > 0.0 {
+        h_volta = coluna(i);
+    }
+    let mut dv_adesao = Vec3::ZERO;
+    let mut dv_camada = Vec3::ZERO;
+    let (mut segura, mut no_solido) = (0.0f32, false);
+    if ki & K_GRID != 0 {
+        let listas = cache.listas();
+        if liquid_i {
+            let nucleo = |j: usize| {
+                let hk = pair_kernel(ri, cache.info[j].radius);
+                (xi - p.pos[j]).length_squared() < hk * hk
+            };
+            cada_perto(listas.liquidos(i), nucleo, |j| {
+                let hk = pair_kernel(ri, cache.info[j].radius);
+                let dist2 = (xi - p.pos[j]).length_squared();
+                let peso = poly6(dist2, hk, planar) / s_i;
+                xsph += (vel_new(j) - vi) * peso;
+                if escoamento > 0.0 {
+                    // Bingham entre camadas: até o limite de escoamento, a tensão na área comum (um quarto
+                    // da seção: quatro vizinhas cruzam cada plano) iguala as velocidades
+                    let rs = ri + p.radius[j];
+                    if dist2 < rs * rs * INTERACTION_FACTOR * INTERACTION_FACTOR {
+                        let tau = 0.5 * (escoamento + cache.rheo[j].yield_stress);
+                        let u = vel_new(j) - vi;
+                        let ul = u.length();
+                        let teto = tau * 0.25 * rs * rs * h * wi;
+                        let quer = ul * YIELD_SHARE * 2.0 * wi / (wi + cache.w[j]);
+                        if ul > 1e-9 {
+                            dv_camada += u * (quer.min(teto) / ul);
+                        }
+                    }
+                    v_volta += p.vel[j] * peso;
+                    h_volta += coluna(j) * peso;
+                    w_volta += peso;
+                }
+            });
+        }
+        let toca = |j: usize| {
+            let pj = &cache.info[j];
+            // um líquido ainda adere um pouco além do contato
+            let folga = if (ki ^ pj.kind) & K_LIQUID != 0 {
+                ADHESION_RANGE
+            } else {
+                CONTACT_SLOP
+            };
+            let lim = (ri + pj.radius) * (1.0 + folga);
+            (xi - p.pos[j]).length_squared() < lim * lim
+        };
+        // quem está batendo: restituição, impacto e respingo
+        let mut bater = |j: usize, vrel_pre: f32| {
+            let pj = &cache.info[j];
+            let d = xi - p.pos[j];
+            let n = d.normalize_or(fallback_normal(i, j));
+            let wj = pj.w;
+            let vrel_new = (vi - vel_new(j)).dot(n);
+            let e = 0.5 * (mi.restitution + pj.rest);
+            let target = -e * vrel_pre;
+            // registro de impacto (cada par contado uma vez: do lado de menor índice ou contra
+            // obstáculo estático)
+            if i < j || wj <= 0.0 {
+                let imp = -vrel_pre * (1.0 + e) / (wi + wj);
+                if imp > rec.impulse {
+                    rec.impulse = imp;
+                    rec.other = pj.mat as u32 + 1;
+                }
+            }
+            let liquid_j = pj.kind & K_LIQUID != 0;
+            if (liquid_i || liquid_j) && -vrel_pre > SPLASH_SPEED && -vrel_pre > rec.splash {
+                rec.splash = -vrel_pre;
+                rec.splash_material = if liquid_i {
+                    p.material[i].0 as u32 + 1
+                } else {
+                    p.material[j].0 as u32 + 1
+                };
+            }
+            if vrel_new < target {
+                n * ((target - vrel_new) * pair_share(wi, wj, cnt[i], cnt[j]))
+            } else {
+                Vec3::ZERO
+            }
+        };
+        let mut lote = Contatos::default();
+        let mut fechar = |lote: &mut Contatos| {
+            let (d, c, antes) = lote.separar(wi, cnt[i], thr);
+            dv_c += d;
+            // velocidade que os contatos desfazem por subpasso: a carga do grão
+            carga += c / h;
+            for (j, pre) in lote.j.iter().zip(antes).take(lote.n) {
+                if pre < -thr {
+                    dv_c += bater(*j as usize, pre);
+                }
+            }
+            lote.n = 0;
+        };
+        cada_perto(listas.contatos(i), toca, |j| {
+            let pj = &cache.info[j];
+            if pair_kind(ki, pj.kind, cache.info[i].body, pj.body) != PAIR_CONTACT {
+                return;
+            }
+            let rsum = ri + pj.radius;
+            let mut d = xi - p.pos[j];
+            let dist2 = d.length_squared();
+            if (ki ^ pj.kind) & K_LIQUID != 0 && dist2 > 0.0 {
+                // adesão: impulso igual dos dois lados, até o que a área de contato segura
+                let (l, sol) = if liquid_i { (i, j) } else { (j, i) };
+                let (rl, ml) = (p.radius[l], mats.get(p.material[l]));
+                let tau = adesao(mats, p.material[l], p.material[sol]);
+                let alc = rsum + ADHESION_RANGE * rl;
+                if tau > 0.0 && dist2 < alc * alc {
+                    let n = d / dist2.sqrt();
+                    let rel = vi - vel_new(j);
+                    let u = rel - n * rel.dot(n).min(0.0);
+                    let ul = u.length();
+                    let teto = tau * h / (2.0 * rl * ml.density * p.inv_mass[l].max(1e-12)) * wi;
+                    let quer = ul * pair_share(wi, pj.w, cnt[i], cnt[j]);
+                    if ul > 1e-9 {
+                        dv_adesao -= u * (quer.min(teto) / ul);
+                    }
+                    no_solido |= liquid_i;
+                }
+            }
+            let lim = rsum * (1.0 + CONTACT_SLOP);
+            if dist2 >= lim * lim {
+                return;
+            }
+            apoios += 1;
+            levada |= pj.kind & K_KINEMATIC != 0 && p.vel[j].length_squared() > 1e-8;
+            if d.length_squared() <= 1e-12 * rsum * rsum {
+                d = fallback_normal(i, j) * (1e-6 * rsum);
+            }
+            let k = lote.n;
+            por(&mut lote.d, k, d);
+            por(&mut lote.u, k, vi - vel_new(j));
+            por(&mut lote.v, k, vi_old - p.vel[j]);
+            lote.rsum[k] = rsum;
+            lote.wj[k] = pj.w;
+            lote.cj[k] = cnt[j].max(1) as f32;
+            lote.j[k] = j as u32;
+            lote.n += 1;
+            if lote.n == LARGURA {
+                fechar(&mut lote);
+            }
+        });
+        if lote.n > 0 {
+            fechar(&mut lote);
+        }
+    }
+    let mut dv = dv_c;
+    if liquid_i {
+        // coeficiente por `SHAPE_REF_DT` convertido para o subpasso: aplicado inteiro a cada
+        // subpasso, 16 subpassos davam uma água 16 vezes mais viscosa (geleia)
+        let c = XSPH_BASE + cache.rheo[i].viscosity.clamp(0.0, 1.0) * XSPH_VISCOSITY;
+        dv += xsph * super::shape::substep_stiffness(c, h);
+    }
+    dv += dv_adesao + dv_camada;
+    if ki & K_GRID != 0 {
+        let mut tocar = |forma: &dyn Superficie, material: MaterialId, movel: Option<&ColPasso>| {
+            if forma.fora_de_alcance(xi) {
+                return;
+            }
+            let (dist, n) = forma.sdf(xi);
+            let vs = movel.map_or(Vec3::ZERO, |c| c.velocidade_em(xi));
+            if liquid_i && dist < ri * (1.0 + ADHESION_RANGE) {
+                no_solido = true;
+                // a pasta não desliza no fundo antes de ceder por dentro
+                let tau = adesao(mats, p.material[i], material).max(escoamento);
+                if tau > 0.0 {
+                    let u = vi + dv - vs;
+                    let vn = u.dot(n);
+                    let u = u - n * vn.min(0.0);
+                    let ul = u.length();
+                    let teto = tau * h / (2.0 * ri * mi.density);
+                    if ul > 1e-9 {
+                        dv -= u * (teto.min(ul) / ul);
+                        segura = segura.max(teto);
+                    }
+                }
+            }
+            if dist >= ri * (1.0 + CONTACT_SLOP) {
+                return;
+            }
+            apoios += 1;
+            levada |= vs.length_squared() > 1e-8;
+            let vn_pre = (vi_old - vs).dot(n);
+            let vn_new = (vi + dv - vs).dot(n);
+            if vn_pre >= -thr {
+                // idem: sair de dentro do colisor não lança a partícula. O que não escoa nem isso, se o colisor está
+                // parado: ele não cede, e com subpassos mais curtos que os de antes a mesma sobreposição viraria um
+                // salto
+                let cede = ki & (K_LIQUID | K_GRANULAR) != 0 || movel.is_some();
+                let teto = vn_pre.max(if cede { DEPENETRATION_SPEED } else { 0.0 });
+                if vn_new > teto {
+                    dv -= n * (vn_new - teto);
+                }
+                return;
+            }
+            let e = 0.5 * (mi.restitution + mats.get(material).restitution);
+            let target = -e * vn_pre;
+            if vn_new < target {
+                let salto = n * (target - vn_new);
+                dv += salto;
+                if let Some(c) = movel.filter(|_| !liquid_i) {
+                    acumular(acum, c, xi, salto * (-1.0 / wi), false);
+                }
+            }
+            let imp = -vn_pre * (1.0 + e) / wi;
+            if imp > rec.impulse {
+                rec.impulse = imp;
+                rec.other = material.0 as u32 + 1;
+            }
+            if liquid_i && -vn_pre > SPLASH_SPEED && -vn_pre > rec.splash {
+                rec.splash = -vn_pre;
+                rec.splash_material = p.material[i].0 as u32 + 1;
+            }
+        };
+        cache.perto.cada(i, xi, sim.colliders.len(), |k| {
+            let (c, m) = (&sim.colliders[k], &sim.sono.marcas[k]);
+            if !longe(
+                sem_fundo(&c.shape),
+                &m.caixa,
+                xi,
+                xi,
+                ri * (1.0 + ADHESION_RANGE),
+            ) {
+                tocar(&c.shape, c.material, None);
+            }
+        });
+        for c in &cache.cols[(ki & K_RAPIDA != 0) as usize] {
+            if !longe(c.sem_fundo(), &c.caixa, xi, xi, ri * (1.0 + ADHESION_RANGE)) {
+                tocar(&c.forma, c.material, Some(c));
+            }
+        }
+    }
+    let mut v = vi + dv;
+    let vagar = 2.0 * cfg.limiar_sono;
+    if liquid_i && v.length_squared() < vagar * vagar && cfg.gravity != Vec3::ZERO {
+        // líquido quase parado: o atrito interno que o kernel não resolve tira o resto da agitação, em vez
+        // de ela rodar para sempre entre as partículas
+        let k = super::shape::substep_stiffness(LIQUID_REST_DAMPING, h);
+        v *= 1.0 - k * (1.0 - v.length() / vagar);
+    }
+    if escoamento > 0.0 {
+        // Bingham: abaixo do limite de escoamento a camada não muda de velocidade. A tensão que a segura,
+        // `τ`, freia a coluna inteira acima do plano que cederia: `τ / (ρ H)`
+        let col = h_volta / w_volta;
+        let apoio = if no_solido {
+            1.0
+        } else {
+            (col / (YIELD_SUPPORT * ri)).clamp(0.0, 1.0)
+        };
+        let teto = apoio * escoamento * h / (mi.density * (2.0 * ri + col));
+        // (a predição já somou a gravidade às velocidades: a referência é antes dela)
+        let u = v - (v_volta / w_volta - cfg.gravity * h);
+        let ul = u.length();
+        if ul > 1e-9 {
+            v -= u * (teto.min(ul) / ul);
+        }
+        segura = segura.max(teto);
+    }
+    let s = v.length();
+    if s > cfg.max_velocity {
+        v *= cfg.max_velocity / s;
+    }
+    if cfg.dim == Dim::D2 {
+        v.z = 0.0;
+    }
+    // dano por impacto (sólidos não granulares)
+    let mut damage = 0.0;
+    if ki & (K_LIQUID | K_GAS | K_GRANULAR) == 0 {
+        let dvi = rec.impulse * wi;
+        if dvi > DAMAGE_IMPACT_SPEED {
+            damage = (dvi - DAMAGE_IMPACT_SPEED) * DAMAGE_IMPACT_RATE;
+        }
+    }
+    let solido = ki & (K_LIQUID | K_GAS) == 0;
+    // (a carga só conta para grãos: num corpo, travar partículas uma a uma briga com as restrições)
+    if cache.presa[i] != 0 {
+        carga = 0.0;
+    }
+    let parada = solido
+        && apoios > 0
+        && !levada
+        && v.length()
+            < REST_FACTOR * cache.info[i].mu * (cfg.gravity.length() * h).max(0.5 * carga);
+    VelOut {
+        v: if parada { Vec3::ZERO } else { v },
+        rec,
+        damage,
+        parada,
+        pasta: segura > 0.0,
+    }
+}
+
+/// Adesão de um líquido a um sólido, Pa.
+#[inline]
+fn adesao(mats: &crate::material::MaterialTable, liquido: MaterialId, solido: MaterialId) -> f32 {
+    mats.get(liquido).adhesion * mats.get(solido).wettability
+}
+
+/// Fase de velocidades: `v = (x - prev) / h`, restituição, XSPH, limite, repouso, registros e
+/// correção de valores não finitos (a partícula volta para o começo do subpasso, parada).
+pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
+    let mut out = std::mem::take(&mut sim.cache.vel_out);
+    let mut acum = std::mem::take(&mut sim.cache.acum);
+    out.resize(sim.particles.len(), VelOut::default());
+    {
+        let s: &Sim = sim;
+        let acum = atomicos(&mut acum);
+        let n = out.len();
+        let o = SlicePtr::new(&mut out);
+        // SAFETY: cada índice uma vez.
+        por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| unsafe {
+            *o.get(i) = velocity_gather(s, i, sub, acum);
+        });
+    }
+    let p = &mut sim.particles;
+    let cache = &mut sim.cache;
+    let mut impact = std::mem::take(&mut cache.impact);
+    let (w, prev, kind) = (&cache.w, &p.prev, &cache.kind);
+    let ruins = AtomicBool::new(false);
+    let body =
+        |(i, (((v, x), dmg), r)): (usize, (((&mut Vec3, &mut Vec3), &mut f32), &mut ImpactRec))| {
+            if w[i] <= 0.0 {
+                return;
+            }
+            let o = &out[i];
+            if !(x.is_finite() && o.v.is_finite()) {
+                *x = prev[i];
+                *v = Vec3::ZERO;
+                ruins.store(true, Ordering::Relaxed);
+                return;
+            }
+            *v = o.v;
+            if o.parada {
+                *x = prev[i];
+            } else if o.pasta {
+                *x = prev[i] + o.v * sub.de(kind[i]);
+            }
+            if o.damage > 0.0 {
+                *dmg = (*dmg + o.damage).min(1.0);
+            }
+            if o.rec.impulse > r.impulse {
+                r.impulse = o.rec.impulse;
+                r.other = o.rec.other;
+            }
+            if o.rec.splash > r.splash {
+                r.splash = o.rec.splash;
+                r.splash_material = o.rec.splash_material;
+            }
+        };
+    let n = p.vel.len();
+    let (v, x) = (SlicePtr::new(&mut p.vel), SlicePtr::new(&mut p.pos));
+    let (d, r) = (SlicePtr::new(&mut p.damage), SlicePtr::new(&mut impact));
+    por_ativa(cache, n, sub, super::PAR_LIGHT, |i| {
+        // SAFETY: cada índice uma vez.
+        unsafe { body((i, (((v.get(i), x.get(i)), d.get(i)), r.get(i)))) }
+    });
+    cache.impact = impact;
+    if ruins.into_inner() {
+        let n = out
+            .iter()
+            .zip(&cache.w)
+            .filter(|(o, w)| **w > 0.0 && !o.v.is_finite());
+        cache.stats.nan_corrigidos += (n.count() as u32).max(1);
+    }
+    cache.vel_out = out;
+    cache.acum = acum;
+}

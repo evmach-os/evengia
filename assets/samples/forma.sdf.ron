@@ -1,0 +1,35 @@
+// Forma SDF de exemplo: esfera e caixa arredondada fundidas por união suave, com um furo
+// cilíndrico (subtração) e um sulco em toro. Casca de pedra sobre miolo de granito.
+(
+    versao: 1,
+    nome: "bloco_furado",
+    forma: Subtracao(
+        base: UniaoSuave(
+            k: 0.15,
+            filhos: [
+                Esfera(raio: 0.35),
+                Transformada(
+                    translacao: (0.0, -0.25, 0.0),
+                    filho: Caixa(meias: (0.45, 0.15, 0.3), arredondamento: 0.03),
+                ),
+            ],
+        ),
+        menos: [
+            Transformada(
+                rotacao_graus: (90.0, 0.0, 0.0),
+                filho: Cilindro(raio: 0.1, meia_altura: 1.0),
+            ),
+            Transformada(
+                translacao: (0.0, 0.05, 0.0),
+                filho: Toro(raio_maior: 0.36, raio_menor: 0.04),
+            ),
+        ],
+    ),
+    espacamento: 0.05,
+    material: Camadas([(0.05, "pedra"), (1000.0, "granito")]),
+    ligacao: (
+        tipo: Rigida,
+        vizinhanca: Arestas,
+        grupo_rigido: Some((rigidez: 1.0, fratura: false)),
+    ),
+)

@@ -1,0 +1,18 @@
+// Construção 'fogueira': aquece quem está a até 6 m (necessidade 'calor') e serve de estação para a sopa.
+(
+    version: 2,
+    nome: "Fogueira",
+    descricao: "Lenha, pedras, chama e luz.",
+    categoria: "sobrevivencia",
+    params: {},
+    entidades: [
+        (id: "lenha_a", transform: (translation: (0.0, 0.12, 0.0), scale: (0.9, 0.14, 0.14)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira"))),
+        (id: "lenha_b", transform: (translation: (0.0, 0.18, 0.0), scale: (0.14, 0.14, 0.9)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira"))),
+        (id: "pedra_n", transform: (translation: (0.0, 0.1, -0.55), scale: (0.3, 0.22, 0.3)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.4, 0.4, 0.38, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "pedra_s", transform: (translation: (0.0, 0.1, 0.55), scale: (0.3, 0.22, 0.3)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.4, 0.4, 0.38, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "pedra_l", transform: (translation: (0.55, 0.1, 0.0), scale: (0.3, 0.22, 0.3)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.4, 0.4, 0.38, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "pedra_o", transform: (translation: (-0.55, 0.1, 0.0), scale: (0.3, 0.22, 0.3)), kind: Modelo((caminho: "forma:esfera", cor: Some((0.4, 0.4, 0.38, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "chama", transform: (translation: (0.0, 0.2, 0.0)), kind: Emissor((taxa: 70.0, vida: (0.4, 0.9), velocidade: (0.7, 1.5), cone: 15.0, raio: 0.25, tamanho: (0.3, 0.04), cor_inicio: (1.0, 0.6, 0.18, 0.9), cor_fim: (0.9, 0.12, 0.03, 0.0), gravidade: -0.1, aditivo: true))),
+        (id: "luz", transform: (translation: (0.0, 0.9, 0.0)), kind: Luz((tipo: Ponto, cor: (1.0, 0.55, 0.2), intensidade: 90.0, alcance: 10.0, angulo_deg: 45.0, sombras: true, acompanha_sol: false))),
+    ],
+)

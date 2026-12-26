@@ -1,0 +1,42 @@
+// Tela de pausa: escurece o jogo e oferece continuar, inventário, opções e voltar ao menu.
+// "Voltar" (Esc / B) continua o jogo.
+(
+    version: 1,
+    telas: [
+        (
+            id: "pausa",
+            tipo: Modal,
+            pausa_jogo: true,
+            fundo: "vela",
+            foco_inicial: "pausa_continuar",
+            ao_voltar: Some(Continuar),
+            raiz: Painel((
+                ancora: Centro,
+                largura: Fixo(620),
+                filhos: [
+                    Coluna((
+                        largura: Preencher,
+                        espacamento: 18,
+                        alinhamento: Esticar,
+                        filhos: [
+                            Texto((texto: "Pausado", estilo: "subtitulo", alinhamento: Centro)),
+                            Texto((texto: "Andar: A/D ou setas · Correr: Shift esquerdo", estilo: "rodape", alinhamento: Centro)),
+                            Texto((texto: "Pular: Espaço, W ou seta para cima", estilo: "rodape", alinhamento: Centro)),
+                            Texto((texto: "Usar e falar: E · Chamar a Nina: Q · Inventário: I", estilo: "rodape", alinhamento: Centro)),
+                            Espaco((altura: Fixo(8))),
+                            Botao((id: "pausa_continuar", texto: "Continuar", acao: Continuar)),
+                            Botao((id: "pausa_inventario", texto: "Inventário", acao: AbrirTela("inventario"))),
+                            Botao((id: "pausa_opcoes", texto: "Opções", acao: AbrirTela("opcoes"))),
+                            Botao((
+                                id: "pausa_menu",
+                                texto: "Menu principal",
+                                estilo: "botao_perigo",
+                                acao: EmitirEvento("ir_menu_principal", {}),
+                            )),
+                        ],
+                    )),
+                ],
+            )),
+        ),
+    ],
+)

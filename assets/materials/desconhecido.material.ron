@@ -1,0 +1,47 @@
+// Desconhecido: Nome de material sem tabela correspondente: aparece em rosa no editor para chamar atenção.
+Material(
+    version: 1,
+    name: "desconhecido",
+    display_name: "Desconhecido",
+    sound: "pedra",
+    physics: (
+        density: 1000.0, // kg/m³
+        stiffness: 0.5, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.5, // W/(m·K)
+        specific_heat: 1000.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.1, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (1.00, 0.20, 0.80),
+        wet_color: (0.80, 0.15, 0.65),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.5, // 0 quebra .. 1 amassa
+        rigidez: 5.0e9, // Pa
+        espessura: 0.01, // m
+        esmagamento_max: 0.1, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.5, // 0 escorre .. 1 encharca
+        seca_em_s: 300.0,
+    ),
+)
