@@ -908,3 +908,82 @@ fn quem_empurra_nao_lanca() {
     }
     assert!(ruins.is_empty(), "{ruins:?}");
 }
+
+/// Quem anda contra a ponta de uma ponte solta sobre um vão: leve ou pesada, ela sai no máximo com o dobro da velocidade
+/// dele, como em [`quem_empurra_nao_lanca`], e desliza no máximo o que o atrito deixa.
+#[test]
+fn ponte_empurrada_nao_e_lancada() {
+    let mut ruins = Vec::new();
+    for motor in motores() {
+        for (dim, n) in [(Dim::D2, [16, 1, 1]), (Dim::D3, [16, 1, 5])] {
+            for kg in [2.0f32, 20.0, 200.0] {
+                for v in [0.5f32, 1.5, 4.0] {
+                    let mut s = scenes::empty(dim, 7);
+                    let material = s.mats.ground;
+                    let s = &mut s.sim;
+                    for x in [-5.0, 5.0] {
+                        let shape = Collider::Box {
+                            center: Vec3::new(x, -1.0, 0.0),
+                            half: Vec3::new(4.0, 1.0, 2.0),
+                            rotation: glam::Quat::IDENTITY,
+                        };
+                        s.colliders.push(StaticCollider { shape, material });
+                    }
+                    s.definir_motor(motor);
+                    let t = ParticleDesc {
+                        mass: kg / (n[0] * n[2]) as f32,
+                        ..particle_of(s, material, BodyId(1))
+                    };
+                    let em = Vec3::new(-1.5, R, -R * (n[2] - 1) as f32);
+                    let b = spawn_rigid_block(s, em, n, R, t, 1.0, None);
+                    let ids: Vec<usize> = b.particles.iter().map(|&i| i as usize).collect();
+                    s.step_n(120);
+                    let x0 = media(&s.particles.pos, &ids);
+                    let m = *s.materials.get(material);
+                    let (mut x, mut rapida) = (-3.5f32, 0.0f32);
+                    for k in 0..420 {
+                        // para depois de empurrá-la por uns 1,7 m
+                        let anda = x < -0.2;
+                        let p = Vec3::new(x, 0.3, 0.0);
+                        s.moveis = vec![ColisorMovel {
+                            chave: 1,
+                            shape: Collider::Capsule {
+                                a: p,
+                                b: p + Vec3::Y * 1.15,
+                                radius: 0.3,
+                            },
+                            material,
+                            centro: p,
+                            velocidade: Vec3::X * if anda { v } else { 0.0 },
+                            angular: Vec3::ZERO,
+                            campo: None,
+                        }];
+                        if k >= 300 {
+                            s.moveis.clear();
+                        }
+                        s.step();
+                        x += if anda { v * s.config.dt } else { 0.0 };
+                        // depois de tombar no vão, a velocidade é da queda
+                        if media(&s.particles.pos, &ids).y > x0.y - 0.02 {
+                            let u = media(&s.particles.vel, &ids);
+                            rapida = rapida.max(u.with_y(u.y.max(0.0)).length());
+                        }
+                    }
+                    let d = media(&s.particles.pos, &ids) - x0;
+                    let teto = 2.0 * v;
+                    let longe = 1.75 + rapida * rapida / (2.0 * m.friction * 9.81);
+                    println!(
+                        "{motor:?} {dim:?} {kg} kg a {v} m/s: ponte a {rapida:.2} m/s de {teto:.2}, anda {:.2} m de {longe:.2}",
+                        d.x
+                    );
+                    if rapida > teto || d.x > longe {
+                        ruins.push(format!(
+                            "{motor:?} {dim:?} {kg} kg a {v}: {rapida} m/s, {d}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(ruins.is_empty(), "{ruins:#?}");
+}

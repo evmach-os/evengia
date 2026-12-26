@@ -2857,3 +2857,79 @@ fn cocho_carregado_pousa_na_areia() {
     assert!(sobe < 1.5, "a areia o lançou a {sobe} m/s");
     assert!(antes < 0.68, "parou em {antes}");
 }
+
+/// Uma tábua solta de 0,2 m de altura no caminho de quem anda a 4 m/s, que sobe na quina ou para nela: ela quase não sai
+/// do lugar, seja leve ou pesada.
+#[test]
+fn quina_no_caminho_nao_e_lancada() {
+    for (dim, largura) in [(Dim::D2, 0.2f32), (Dim::D3, 1.0)] {
+        for kg in [2.0f32, 20.0, 200.0] {
+            for degrau in [0.0f32, 0.35] {
+                let mut h = heroi(Vec3::new(-6.0, 0.0, 0.0));
+                if let EntityKind::Modelo(m) = &mut h.kind {
+                    m.personagem = Some(PersonagemDef {
+                        altura: 1.75,
+                        raio: 0.3,
+                        velocidade: 4.0,
+                        degrau,
+                        ..PersonagemDef::default()
+                    });
+                }
+                let params = [
+                    ("material", Value::from("madeira")),
+                    ("tamanho", Value::from(Vec3::new(4.6, 0.2, largura))),
+                    ("raio", Value::from(0.1f32)),
+                    ("ligado", Value::Bool(true)),
+                    ("rigido", Value::Bool(true)),
+                ];
+                let params = params
+                    .map(|(k, v)| (k.to_string(), v))
+                    .into_iter()
+                    .collect();
+                let tipo = "bloco".to_string();
+                let tabua = SceneEntity::new(
+                    "tabua",
+                    EntityKind::Gerador {
+                        tipo,
+                        params: Value::Map(params),
+                    },
+                )
+                .with_transform(Transform {
+                    translation: Vec3::Y * 0.1,
+                    ..Transform::default()
+                });
+                let mut w = mundo(dim, vec![chao(), h, tabua]);
+                let ids: Vec<usize> = w.sim.particles.alive().map(|i| i as usize).collect();
+                let massa: f32 = ids.iter().map(|&i| 1.0 / w.sim.particles.inv_mass[i]).sum();
+                ids.iter()
+                    .for_each(|&i| w.sim.particles.inv_mass[i] *= massa / kg);
+                let meio = |w: &World| {
+                    ids.iter().map(|&i| w.sim.particles.pos[i]).sum::<Vec3>() / ids.len() as f32
+                };
+                rodar(&mut w, 60);
+                let olha = [("yaw", -90.0f32), ("pitch", 0.0)]
+                    .map(|(k, v)| (k.to_string(), Value::from(v)))
+                    .into_iter()
+                    .collect();
+                agir(&mut w, "olhar", 1.0, glam::Vec2::ZERO, olha);
+                let rumo = if dim == Dim::D2 {
+                    glam::Vec2::X
+                } else {
+                    glam::Vec2::Y
+                };
+                agir(&mut w, "mover", 1.0, rumo, ValueMap::new());
+                let (x0, mut foi) = (meio(&w), 0.0f32);
+                for _ in 0..240 {
+                    w.step();
+                    foi = foi.max(meio(&w).distance(x0));
+                }
+                let x = pos(&w, "heroi").x;
+                println!(
+                    "{dim:?} {kg} kg, degrau {degrau}: a tábua sai {foi:.3} m; herói em {x:.2}"
+                );
+                assert!(x > -2.8, "não chegou à tábua: {x}");
+                assert!(foi < 0.2, "{dim:?} {kg} kg, degrau {degrau}: {foi} m");
+            }
+        }
+    }
+}
