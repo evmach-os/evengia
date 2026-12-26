@@ -18,6 +18,9 @@ pub(super) const PREFIXO: &str = "kit:";
 pub(super) const JOGADOR: &str = "aventureiro";
 const LICENCA: &str = "Licença da Evengia, com permissão de uso em qualquer jogo ou programa (LICENCA.md da Evengia, templates/)";
 
+/// Ferramenta das peças que a própria engine desenha (as árvores): `modelo_colocar` também as aceita.
+const GERADOR: &str = "gerador_criar";
+
 fn sim() -> bool {
     true
 }
@@ -131,7 +134,7 @@ fn linha(p: &Peca, de_todos: &[&String]) -> String {
     if !so_dela.is_empty() {
         t.push_str(&format!(". Também anima: {}", so_dela.join(", ")));
     }
-    if !p.ferramenta.is_empty() {
+    if !p.ferramenta.is_empty() && p.ferramenta != GERADOR {
         t.push_str(&format!(". Use `{}` com {}", p.ferramenta, p.argumentos));
     }
     if let Some(r) = &p.receita {
@@ -196,6 +199,13 @@ fn registrar(ctx: &ToolContext, rel: &str, nome: &str) {
     if let Err(e) = registro {
         tracing::warn!("procedência de {rel} não registrada: {e}");
     }
+}
+
+/// A peça `nome`, se for das que a engine desenha: não há arquivo a copiar.
+pub(super) fn de_gerador(nome: &str) -> Option<Peca> {
+    let (_, v) = ler().ok()?;
+    v.into_iter()
+        .find(|p| p.nome == nome && p.ferramenta == GERADOR)
 }
 
 /// Copia a peça para `assets/kit/` do projeto, com a procedência, e devolve o caminho dela. A que já está lá
@@ -284,6 +294,34 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// As árvores do kit são geradores que a cena aceita, com as medidas que o kit diz.
+    #[test]
+    fn arvores_do_kit_tem_as_medidas_ditas() {
+        let mut quantas = 0;
+        for p in ler().map_err(|e| e.mensagem).unwrap().1 {
+            if p.ferramenta != GERADOR {
+                continue;
+            }
+            quantas += 1;
+            assert_eq!(p.argumentos["tipo"], "arvore_cenario", "{}", p.nome);
+            let a: generators::TreeParams =
+                serde_json::from_value(p.argumentos["params"].clone()).unwrap();
+            let t = generators::generate_tree(&a).unwrap();
+            let (mut lo, mut hi) = (glam::Vec3::MAX, glam::Vec3::MIN);
+            for q in &t.asset.particles {
+                (lo, hi) = (lo.min(q.pos), hi.max(q.pos));
+            }
+            let m = hi - lo;
+            let dita = glam::Vec3::from_slice(&p.medidas);
+            assert!(
+                ((m - dita) / m).abs().max_element() < 0.1,
+                "{}: {m} e o kit diz {dita}",
+                p.nome
+            );
+        }
+        assert_eq!(quantas, 4);
+    }
 
     #[test]
     fn toda_peca_existe_e_tem_nome_unico() {

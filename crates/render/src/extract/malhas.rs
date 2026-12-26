@@ -29,6 +29,7 @@ mod soltos;
 
 pub use fora::{
     CEL_IMPOSTOR, DIST_FORA_DETALHE, DIST_FORA_MAX, DIST_IMPOSTOR_FINO, VERTICES_FORA_MAX,
+    VERTICES_MATA_MAX,
 };
 
 use super::geometria::{self, Geo, hash01};
@@ -48,7 +49,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 use world::EntityKind;
-use world::quadro::{PecasQuadro, QuadroMundo, QuadroPar};
+use world::quadro::{ForaDoSim, PecasQuadro, QuadroMundo, QuadroPar};
 
 /// Entidade com partículas no `Sim`.
 struct Viva<'a> {
@@ -99,6 +100,8 @@ pub struct MeshStats {
     pub outside_full: usize,
     /// Delas, por impostor de voxels.
     pub outside_impostors: usize,
+    /// Árvores mais simples do que a distância pede, para caberem no orçamento de vértices.
+    pub outside_simplified: usize,
     /// Entidades fora do `Sim` principal que ficaram fora do orçamento de vértices.
     pub outside_over_budget: usize,
     /// Tempo das entidades fora do `Sim` principal (inclui montar as que mudaram), ms.
@@ -499,9 +502,10 @@ pub(super) fn extrair(
     mc.plantas.extrair(&c, &mut s, &plantas);
     s.stats.pieces_ms = ms(t);
 
-    if pedido.fora_da_area {
+    let cenario = || q.fora.values().any(|o| *o == ForaDoSim::Cenario);
+    if pedido.fora_da_area || cenario() {
         let t = Instant::now();
-        mc.fora.extrair(&c, &mut s);
+        mc.fora.extrair(&c, &mut s, !pedido.fora_da_area);
         s.stats.outside_ms = ms(t);
     }
 

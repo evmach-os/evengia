@@ -184,7 +184,8 @@ corpo). Materiais `mb:*` vindos do Blender/MPFB perdem o prefixo; nome sem tabel
 **Geradores** (`Gerador(tipo, params)`): `plano`, `caixa_estatica`, `mapa_alturas`, `bloco`
 (retícula de partículas: sólida, líquida, granular, rígida, quebrável), `terreno` (ruído com
 camadas de solo; solo granular em partículas só numa região ativa), `arvore` (carvalho,
-pinheiro, bétula, por idade), `rocha`, `agua` (lago, rio, caixa: enche do fundo até a superfície),
+pinheiro, bétula, por idade), `arvore_cenario` (a mesma só no desenho, para enfeitar: não corta nem
+queima), `rocha`, `agua` (lago, rio, caixa: enche do fundo até a superfície),
 `sdf`, `spec` e `arquivo` (`*.gen.ron`, `*.sdf.ron`). Parâmetros em
 [FORMATOS.md §4.5](FORMATOS.md#45-geradores).
 

@@ -234,7 +234,8 @@ fn antecipar_leitura(scripts: Option<PathBuf>) {
 
 /// O texto de uma cena ou de um prefab tem árvore do gerador: `tipo: "arvore"`, ou um spec `Arvore`.
 fn tem_arvore(texto: &str) -> bool {
-    let gerador = texto.match_indices("\"arvore\"").any(|(k, _)| {
+    let nomes = ["\"arvore\"", "\"arvore_cenario\""];
+    let gerador = (nomes.iter().flat_map(|n| texto.match_indices(n))).any(|(k, _)| {
         let antes = texto[..k].trim_end().strip_suffix(':');
         antes.is_some_and(|a| a.trim_end().trim_end_matches('"').ends_with("tipo"))
     });
@@ -462,6 +463,7 @@ mod testes {
             r#"kind: Gerador(tipo: "arvore", params: {})"#,
             r#"kind: Gerador(tipo : "arvore")"#,
             r#"{"tipo": "arvore"}"#,
+            r#"kind: Gerador(tipo: "arvore_cenario", params: {})"#,
             r#"params: {"Arvore": {"especie": "Pinheiro"}}"#,
             "Arvore((especie: Pinheiro))",
         ] {

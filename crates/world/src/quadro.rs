@@ -17,7 +17,7 @@
 //! de 3 ou 4 números), `ligada` (bool) e `intensidade` (número) nas luzes, `emitindo` (bool),
 //! `disparos` (inteiro, conta as rajadas pedidas) e `emite_desde` (s) nos emissores.
 
-use crate::build::PecaViva;
+use crate::build::{self, PecaViva};
 use crate::camera::{CameraDef, CameraTransition};
 use crate::climate::{Climate, ClimateCell, ClimateSample, GradeClima};
 use crate::clock::WorldClock;
@@ -539,6 +539,8 @@ pub struct CamerasQuadro {
 pub enum ForaDoSim {
     /// Ainda não construída (longe dos focos): a forma sai da definição.
     Adormecida,
+    /// Só cenário (`arvore_cenario`): nunca terá partículas, a forma sai sempre da definição.
+    Cenario,
     /// Construída e guardada pelos níveis de detalhe.
     Guardada {
         /// Partículas guardadas na memória (0 com `em_disco` = a região está no disco).
@@ -1192,6 +1194,12 @@ pub struct Publicador {
     fora: Versao<BTreeMap<String, ForaDoSim>>,
     fora_sig: Option<u64>,
     reduzidas: BTreeMap<sim_lod::RegionCoord, RegiaoReduzida>,
+    /// Entidades só de cenário: a revisão muda só quando a lista delas muda.
+    cenario: Versao<Vec<String>>,
+    /// Revisão de `entidades` em que `cenario` foi conferido.
+    cenario_visto: u64,
+    /// Revisão de `cenario` com que `fora` foi montado sem níveis de detalhe.
+    fora_cenario: Option<u64>,
     /// Passo do último quadro montado.
     passo_visto: Option<u64>,
     custo: CustoQuadro,
@@ -1265,6 +1273,9 @@ impl Publicador {
             fora: Versao::default(),
             fora_sig: None,
             reduzidas: BTreeMap::new(),
+            cenario: Versao::default(),
+            cenario_visto: 0,
+            fora_cenario: None,
             passo_visto: None,
             custo: CustoQuadro::default(),
         }
@@ -1445,15 +1456,40 @@ impl Publicador {
     }
 
     fn atualizar_fora<G: SceneGame>(&mut self, w: &World<G>) {
+        if self.cenario_visto != self.entidades.revisao {
+            self.cenario_visto = self.entidades.revisao;
+            let so_cenario = |e: &&Arc<EntidadeQuadro>| {
+                matches!(e.def.as_deref().map(|d| &d.kind),
+                    Some(EntityKind::Gerador { tipo, .. }) if tipo == build::ARVORE_CENARIO)
+            };
+            let ids = || {
+                self.entidades
+                    .lista
+                    .iter()
+                    .filter(so_cenario)
+                    .map(|e| &e.id)
+            };
+            if !ids().eq(self.cenario.dado.iter()) {
+                self.cenario = Versao {
+                    revisao: nova_revisao(),
+                    dado: Arc::new(ids().cloned().collect()),
+                };
+            }
+        }
+        let cenario = self.cenario.dado.clone();
+        let de_cenario = || cenario.iter().map(|id| (id.clone(), ForaDoSim::Cenario));
         let Some(l) = w.lod_extension() else {
-            if self.fora_sig.take().is_some() || self.fora.revisao == 0 {
+            self.fora_sig = None;
+            if self.fora_cenario != Some(self.cenario.revisao) {
+                self.fora_cenario = Some(self.cenario.revisao);
                 self.fora = Versao {
                     revisao: nova_revisao(),
-                    dado: Arc::default(),
+                    dado: Arc::new(de_cenario().collect()),
                 };
             }
             return;
         };
+        self.fora_cenario = None;
         // a posição e o corpo das entidades decidem a região: entram pela revisão da lista
         // e as que estão entrando em fatias, pela fila
         let mut sig = l.fora_signature();
@@ -1472,6 +1508,7 @@ impl Publicador {
                 soma(w.pieces_revision(id).unwrap_or(0));
             }
         }
+        soma(self.cenario.revisao);
         for x in &w.entradas {
             for c in x.corpos() {
                 sig = (sig ^ c.0 as u64).wrapping_mul(0x0100_0000_01b3);
@@ -1483,7 +1520,7 @@ impl Publicador {
         self.fora_sig = Some(sig);
         let guardadas = l.guarded_bodies();
         let adormecidas = l.dormant_entities();
-        let mut mapa = BTreeMap::new();
+        let mut mapa: BTreeMap<String, ForaDoSim> = de_cenario().collect();
         for (id, e) in &w.entities {
             if adormecidas.contains_key(id) {
                 mapa.insert(id.clone(), ForaDoSim::Adormecida);

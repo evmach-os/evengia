@@ -886,7 +886,8 @@ struct Troca {
 
 /// O tipo de entidade cria partículas (geradores de forma, SDF, assets, corpos): pode nascer
 /// adormecida. Terreno e colisores estáticos (`plano`, `chao`, `caixa_estatica`,
-/// `mapa_alturas`, `terreno`) são sempre construídos: são o chão do mundo inteiro.
+/// `mapa_alturas`, `terreno`) são sempre construídos: são o chão do mundo inteiro. A árvore de cenário
+/// também: é só o tronco parado.
 fn deferrable(e: &crate::scene::SceneEntity) -> bool {
     use crate::scene::EntityKind;
     if e.tags.iter().any(|t| PLAYER_TAGS.contains(&t.as_str())) {
@@ -895,7 +896,7 @@ fn deferrable(e: &crate::scene::SceneEntity) -> bool {
     match &e.kind {
         EntityKind::Gerador { tipo, .. } => !matches!(
             tipo.as_str(),
-            "plano" | "chao" | "caixa_estatica" | "mapa_alturas" | "terreno"
+            "plano" | "chao" | "caixa_estatica" | "mapa_alturas" | "terreno" | "arvore_cenario"
         ),
         EntityKind::Sdf { .. } | EntityKind::Asset { .. } | EntityKind::Corpo { .. } => true,
         _ => false,

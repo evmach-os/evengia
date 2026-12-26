@@ -195,3 +195,54 @@ fn sem_metade_das_folhas_ainda_balanca_e_derrubada_nao() {
     rodar(&mut w, 8.0);
     assert_eq!(peso(&w), 0.0, "no chão");
 }
+
+/// A árvore de cenário tem a forma da `arvore`, sem partículas: só o tronco parado.
+#[test]
+fn arvore_de_cenario_so_tem_o_tronco() {
+    use world::quadro::{ForaDoSim, Publicador, RitmoQuadro};
+    let mut c: Scene = Scene::new("cenario", Dim::D3);
+    let arvore = |id: &str, x: f32, colisor: bool| {
+        let params = [
+            ("especie", "Carvalho".into()),
+            ("idade_anos", Value::Float(8.0)),
+            ("colisor", Value::Bool(colisor)),
+        ];
+        let mut e = SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: "arvore_cenario".into(),
+                params: Value::Map(
+                    (params.into_iter())
+                        .map(|(k, v)| (k.to_string(), v))
+                        .collect(),
+                ),
+            },
+        );
+        e.transform.translation = Vec3::new(x, 0.0, 0.0);
+        e
+    };
+    c.entidades = vec![arvore("com", 0.0, true), arvore("sem", 20.0, false)];
+    let mut w: World = World::from_scene(c, WorldOptions::default()).expect("mundo");
+    w.sim.definir_motor(Motor::Cpu);
+    w.step_n(3);
+    let conferir = |w: &World| {
+        assert_eq!(w.sim.particles.len(), 0);
+        assert_eq!(w.sim.colliders.len(), 1);
+        let bate = |de: Vec3| w.sim.raycast(de, Vec3::X, 8.0).is_some();
+        // o tronco segura câmera e bala; galho e copa, não
+        assert!(bate(Vec3::new(-4.0, 1.0, 0.0)));
+        assert!(!bate(Vec3::new(-4.0, 1.0, 1.0)));
+        assert!(!bate(Vec3::new(-4.0, 4.5, 0.6)));
+        assert!(!bate(Vec3::new(16.0, 1.0, 0.0)), "colisor desligado");
+        let mut p = Publicador::default();
+        p.publicar(w, RitmoQuadro::default(), None);
+        let q = p.vitrine().par().atual;
+        for id in ["com", "sem"] {
+            assert_eq!(q.fora.get(id), Some(&ForaDoSim::Cenario), "{id}");
+        }
+    };
+    conferir(&w);
+    let bytes = (w.snapshot("cenario").and_then(|s| s.to_bytes())).expect("save");
+    let s = world::Snapshot::from_bytes(&bytes).expect("save");
+    conferir(&World::from_snapshot(&s, WorldOptions::default()).expect("reabrir"));
+}

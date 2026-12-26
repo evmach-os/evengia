@@ -71,7 +71,11 @@ fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
 fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let p = poses[inp.base + inp.juntas.x];
     let pe = afim_ponto(m, inp.local);
-    let f = fracao_da_copa(distance(pe, frame.camera_pos.xyz)) * parte;
+    var f = fracao_da_copa(distance(pe, frame.camera_pos.xyz)) * parte;
+    // sem orçamento a malha vem com menos cartões: os que ela tem crescem
+    if (p.params.w > 0.0) {
+        f = min(f, p.params.w);
+    }
     // sai quem passa de 1,3 f; até f o cartão está inteiro
     let fica = clamp((f * 1.3 - inp.params.z) / (f * 0.3), 0.0, 1.0);
     // queimando, o ramo encolhe
