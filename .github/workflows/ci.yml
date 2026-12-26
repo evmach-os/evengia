@@ -73,8 +73,18 @@ jobs:
       # os testes de script carregam o host C#
       - name: Host de scripts
         run: dotnet build scripting/Evengia.Scripting.sln
+      # Os servidores do GitHub não têm placa de vídeo. Ficam de fora, por nome, os testes que jogam numa janela
+      # em tempo real: desenhada por software, ela não acompanha o relógio. Rode-os no seu computador. Os do
+      # solver na placa se pulam sozinhos.
       - name: Testes
-        run: cargo test --workspace --locked --no-fail-fast
+        run: >
+          cargo test --workspace --locked --no-fail-fast --
+          --skip cada_aperto_vale_por_um
+          --skip dois_toques_rapidos_valem_dois
+          --skip passo_lento_nao_engole_o_segundo_aperto
+          --skip cena_pedida_abre_direto_e_vale_para_o_novo_jogo
+          --skip w_move_o_personagem_em_toda_fase_de_todo_modelo
+          --skip w_move_o_personagem_de_todo_modelo_no_viewport
       - name: Arquivos da biblioteca, dos exemplos e dos modelos
         run: cargo run -p cli --bin evengia --locked -- validar assets exemplos templates/jogos
 

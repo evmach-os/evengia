@@ -17,7 +17,8 @@ dotnet format scripting/Evengia.Scripting.sln --verify-no-changes
 cargo test --workspace        # precisa do C# compilado
 ```
 
-Alguns testes pedem placa de vídeo ou o Blender e ficam de fora por padrão. Diga no pull request o que você conseguiu rodar.
+Alguns testes pedem placa de vídeo ou o Blender e ficam de fora por padrão. A CI não tem placa: os que jogam numa janela só rodam
+no seu computador. Diga no pull request o que você conseguiu rodar.
 
 ## Regras do código
 

@@ -406,7 +406,15 @@ impl GpuSolver {
 }
 
 impl Nucleo {
+    /// A "placa" por software do Windows serve para desenhar, não para simular: é mais lenta que o motor da
+    /// CPU, e o driver dela derruba o processo nos shaders do solver.
     fn do_contexto(ctx: &Arc<Contexto>) -> Result<Self, GpuError> {
+        if ctx.info.device_type == wgpu::DeviceType::Cpu {
+            return Err(GpuError::NoAdapter(format!(
+                "{} é emulada por software",
+                ctx.info.name
+            )));
+        }
         Self::compilar(
             Some(ctx.clone()),
             ctx.dispositivo.clone(),

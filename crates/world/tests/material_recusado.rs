@@ -15,6 +15,8 @@ fn problema_diz_arquivo_e_campo_ate_ser_corrigido() {
     let arquivo = pasta.join("lodo.material.ron");
     let com = |campo: &str| {
         let t = format!("(version: 1, name: \"lodo\", physics: (density: 1500.0, {campo}: 0.5))");
+        // a recarga olha data e tamanho: `frictoin` e `friction` têm o mesmo tamanho, e a data precisa mudar
+        std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(&arquivo, t).expect("grava");
     };
     com("aderencia_magnetica");
