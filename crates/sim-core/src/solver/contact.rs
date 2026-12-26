@@ -489,6 +489,11 @@ fn contact_delta(sim: &Sim, sub: Sub, count: &[u32], acorda: &[AtomicBool], i: u
             if bate || afunda || apoio {
                 acorda[j].store(true, Ordering::Relaxed);
             }
+            // a água que dorme só se move no passo seguinte: até lá, quem bate nela passa. Contada como parada, uma
+            // gota pararia uma bola 20 vezes mais pesada
+            if bate && kj & K_LIQUID != 0 {
+                return;
+            }
         }
         if pk == PAIR_NONE || wi <= 0.0 {
             return;
@@ -930,6 +935,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             let d = xi - p.pos[j];
             let n = d.normalize_or(fallback_normal(i, j));
             let wj = pj.w;
+            // água que dorme: só responde no passo seguinte, já acordada ([`contact_delta`])
+            if pj.kind & (K_LIQUID | K_SLEEP) == K_LIQUID | K_SLEEP && -vrel_pre > cfg.wake_speed {
+                return Vec3::ZERO;
+            }
             let vrel_new = (vi - vel_new(j)).dot(n);
             let e = 0.5 * (mi.restitution + pj.rest);
             let target = -e * vrel_pre;
@@ -951,11 +960,14 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                     p.material[j].0 as u32 + 1
                 };
             }
-            if vrel_new < target {
-                n * ((target - vrel_new) * pair_share(wi, wj, cnt[i], cnt[j]))
+            // desfazer a sobreposição da batida também não lança a gota (entre sólidos ainda lança: ver
+            // `docs/CONTRACTS.md`)
+            let teto = if liquid_i != liquid_j {
+                target.max(DEPENETRATION_SPEED)
             } else {
-                Vec3::ZERO
-            }
+                f32::INFINITY
+            };
+            n * ((vrel_new.clamp(target, teto) - vrel_new) * pair_share(wi, wj, cnt[i], cnt[j]))
         };
         let mut lote = Contatos::default();
         let mut fechar = |lote: &mut Contatos| {

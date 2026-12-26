@@ -146,6 +146,10 @@ Limites conhecidos, medidos em 25 e 26/12/2026:
   do que a CPU difere dela mesma (3 e 0,006 m/s); a velocidade média difere menos de 0,0001;
 - parado numa rampa de 20 graus com atrito 1, um corpo desce 126 mm em 3 s com 4 subpassos e 23 com 24, com ou sem marca.
 
+**Batida em água.** Quem bate a mais de `wake_speed` numa gota que dorme passa por ela naquele passo e a acorda; ela
+responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
+`DEPENETRATION_SPEED` (1 m/s) de quem bateu, ou ao que a restituição der, se for mais.
+
 **Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
 raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
 recipiente sente a **massa das partículas**, como sente a da areia: calibre balanças, cochos e contrapesos por

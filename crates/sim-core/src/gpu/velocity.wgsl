@@ -144,12 +144,14 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
                 }
                 continue;
             }
+            // água que dorme: só responde no passo seguinte (solver/contact.rs)
+            if ((kj & (K_LIQUID | K_SLEEP)) == (K_LIQUID | K_SLEEP) && -vrel_pre > P.ambient.w) { continue; }
             let mj = mat_of(pd[j].material);
             let e = 0.5 * (mi.restitution + mj.restitution);
             let tgt = -e * vrel_pre;
-            if (vrel_new < tgt) {
-                dv_c = dv_c + n * ((tgt - vrel_new) * pair_share(wi, wj, ni, ccount[j]));
-            }
+            // desfazer a sobreposição da batida também não lança a gota (solver/contact.rs)
+            let teto_b = max(tgt, select(1e9, DEPENETRATION_SPEED, liquid_i != ((kj & K_LIQUID) != 0u)));
+            dv_c = dv_c + n * ((clamp(vrel_new, tgt, teto_b) - vrel_new) * pair_share(wi, wj, ni, ccount[j]));
             if (oid[i] < oid[j] || wj <= 0.0) {
                 let im = -vrel_pre * (1.0 + e) / wsum;
                 if (im > imp) {

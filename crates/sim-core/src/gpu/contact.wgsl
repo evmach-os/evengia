@@ -115,6 +115,8 @@ fn k_contact_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
             let apoio = (dot(n, P.gravity.xyz) > 0.3 * length(P.gravity.xyz) || (kj & K_LIQUID) != 0u)
                 && length(vel[i].xyz) > 2.0 * P.fluid.w;
             if (bate || afunda || apoio) { atomicStore(&wake[j], 1u); }
+            // a água que dorme só responde no passo seguinte (solver/contact.rs)
+            if (bate && (kj & K_LIQUID) != 0u) { continue; }
         }
         if (pk == PAIR_NONE || wi <= 0.0) { continue; }
         let wj = wa(j);

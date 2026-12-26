@@ -796,10 +796,8 @@ fn bola_entra_na_poca() {
     bola_na_poca(&[3.0, 4.0]);
 }
 
-/// Medido em 25/12/2026: a bola anda 49,6% (CPU) e 48,9% (GPU) do que anda sem água, os mesmos números de antes da marca
-/// de quem foi posto dentro do colisor.
+/// Uma gota que dormia valia como parede no passo da batida e parava a bola inteira, sem receber nada.
 #[test]
-#[ignore = "defeito conhecido: a 6 m/s a poça rasa freia a bola um pouco mais que os 50% aceitos"]
 fn bola_rapida_entra_na_poca() {
     bola_na_poca(&[6.0]);
 }
