@@ -505,8 +505,9 @@ CPU. Cada `Sim` tem o próprio `GpuSolver`:
   quando a topologia muda;
 - cada `step` aplica o passo lançado na chamada anterior e lança o próximo, então a CPU não espera a
   placa e o atraso é sempre de um passo;
-- ao abrir a cena, `Sim::escolher_motor` mede dois passos em cada motor, em cópias, e fica com o mais
-  rápido. `EVENGIA_SIM_GPU=0` força a CPU. Se a GPU falhar em jogo, a simulação passa para a CPU com
+- ao abrir a cena, `Sim::escolher_motor` mede alguns passos em cada motor, em cópias, e fica com o mais
+  rápido; se a placa também desenha, a GPU só vence com folga. A medida fica guardada na máquina.
+  `EVENGIA_SIM_GPU=0` força a CPU e `1`, a GPU. Se a GPU falhar em jogo, a simulação passa para a CPU com
   registro no log e o evento `simulacao.motor_trocado`;
 - dispositivo e fila são divididos com o render (`sim_core::gpu::Contexto`) quando a placa é a mesma, e as
   posições podem ser desenhadas direto do buffer do solver.

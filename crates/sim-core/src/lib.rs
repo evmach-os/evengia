@@ -50,7 +50,7 @@ pub use material::{
     RheologyPoint,
 };
 pub use math::{Aabb, Transform};
-pub use motor::{AvisoMotor, EstadoMotor, Motor, OrigemMotor};
+pub use motor::{AvisoMotor, EstadoMotor, MedidaMotor, Motor, OrigemMotor};
 pub use particle::{BodyId, ParticleDesc, ParticleFlags, Particles};
 pub use query::{Contorno, RayHit, RayTarget};
 pub use rng::DetRng;

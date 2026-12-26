@@ -92,7 +92,9 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - `Sim::state_hash()` compara execuções bit a bit. `Sim` é `Serialize`/`Deserialize`.
 - **Motor** (`sim.motor`): CPU ou GPU é **estado** da simulação. `Sim::escolher_motor` mede as duas em
   cópias da cena ao abrir (abaixo de 1500 partículas vivas, CPU) e grava a escolha no snapshot e no
-  replay, e os dois voltam nele, sem medir de novo; `definir_motor` a impõe. Em jogo só muda por erro
+  replay, e os dois voltam nele, sem medir de novo; `definir_motor` a impõe. Quando a placa também
+  desenha, a GPU só vence com folga (`FOLGA_DIVIDIDA`), e o `api` guarda a medida no cache da máquina: a
+  mesma cena abre sempre com o mesmo motor (`usar_medida`). Em jogo só muda por erro
   da GPU, com registro no log e o evento `simulacao.motor_trocado`. CPU e GPU não dão o mesmo
   resultado bit a bit: replay gravado na GPU e aberto sem ela roda na CPU e diz isso
   (`ReplayReport::outro_motor`).

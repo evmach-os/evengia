@@ -20,6 +20,7 @@ mod entidades;
 mod jogo;
 mod locomocao;
 mod midia;
+mod motor;
 mod mundo_vivo;
 mod projetos;
 pub mod ritmo;
@@ -188,7 +189,7 @@ pub(crate) fn build_world(
 fn ligar_gpu_da_simulacao() {
     static FEITO: std::sync::Once = std::sync::Once::new();
     FEITO.call_once(|| {
-        if std::env::var("EVENGIA_SIM_GPU").is_ok_and(|v| v.trim() == "0") {
+        if motor::pedido() == Some(sim_core::Motor::Cpu) {
             tracing::info!("simulação na CPU (EVENGIA_SIM_GPU=0)");
             return;
         }
@@ -316,13 +317,7 @@ impl Engine {
         }
         self.rhythm_after_rebuild();
         // CPU ou GPU: decidido uma vez, ao abrir, pelo custo medido; vai no snapshot
-        let m = self.world.sim.escolher_motor();
-        tracing::info!(
-            "simulação: {:?} (CPU {:.1} ms, GPU {:.1} ms)",
-            m.motor,
-            m.custo_cpu_ms,
-            m.custo_gpu_ms
-        );
+        motor::escolher(&mut self.world.sim);
         self.rewind = self.rewind_cfg.map(|(n, a)| RewindBuffer::new(n, a));
         self.edicoes_autorais.clear();
         self.capture_rewind();
