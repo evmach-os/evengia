@@ -38,6 +38,7 @@ fn cocho(p: Vec3, v: Vec3, dentro: Vec3, s: &scenes::Scene) -> Vec<ColisorMovel>
         velocidade: v,
         angular: Vec3::ZERO,
         centro: p + Vec3::Y * 0.3,
+        pe: false,
         campo: None,
     };
     caixas.map(peca).to_vec()
@@ -499,6 +500,7 @@ fn jangada(ms: f32, implicito: bool) -> (f32, f32) {
             velocidade: Vec3::Y * v,
             angular: Vec3::ZERO,
             centro: Vec3::Y * y,
+            pe: false,
             campo: None,
         }];
         s.sim.step();
@@ -733,6 +735,7 @@ fn rigidez_do_empuxo_e_a_da_linha_d_agua() {
             velocidade: Vec3::ZERO,
             angular: Vec3::ZERO,
             centro: Vec3::Y * y,
+            pe: false,
             campo: None,
         };
         s.sim.moveis = vec![bloco(&s)];

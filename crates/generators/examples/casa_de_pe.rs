@@ -211,6 +211,7 @@ impl Casa {
             centro,
             velocidade: v,
             angular: Vec3::ZERO,
+            pe: false,
             campo: None,
         });
     }

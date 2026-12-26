@@ -761,6 +761,7 @@ fn quem_sobe_por_outro_motivo_nao_e_freado() {
                         centro: p,
                         velocidade: Vec3::Y * 2.0,
                         angular: Vec3::ZERO,
+                        pe: false,
                         campo: None,
                     }];
                     e.step();
@@ -889,6 +890,7 @@ fn quem_empurra_nao_lanca() {
                             centro: p,
                             velocidade: Vec3::X * v,
                             angular: Vec3::ZERO,
+                            pe: false,
                             campo: None,
                         }];
                         s.step();
@@ -956,6 +958,7 @@ fn ponte_empurrada_nao_e_lancada() {
                             centro: p,
                             velocidade: Vec3::X * if anda { v } else { 0.0 },
                             angular: Vec3::ZERO,
+                            pe: false,
                             campo: None,
                         }];
                         if k >= 300 {

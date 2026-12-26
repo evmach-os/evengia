@@ -141,6 +141,7 @@ fn comporta(fundo: bool, material: MaterialId, abriu: f32, a: Abertura) -> Vec<C
         velocidade: dir * v,
         angular: Vec3::ZERO,
         centro,
+        pe: false,
         campo: None,
     }]
 }

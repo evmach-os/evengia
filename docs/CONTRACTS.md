@@ -114,7 +114,8 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
-  (`CampoPosto` sobre um `CampoDistancia`). O que eles tocam de líquido sai no máximo com a velocidade deles.
+  (`CampoPosto` sobre um `CampoDistancia`). O líquido que toca um pé
+  (`ColisorMovel::pe`) sai no máximo com a velocidade dele; quem flutua não usa essa regra.
 
 **Quem nasce enterrado sai sem ganhar velocidade.** A partícula de um corpo criada, editada ou despertada ganha a marca
 `ParticleFlags::POSTA`. Se está dentro de um colisor parado, ele a põe para fora sem lhe dar velocidade nem giro, e o

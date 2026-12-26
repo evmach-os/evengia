@@ -110,7 +110,7 @@ struct Col {
     hf_nx: u32,
     hf_nz: u32,
     ny: u32,            // campo de distância: nós em Y (X e Z em hf_nx e hf_nz)
-    pad1: u32,
+    pe: u32,            // móveis: é um pé (ColisorMovel::pe)
     pad2: u32,
     a: vec4<f32>,
     b: vec4<f32>,

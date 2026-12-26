@@ -42,6 +42,7 @@ pub(crate) struct ColPasso {
     giro: Quat,
     velocidade: Vec3,
     angular: Vec3,
+    pe: bool,
 }
 
 impl ColPasso {
@@ -79,6 +80,7 @@ pub(crate) fn preparar_colisores(sim: &mut Sim, sub: Sub) {
                 giro: m.giro(h),
                 velocidade: m.velocidade,
                 angular: m.angular,
+                pe: m.pe,
             });
         }
     }
@@ -1048,7 +1050,7 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     let de_grupo = cache.group_of.get(i).is_some_and(|&g| g != u32::MAX);
     let saindo = p.flags[i].0 >> ParticleFlags::SAINDO;
     let mut dentro = 0.0f32;
-    // maior velocidade do que anda e toca este líquido
+    // maior velocidade dos pés que tocam este líquido
     let mut toque: Option<f32> = None;
     if ki & K_GRID != 0 {
         let mut tocar = |forma: &dyn Superficie, material: MaterialId, movel: Option<&ColPasso>| {
@@ -1077,7 +1079,7 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                 return;
             }
             apoios += 1;
-            if liquid_i && movel.is_some() {
+            if liquid_i && movel.is_some_and(|c| c.pe) {
                 toque = Some(toque.unwrap_or(0.0).max(vs.length()));
             }
             levada |= vs.length_squared() > 1e-8;
@@ -1186,7 +1188,7 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         }
         segura = segura.max(teto);
     }
-    // quem anda dá ao líquido no máximo a própria velocidade: o que passa disso é a sobreposição desfeita, e a gota
+    // o pé dá ao líquido no máximo a própria velocidade: o que passa disso é a sobreposição desfeita, e a gota
     // espremida sob um pé sairia como bala
     if let Some(u) = toque {
         v = v.clamp_length_max(vi_old.length().max(u) + cfg.gravity.length() * h);

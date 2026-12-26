@@ -138,7 +138,8 @@ pub(crate) struct Col {
     pub hf_nx: u32,
     pub hf_nz: u32,
     pub ny: u32,
-    pub pad: [u32; 2],
+    pub pe: u32,
+    pub pad: u32,
     pub a: [f32; 4],
     pub b: [f32; 4],
     pub q: [f32; 4],
@@ -959,6 +960,7 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
         col.centro = v4(m.centro, 0.0);
         col.vel = v4(m.velocidade, 0.0);
         col.ang = v4(m.angular, 0.0);
+        col.pe = u32::from(m.pe);
         k.cols.push(col);
     }
     // campos de força

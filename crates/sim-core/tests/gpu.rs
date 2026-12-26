@@ -393,6 +393,7 @@ fn colisor_movel_devolve_o_mesmo_nos_dois_motores() {
         centro: Vec3::new(0.5, 1.0, 0.5),
         velocidade: Vec3::Y * -8.0,
         angular: Vec3::Y,
+        pe: false,
         campo: None,
     };
     let mut cpu = mundo(9, 0);
@@ -407,9 +408,9 @@ fn colisor_movel_devolve_o_mesmo_nos_dois_motores() {
     assert!(e < 0.02, "CPU {a:?}\nGPU {b:?}");
 }
 
-/// Gota soterrada por um colisor que anda sai com a velocidade dele, e não com a da sobreposição desfeita.
+/// Gota soterrada por um pé sai com a velocidade dele, e não com a da sobreposição desfeita.
 #[test]
-fn colisor_movel_nao_atira_o_liquido() {
+fn pe_nao_atira_o_liquido() {
     if !ligar() {
         return;
     }
@@ -434,6 +435,7 @@ fn colisor_movel_nao_atira_o_liquido() {
         centro: Vec3::Y * 2.0,
         velocidade: Vec3::X * v,
         angular: Vec3::ZERO,
+        pe: true,
         campo: None,
     }];
     let mut gpu = na_gpu(cpu.clone());
@@ -479,6 +481,7 @@ fn campo_de_distancia_igual_nos_dois_motores() {
         centro: posicao,
         velocidade: Vec3::Y * -8.0,
         angular: Vec3::X,
+        pe: false,
         campo: Some(CampoPosto {
             campo,
             posicao,

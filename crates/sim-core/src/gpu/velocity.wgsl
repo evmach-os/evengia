@@ -182,7 +182,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let de_grupo = group_of[i] != NONE_U;
     let saindo = pd[i].flags >> F_SAINDO;
     var dentro = 0.0;
-    // maior velocidade do que anda e toca este líquido (negativa: nada toca)
+    // maior velocidade dos pés que tocam este líquido (negativa: nenhum toca)
     var toque = -1.0;
     if ((ki & K_GRID) != 0u) {
         let alc = ri * (1.0 + CONTACT_SLOP);
@@ -215,7 +215,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             }
             if (s.x >= alc) { continue; }
             apoios = apoios + 1u;
-            if (liquid_i && movel) { toque = max(toque, length(vs)); }
+            if (liquid_i && c.pe != 0u) { toque = max(toque, length(vs)); }
             if (dot(vs, vs) > 1e-8) { levada = true; }
             // só conta quem foi posto dentro de um colisor parado, ou quem o colisor que anda empurra (contact.rs)
             let sai = (ki & (K_LIQUID | K_GRANULAR)) == 0u && select(saindo != 0u, dot(vs, vs) > 1e-8, movel);
@@ -289,7 +289,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         segura = max(segura, teto);
     }
     if (toque >= 0.0) {
-        // quem anda dá ao líquido no máximo a própria velocidade (contact.rs)
+        // o pé dá ao líquido no máximo a própria velocidade (contact.rs)
         let lim = max(length(vi_old), toque) + length(P.gravity.xyz) * h;
         let u = length(v);
         if (u > lim) { v = v * (lim / u); }

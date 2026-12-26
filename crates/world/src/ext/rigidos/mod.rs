@@ -1491,6 +1491,7 @@ impl Estado {
                     } else {
                         propria.map_or(e.angular, |p| p.1)
                     },
+                    pe: k > 0 && propria.is_some(),
                     campo: campo.clone(),
                 };
                 if k > 0 && propria.is_some() {

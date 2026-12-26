@@ -224,6 +224,10 @@ pub struct ColisorMovel {
     /// corpo, que serve a quem só olha `shape`).
     #[serde(default)]
     pub campo: Option<CampoPosto>,
+    /// É um pé: o líquido que ele toca sai no máximo com a velocidade dele, senão a gota espremida embaixo sairia como
+    /// bala. Quem flutua ou mergulha não usa: a pressão da água embaixo dele precisa andar livre.
+    #[serde(skip)]
+    pub pe: bool,
 }
 
 /// Forma de um colisor móvel num instante do passo.

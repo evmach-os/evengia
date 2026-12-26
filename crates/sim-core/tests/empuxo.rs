@@ -79,6 +79,7 @@ impl Corpo {
             centro: self.pos,
             velocidade: Vec3::Y * self.v,
             angular: Vec3::ZERO,
+            pe: false,
             campo: None,
         }
     }

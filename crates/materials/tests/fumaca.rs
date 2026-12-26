@@ -147,6 +147,7 @@ fn caixa_fechada_segura_a_fumaca() {
             centro: meio,
             velocidade: Vec3::ZERO,
             angular: Vec3::ZERO,
+            pe: false,
             campo: None,
         });
     }
