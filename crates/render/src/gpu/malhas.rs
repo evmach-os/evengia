@@ -87,6 +87,8 @@ impl MalhaGpu {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Chamada {
     pub revisao: u64,
+    /// Índices desenhados, do começo (0 = todos).
+    pub indices: u32,
     pub instancias: Range<u32>,
     pub parte: Parte,
 }
@@ -116,7 +118,7 @@ pub(crate) fn juntar(
     desvio: u32,
     aceita: impl Fn(&ObjetoCena) -> bool,
     bases: &mut Vec<u32>,
-    ordem: &mut Vec<(u64, u32)>,
+    ordem: &mut Vec<(u64, u32, u32)>,
 ) -> Vec<Chamada> {
     ordem.clear();
     ordem.extend(
@@ -124,20 +126,21 @@ pub(crate) fn juntar(
             .iter()
             .enumerate()
             .filter(|(_, o)| o.instancias > 0 && !o.malha.indices().is_empty() && aceita(o))
-            .map(|(i, o)| (o.malha.revisao(), i as u32)),
+            .map(|(i, o)| (o.malha.revisao(), o.indices, i as u32)),
     );
     ordem.sort_unstable();
     let mut out: Vec<Chamada> = Vec::new();
-    for &(revisao, i) in ordem.iter() {
+    for &(revisao, indices, i) in ordem.iter() {
         let o = &objetos[i as usize];
         let passo = (o.poses.end - o.poses.start) / o.instancias;
         let ini = bases.len() as u32;
         bases.extend((0..o.instancias).map(|k| desvio + o.poses.start + k * passo));
         let fim = bases.len() as u32;
         match out.last_mut() {
-            Some(c) if c.revisao == revisao => c.instancias.end = fim,
+            Some(c) if (c.revisao, c.indices) == (revisao, indices) => c.instancias.end = fim,
             _ => out.push(Chamada {
                 revisao,
+                indices,
                 instancias: ini..fim,
                 parte: Parte::de(&o.malha),
             }),
@@ -199,12 +202,14 @@ impl CacheMalhas {
             if let Some(m) = self.malhas.get(&c.revisao) {
                 m.ligar(pass);
                 // os cartões vêm na ordem em que saem: um pedaço do começo é a copa inteira, mais rala
-                let n = (m.quantos as f32 * fracao).ceil() as u32;
-                pass.draw_indexed(
-                    0..n.next_multiple_of(3).min(m.quantos),
-                    0,
-                    c.instancias.clone(),
-                );
+                // na mata, só o começo da copa é pedido, e a sombra usa metade dos ramos de uma árvore solta
+                let (todos, fracao) = match c.indices {
+                    0 => (m.quantos, fracao),
+                    n if fracao < 1.0 => (n.min(m.quantos), fracao * 0.5),
+                    n => (n.min(m.quantos), fracao),
+                };
+                let n = (todos as f32 * fracao).ceil() as u32;
+                pass.draw_indexed(0..n.next_multiple_of(3).min(todos), 0, c.instancias.clone());
             }
         }
     }
@@ -404,6 +409,7 @@ mod tests {
             ch[0],
             Chamada {
                 revisao: a.revisao(),
+                indices: 0,
                 instancias: 1..3,
                 parte: Parte::Comum,
             }

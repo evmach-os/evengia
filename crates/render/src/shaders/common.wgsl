@@ -27,6 +27,7 @@ struct Frame {
     camera_pos: vec4<f32>,
     // xyz direção ao sol; w visibilidade do disco
     sun_dir: vec4<f32>,
+    // rgb radiância do sol; w até onde se desenha (m)
     sun_radiance: vec4<f32>,
     // xyz direção à lua; w fração iluminada
     moon_dir: vec4<f32>,

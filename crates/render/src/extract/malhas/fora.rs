@@ -117,9 +117,9 @@ struct EntFora {
     arvore: Option<Box<ArvoreFora>>,
 }
 
-struct ArvoreFora {
-    forma: Arvore,
-    poses: Vec<Pose>,
+pub(super) struct ArvoreFora {
+    pub(super) forma: Arvore,
+    pub(super) poses: Vec<Pose>,
     vento: Vento,
 }
 
@@ -177,7 +177,7 @@ pub(super) struct Fora {
 }
 
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
-struct Tabela {
+pub(super) struct Tabela {
     mats: Vec<MatVisual>,
     acab: Vec<Finish>,
     registro: Arc<MaterialRegistry>,
@@ -459,7 +459,7 @@ fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
 
 /// Árvore no repouso pela definição: a mesma forma de perto, com um nível por distância, e a cor de cada
 /// pose pelo material.
-fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
+pub(super) fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
     if p.especie == TreeSpecies::Coqueiro {
         // só existe como árvore de cenário, que é montada na origem
         let (forma, poses) =
@@ -778,6 +778,23 @@ impl Fora {
         algum
     }
 
+    /// A aparência dos materiais de agora.
+    pub(super) fn tabela(&mut self, c: &Ctx<'_>) -> Arc<Tabela> {
+        let rev = c.q.materiais.revisao;
+        match &self.tabela {
+            Some((r, t)) if *r == rev => t.clone(),
+            _ => {
+                let t = Arc::new(Tabela {
+                    mats: c.mats.to_vec(),
+                    acab: c.acab.to_vec(),
+                    registro: c.q.materiais.dado.clone(),
+                });
+                self.tabela = Some((rev, t.clone()));
+                t
+            }
+        }
+    }
+
     /// `so_cenario`: o que saiu do `Sim` pela distância fica de fora.
     pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>, so_cenario: bool) {
         let q = c.q;
@@ -798,18 +815,7 @@ impl Fora {
                 s.cena.surfaces.push(m.clone());
             }
         }
-        let rev = q.materiais.revisao;
-        if self.tabela.as_ref().is_none_or(|(r, _)| *r != rev) {
-            let t = Tabela {
-                mats: c.mats.to_vec(),
-                acab: c.acab.to_vec(),
-                registro: q.materiais.dado.clone(),
-            };
-            self.tabela = Some((rev, Arc::new(t)));
-        }
-        let Some((_, tabela)) = self.tabela.clone() else {
-            return;
-        };
+        let tabela = self.tabela(c);
         self.guardar(false);
 
         // candidatas, das mais perto para as mais longe

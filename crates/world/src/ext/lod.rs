@@ -995,6 +995,7 @@ fn deferrable(e: &crate::scene::SceneEntity) -> bool {
                 | "mapa_alturas"
                 | "terreno"
                 | "arvore_cenario"
+                | "mata"
                 | "agua_cenario"
         ),
         EntityKind::Sdf { .. } | EntityKind::Asset { .. } | EntityKind::Corpo { .. } => true,

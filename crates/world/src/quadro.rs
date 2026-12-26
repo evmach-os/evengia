@@ -22,6 +22,7 @@ use crate::camera::{CameraDef, CameraTransition};
 use crate::climate::{Climate, ClimateCell, ClimateSample, GradeClima};
 use crate::clock::WorldClock;
 use crate::ext::lod::LodRegionView;
+use crate::ext::mata::{self, MataExtension, Plantio};
 use crate::ext::repouso::{self, Balanco, RepousoExtension};
 use crate::scene::{
     EmissorDef, EntityKind, LightDef, ModeloDef, SceneEntity, SceneGame, SpriteDef,
@@ -645,6 +646,11 @@ pub struct QuadroMundo {
     pub materiais: Versao<MaterialRegistry>,
     /// Colisores estáticos: terreno, chão, caixas.
     pub terreno: Versao<Vec<StaticCollider>>,
+    /// Revisão de [`Self::terreno`] sem contar os troncos da mata, que entram e saem com quem passa: quem só
+    /// desenha o chão se guia por ela.
+    pub chao: u64,
+    /// Matas plantadas.
+    pub matas: Arc<Vec<Arc<Plantio>>>,
     /// Grupos rígidos: partículas, repouso e corpo.
     pub grupos: Versao<Vec<ShapeMatchGroup>>,
     /// Rotação de cada grupo no passo, na ordem de `grupos` (vazio antes do primeiro passo).
@@ -1200,6 +1206,8 @@ pub struct Publicador {
     cenario_visto: u64,
     /// Revisão de `cenario` com que `fora` foi montado sem níveis de detalhe.
     fora_cenario: Option<u64>,
+    chao: u64,
+    matas: Arc<Vec<Arc<Plantio>>>,
     /// Passo do último quadro montado.
     passo_visto: Option<u64>,
     custo: CustoQuadro,
@@ -1276,6 +1284,8 @@ impl Publicador {
             cenario: Versao::default(),
             cenario_visto: 0,
             fora_cenario: None,
+            chao: 0,
+            matas: Arc::default(),
             passo_visto: None,
             custo: CustoQuadro::default(),
         }
@@ -1381,7 +1391,22 @@ impl Publicador {
                 self.atualizar_entidades(w, comum);
             });
         }
+        self.matas =
+            (w.extension::<MataExtension>()).map_or_else(Default::default, |m| m.matas().clone());
         if self.terreno.revisao == 0 || outro_terreno {
+            let sem_troncos = |l: &[StaticCollider]| -> Vec<usize> {
+                (0..l.len())
+                    .filter(|&k| !mata::e_tronco(&self.matas, &l[k].shape))
+                    .collect()
+            };
+            let (antes, agora) = (sem_troncos(&terreno), sem_troncos(colisores));
+            let mesmo = antes
+                .iter()
+                .map(|&k| &terreno[k])
+                .eq(agora.iter().map(|&k| &colisores[k]));
+            if self.chao == 0 || !mesmo {
+                self.chao = nova_revisao();
+            }
             self.terreno = Versao {
                 revisao: nova_revisao(),
                 dado: Arc::new(w.sim.colliders.clone()),
@@ -1587,6 +1612,8 @@ impl Publicador {
         q.cameras.lista = self.cameras.clone();
         q.materiais = self.materiais.clone();
         q.terreno = self.terreno.clone();
+        q.chao = self.chao;
+        q.matas = self.matas.clone();
         q.entidades = self.entidades.clone();
         q.fora = self.fora.clone();
         q.grupos = self.grupos.clone();

@@ -347,6 +347,7 @@ impl Renderer {
                     malha: m.clone(),
                     poses: 0..1,
                     instancias: 1,
+                    indices: 0,
                     limites: b,
                     destaque: false,
                 });
@@ -377,7 +378,11 @@ impl Renderer {
         chamadas_opacas.extend(visiveis);
         for o in objetos.iter().chain(lista) {
             if malhas::visivel(&o.limites, &tronco, olho, alcance) {
-                let t = o.malha.indices().len() / 3 * o.instancias as usize;
+                let quantos = match o.indices {
+                    0 => o.malha.indices().len(),
+                    n => n as usize,
+                };
+                let t = quantos / 3 * o.instancias as usize;
                 stats.visual_meshes += 1;
                 stats.visual_triangles += t;
             } else {
@@ -853,6 +858,7 @@ impl Renderer {
             cloud_octaves: settings.cloud_octaves,
             samples: settings.msaa_samples,
             gas_soft: settings.gas_soft,
+            alcance,
         };
         let fu = prepare::frame_uniform(
             view,

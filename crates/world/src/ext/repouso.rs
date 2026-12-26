@@ -123,7 +123,11 @@ fn vento_em(sim: &Sim, p: Vec3) -> Vec3 {
 
 /// A entidade é planta: balança ao vento.
 pub(crate) fn balanca(e: &SceneEntity) -> bool {
-    matches!(&e.kind, EntityKind::Gerador { tipo, .. } if tipo == "arvore" || tipo == crate::build::ARVORE_CENARIO)
+    use crate::build::{ARVORE_CENARIO, MATA};
+    let EntityKind::Gerador { tipo, .. } = &e.kind else {
+        return false;
+    };
+    ["arvore", ARVORE_CENARIO, MATA].contains(&tipo.as_str())
 }
 
 /// Balanço de uma planta que não está no `Sim` (longe): inteiro, em volta da origem dela.

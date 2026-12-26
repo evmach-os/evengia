@@ -23,6 +23,7 @@ mod construcoes;
 mod corpos;
 mod folhas;
 pub(super) mod fora;
+mod mata;
 pub(super) mod oficina;
 mod plantas;
 mod soltos;
@@ -152,6 +153,7 @@ pub(crate) struct MalhasCache {
     folhas: folhas::Folhas,
     soltos: soltos::Soltos,
     fora: fora::Fora,
+    mata: mata::Mata,
     render_de: Vec<u32>,
     stats: MeshStats,
 }
@@ -168,6 +170,7 @@ impl MalhasCache {
             (self.fora.pendentes(), OQueFalta::Construcoes),
             (self.corpos.pendentes(), OQueFalta::Corpos),
             (self.plantas.pendentes(), OQueFalta::Plantas),
+            (self.mata.pendentes(), OQueFalta::Plantas),
             (self.soltos.pendentes(), OQueFalta::Soltos),
         ] {
             p.mais(faltam, prontas, o_que);
@@ -202,6 +205,8 @@ fn chave_texto(id: &str) -> u64 {
 /// O que as malhas usam das opções da extração.
 pub(super) struct Pedido {
     camera: Option<Vec3>,
+    /// Para onde a câmera olha.
+    frente: Option<Vec3>,
     /// Espera as montagens (prints).
     esperar: bool,
     tapado: bool,
@@ -213,6 +218,7 @@ impl Pedido {
     pub(super) fn de(o: &ExtractOptions<'_>) -> Self {
         Self {
             camera: o.camera_position,
+            frente: o.camera_forward,
             esperar: o.esperar,
             tapado: o.tapado,
             max_montagens: o.outside_max_builds,
@@ -227,6 +233,7 @@ struct Ctx<'a> {
     q: &'a QuadroMundo,
     alpha: f32,
     camera: Option<Vec3>,
+    frente: Option<Vec3>,
     /// Espera as montagens (prints).
     esperar: bool,
     tapado: bool,
@@ -367,11 +374,29 @@ impl Saida<'_> {
         limites: Aabb,
         destaque: bool,
     ) {
-        self.stats.triangles += malha.indices().len() / 3 * instancias as usize;
+        self.parte_do_objeto(malha, 0, ini, instancias, limites, destaque);
+    }
+
+    /// Como [`Self::objeto`], só com os primeiros `indices` da malha (0 = todos).
+    fn parte_do_objeto(
+        &mut self,
+        malha: Arc<VisualMesh>,
+        indices: u32,
+        ini: usize,
+        instancias: u32,
+        limites: Aabb,
+        destaque: bool,
+    ) {
+        let quantos = match indices {
+            0 => malha.indices().len(),
+            n => n as usize,
+        };
+        self.stats.triangles += quantos / 3 * instancias as usize;
         self.cena.objetos.push(ObjetoCena {
             malha,
             poses: ini as u32..self.cena.poses.len() as u32,
             instancias,
+            indices,
             limites,
             destaque,
         });
@@ -443,6 +468,7 @@ pub(super) fn extrair(
         q,
         alpha,
         camera: pedido.camera,
+        frente: pedido.frente,
         esperar: pedido.esperar,
         tapado: pedido.tapado,
         max_montagens: pedido.max_montagens,
@@ -507,6 +533,11 @@ pub(super) fn extrair(
         let t = Instant::now();
         mc.fora.extrair(&c, &mut s, !pedido.fora_da_area);
         s.stats.outside_ms = ms(t);
+    }
+    if !q.matas.is_empty() || mc.mata.pendentes().0 > 0 {
+        let t = Instant::now();
+        mc.mata.extrair(&c, &mut s, || mc.fora.tabela(&c));
+        s.stats.outside_ms += ms(t);
     }
 
     let t = Instant::now();

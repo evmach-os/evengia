@@ -541,6 +541,14 @@ fn check_entity<G: SceneGame>(
             {
                 c.erro(pos, "gerador-forma", format!("'{}': {m}", e.id));
             }
+            if tipo == crate::build::MATA {
+                let r = (params.deserialize_into::<generators::mata::MataParams>())
+                    .map_err(|m| m.to_string())
+                    .and_then(|p| p.validar().map_err(|m| m.to_string()));
+                if let Err(m) = r {
+                    c.erro(pos, "gerador-mata", format!("'{}': {m}", e.id));
+                }
+            }
             if let Some(m) = params.get("material").and_then(Value::as_str) {
                 let m = m.to_string();
                 let p = c.pos_texto(&m, pos);

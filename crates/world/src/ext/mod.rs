@@ -21,6 +21,7 @@
 pub mod assets;
 pub mod corpos;
 pub mod lod;
+pub mod mata;
 pub mod materiais;
 pub mod repouso;
 pub mod rigidos;
@@ -47,6 +48,8 @@ pub struct DefaultExtensions {
     pub lod: bool,
     /// Plantas e estruturas intocadas fora do solver (`"repouso"`).
     pub repouso: bool,
+    /// Matas por área (`"mata"`).
+    pub mata: bool,
 }
 
 impl Default for DefaultExtensions {
@@ -65,6 +68,7 @@ impl DefaultExtensions {
             rigidos: true,
             lod: true,
             repouso: true,
+            mata: true,
         }
     }
 
@@ -78,6 +82,7 @@ impl DefaultExtensions {
             rigidos: false,
             lod: false,
             repouso: false,
+            mata: false,
         }
     }
 }
@@ -110,6 +115,9 @@ pub(crate) fn default_extensions<G: SceneGame>(
     }
     if quais.repouso {
         v.push(Box::new(repouso::RepousoExtension::new()));
+    }
+    if quais.mata {
+        v.push(Box::new(mata::MataExtension::new()));
     }
     v
 }

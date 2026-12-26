@@ -164,7 +164,7 @@ impl<G: SceneGame> World<G> {
     }
 
     /// Posições de jogadores, personagens e corpos que se movem.
-    fn quem_se_move(&self) -> Vec<Vec3> {
+    pub(crate) fn quem_se_move(&self) -> Vec<Vec3> {
         self.entities
             .values()
             .filter(|e| {

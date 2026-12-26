@@ -866,7 +866,7 @@ pub fn extract_quadro_into(
     cena.reconstruct_liquids = opts.reconstruct_liquids;
     cena.solidos = crate::scene::Solidos {
         lista: q.terreno.dado.clone(),
-        revisao: q.terreno.revisao,
+        revisao: q.chao,
     };
     // água que dorme fora da simulação: a mesma cor da que está em partículas
     cena.liquid_style = q
@@ -926,7 +926,7 @@ pub fn extract_quadro_into(
     {
         let mats = q.materiais.clone();
         let visuais = &cache.mats;
-        let chave = q.terreno.revisao ^ q.materiais.revisao.rotate_left(20);
+        let chave = q.chao ^ q.materiais.revisao.rotate_left(20);
         // cada casa que chega refaz a grama em volta: toda de uma vez, só quando o resto já chegou
         let antes = cache.faltam.agora;
         let toda = opts.tapado && antes.total > 0 && antes.o_que >= OQueFalta::Grama;

@@ -724,6 +724,7 @@ impl Grama {
                 malha: m.clone(),
                 poses: ini..ini + 1,
                 instancias: 1,
+                indices: 0,
                 limites: b,
                 destaque: false,
             });

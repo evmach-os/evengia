@@ -18,10 +18,18 @@ cargo run -p exemplos-verif --release --example gerar_mundo_aberto -- --contar #
 
 As casas, o mercado, o acampamento e as pontes são montagens de peças reais (tijolos, tábuas,
 telhas, ligantes) com 20 a 40 mil partículas cada; por isso a população é baixa (2 assentamentos,
-22 casas), a vegetação é rala e jovem, há poucas rochas e a água usa partículas espaçadas (montado
+22 casas), as árvores de partículas são poucas e jovens, há poucas rochas e a água usa partículas espaçadas (montado
 inteiro, o mundo teria cerca de 570 mil partículas; ao abrir, só o que fica perto do viajante é
 construído — ver "Níveis de detalhe" abaixo). Também dá para gerar outra com
 `evengia mundo --seed S` (e editar à mão: regenerar uma região preserva o que foi editado).
+
+## Mata
+
+As cerca de 75 mil árvores são de cenário e cabem numa entidade só, `mata` (gerador `mata`, em
+`docs/FORMATOS.md`): saem da semente, do relevo e da água, em grupos e clareiras, com carvalho embaixo, bétula perto da
+água e pinheiro no alto, e rareiam onde o chão se inclina. Contornam casas, estradas, pontes e água; o meio
+das vilas fica livre (`livres`). Para mudar a quantidade, `densidade`. As árvores de partículas do gerador de mundo
+continuam na cena.
 
 ## Rodar
 

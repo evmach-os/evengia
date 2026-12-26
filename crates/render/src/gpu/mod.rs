@@ -193,7 +193,7 @@ struct Rascunho {
     todas_poses: Vec<Pose>,
     parcelas: Vec<Parcela>,
     bases: Vec<u32>,
-    ordem: Vec<(u64, u32)>,
+    ordem: Vec<(u64, u32, u32)>,
     ordem_modelos: Vec<(ChaveParte, u32)>,
     itens: Vec<Item>,
     gas: Vec<ParticleInstance>,

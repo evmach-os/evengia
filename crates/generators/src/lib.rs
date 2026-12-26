@@ -10,6 +10,7 @@
 //!   retícula ([`LatticeBuilder`]) usada por todos os preenchimentos de volume.
 //! - [`terrain`]: mapa de alturas + camadas de solo ([`Terrain`]).
 //! - [`tree`]: árvores por espécie e idade ([`generate_tree`]).
+//! - [`mata`]: onde fica cada árvore de uma mata, por área e semente ([`mata::plantar`]).
 //! - [`rock`]: rochas fraturáveis ([`generate_rock`]).
 //! - [`construcao`]: construções de peças reais (tijolos em fiadas, blocos de pedra, tábuas,
 //!   vigas, caibros, ripas, telhas) ligadas por ligantes (argamassa, cola, prego...):
@@ -25,6 +26,7 @@ pub mod asset;
 pub mod construcao;
 pub mod error;
 pub mod fill;
+pub mod mata;
 pub mod noise;
 pub mod rock;
 pub mod sdf;

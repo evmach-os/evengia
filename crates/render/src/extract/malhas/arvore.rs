@@ -54,6 +54,68 @@ fn nivel_da_madeira(d: f32) -> usize {
     MADEIRA.iter().filter(|&&m| d > m).count()
 }
 
+/// Numa mata, além disto a copa rareia mais depressa, m: são centenas de árvores por tela.
+const NA_MATA: f32 = 25.0;
+
+/// Cartões que sobram numa árvore da mata vista de muito longe.
+const CARTOES_MIN: f32 = 28.0;
+
+/// Fração dos cartões de uma árvore da mata a esta distância. A mesma conta de `fracao_na_mata` em `arvore.wgsl`.
+fn fracao_na_mata(d: f32, piso: f32) -> f32 {
+    let f = fracao_da_copa(d.min(NA_MATA)) * (NA_MATA / d.max(NA_MATA)).powf(1.55);
+    // o piso cai pela metade de 500 m a 1 km: lá a árvore já tem poucos pixels
+    f.max(piso * (500.0 / d.max(500.0)).max(0.5))
+}
+
+/// Forma de uma mata: as malhas da árvore e as mais ralas, para longe.
+pub(super) struct NaMata {
+    madeira: [Arc<VisualMesh>; 3],
+    /// Só o tronco e as pernadas, em poucos lados.
+    tronco: Arc<VisualMesh>,
+    /// A copa inteira. Os cartões vêm na ordem de saída: de longe só o começo é desenhado.
+    pub copa: Arc<VisualMesh>,
+    pub limites: Aabb,
+    /// Maior distância do tronco à ponta da copa, m.
+    pub raio: f32,
+    /// Menor fração dos cartões que aparece.
+    pub piso: f32,
+    /// Quanto um cartão pode crescer.
+    pub cresce: f32,
+}
+
+impl NaMata {
+    /// Além disto o tronco tem menos de um pixel, m.
+    const SEM_TRONCO: f32 = 380.0;
+
+    /// Quantos índices da copa pedir a esta distância: os cartões que o shader mostra, em degraus de um oitavo.
+    pub(super) fn cartoes(&self, d: f32) -> u32 {
+        let todos = self.copa.indices().len() as u32 / 6;
+        // o shader mede até cada ramo, aqui até a caixa: a folga cobre a diferença
+        let precisa = fracao_na_mata((d - 1.5).max(0.0), self.piso) * 1.3;
+        let degrau = precisa.min(1.0).log(0.88).floor();
+        let n = (todos as f32 * 0.88f32.powf(degrau)).ceil() as u32 + 1;
+        n.min(todos) * 6
+    }
+
+    /// Todas as malhas, para subirem à placa antes de alguém chegar perto.
+    pub(super) fn todas(&self) -> impl Iterator<Item = &Arc<VisualMesh>> {
+        self.madeira.iter().chain([&self.tronco, &self.copa])
+    }
+
+    pub(super) fn tronco(&self, d: f32) -> Option<&Arc<VisualMesh>> {
+        if d > Self::SEM_TRONCO {
+            None
+        } else if d > UMA_LINHA {
+            Some(&self.tronco)
+        } else {
+            Some(&self.madeira[nivel_da_madeira(d)])
+        }
+    }
+}
+
+/// Além disto o tronco e os galhos são poucos pixels, m.
+const UMA_LINHA: f32 = 80.0;
+
 /// Segmento no desenho.
 struct Segmento {
     ancoras: [u32; 2],
@@ -86,6 +148,8 @@ impl Segmento {
 pub(super) struct Arvore {
     madeira: [Arc<VisualMesh>; 3],
     copa: Vec<Arc<VisualMesh>>,
+    /// Tronco e pernadas grossas em poucos lados, para a mata ao longe.
+    vara: Arc<VisualMesh>,
     segmentos: Vec<Segmento>,
     /// Partícula de folha, segmento que a leva e multiplicador da cor.
     folhas: Vec<(u32, u32, Vec3)>,
@@ -630,6 +694,26 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         }
         m.pronta(VisualMeshKind::Tronco)
     });
+    let mut vara = Massa::default();
+    let grosso = tronco.raios[0] * 0.3;
+    for g in (galhos.iter().chain(&extras)).filter(|g| g.ordem == 0 || g.raios[0] > grosso) {
+        Tubo {
+            pontos: &g.pontos,
+            raios: &g.raios,
+            segs: &g.segs,
+            tronco: false,
+            arco: 0.0,
+            pe: 0.0,
+            camada: jeito.camada,
+            semente: 0,
+            lados: 3,
+            aneis: 1,
+            chao,
+            alto,
+        }
+        .montar(&mut vara);
+    }
+    let vara = vara.pronta(VisualMeshKind::Tronco);
     let mut limites = Aabb::EMPTY;
     for m in std::iter::once(&madeira[0]).chain(copa.first()) {
         if let Some(b) = m.limites() {
@@ -640,6 +724,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     Some(Arvore {
         madeira,
         copa,
+        vara,
         segmentos,
         folhas,
         materiais: [
@@ -1110,10 +1195,43 @@ impl Arvore {
         };
         self.madeira = std::array::from_fn(|n| assar(&self.madeira[n]));
         self.copa = self.copa.iter().map(assar).collect();
+        self.vara = assar(&self.vara);
         self.segmentos = Vec::new();
         self.folhas = Vec::new();
         self.repouso = Vec::new();
         self
+    }
+
+    /// Malhas de uma forma [`Self::partilhada`] para uma mata (`None` = sem copa).
+    pub(super) fn na_mata(&self) -> Option<NaMata> {
+        let cheia = self.copa.first()?;
+        let v = cheia.vertices();
+        let quantos = (v.len() / 4) as f32;
+        let piso = (CARTOES_MIN / quantos).min(1.0);
+        // a silhueta da copa e o lado médio dos cartões: poucos e grandes têm de cobrir a mesma área
+        let b = self.limites;
+        let raio = v
+            .iter()
+            .fold(0.0f32, |r, v| r.max(v.position[0].hypot(v.position[2])));
+        let baixo = v.iter().fold(f32::INFINITY, |y, v| y.min(v.position[1]));
+        let silhueta = 1.6 * raio * (b.max.y - baixo).max(0.2);
+        let area = (v.as_chunks::<4>().0.iter())
+            .map(|c| {
+                let p = |k: usize| Vec3::from_array(c[k].position);
+                p(0).distance(p(1)) * p(1).distance(p(2))
+            })
+            .sum::<f32>()
+            / quantos;
+        let cresce = (2.6 * silhueta / (piso * quantos * area)).sqrt().max(1.0);
+        Some(NaMata {
+            madeira: self.madeira.clone(),
+            tronco: self.vara.clone(),
+            copa: cheia.clone(),
+            limites: self.limites(),
+            raio: raio + 0.5,
+            piso,
+            cresce,
+        })
     }
 
     /// Cor da copa de uma árvore partilhada plantada em `pe`, sobre a da forma montada na origem.
@@ -1380,6 +1498,29 @@ mod testes {
                 );
             }
         }
+    }
+
+    /// Na mata também: a malha de cada distância tem todo cartão que o shader ainda mostra.
+    #[test]
+    fn na_mata_a_troca_nao_tira_cartao_visivel() {
+        let a = arvore(TreeSpecies::Betula);
+        let poses = a.paradas(|p, _| p, Vec3::ONE);
+        let m = a.partilhada(&poses).na_mata().expect("mata");
+        assert!(m.cresce > 1.0, "{}", m.cresce);
+        let todos = m.copa.vertices().len() / 4;
+        for k in 0..8000 {
+            let d = k as f32 * 0.5;
+            let n = m.cartoes(d) as usize / 6;
+            // o último que o shader ainda mostra
+            let f = fracao_na_mata(d, m.piso);
+            let mostra = ((f * 1.3).min(1.0) * todos as f32) as usize;
+            assert!(n >= mostra, "a {d} m: {n} de {mostra}");
+            assert!(
+                d < 20.0 || n < mostra * 5 / 4 + 40,
+                "a {d} m sobram: {n} de {mostra}"
+            );
+        }
+        assert!(m.cartoes(3000.0) / 6 < 60, "{}", m.cartoes(3000.0));
     }
 
     /// A área da copa quase não muda com a distância.

@@ -14,7 +14,7 @@
 //! Ao abrir, a engine só constrói o que fica perto do viajante (os níveis de detalhe do projeto,
 //! `configuracoes.lod` do `projeto.evengia.ron`, deixam adormecido o que fica longe e constroem
 //! conforme ele chega perto). Mesmo assim a população é baixa (cada casa de peças reais tem 20 a
-//! 40 mil partículas), a vegetação é rala e jovem, as rochas são poucas e a água dos rios e
+//! 40 mil partículas), as árvores de partículas são poucas e jovens (a mata é de cenário, por área), as rochas são poucas e a água dos rios e
 //! lagos usa partículas espaçadas, para as regiões ativas e reduzidas caberem no passo.
 //!
 //! `cargo run -p exemplos-verif --release --example gerar_mundo_aberto -- [--contar] [seed]`
@@ -70,6 +70,67 @@ fn personagem(
         }),
         ..ModeloDef::default()
     }))
+}
+
+/// A mata do mundo inteiro: contorna construções, estradas e água, e deixa livre o meio de cada vila.
+fn mata(seed: u64, lado: f32, vilas: &[Vec3]) -> anyhow::Result<SceneEntity> {
+    use generators::TreeSpecies::{Betula, Carvalho, Pinheiro};
+    use generators::mata::{EspecieDaMata, Evitar, Livre, MataParams};
+    let especie = |especie, peso, altitude, umidade, idades: [f32; 3]| EspecieDaMata {
+        especie,
+        peso,
+        altitude,
+        umidade,
+        idades: idades.to_vec(),
+    };
+    let evitar = [
+        ("estrada", 3.5),
+        ("rio", 2.0),
+        ("lago", 2.0),
+        ("prefab:casa", 10.0),
+        ("prefab:mercado", 12.0),
+        ("prefab:ponte", 14.0),
+        ("prefab:acampamento", 16.0),
+        ("prefab:encontro_inimigos", 14.0),
+        ("arvore", 4.0),
+        ("rocha", 2.5),
+    ];
+    let p = MataParams {
+        seed,
+        tamanho: [lado, lado],
+        densidade: 180.0,
+        escala: 110.0,
+        clareiras: 0.45,
+        inclinacao: [21.0, 40.0],
+        especies: vec![
+            especie(Carvalho, 1.0, [-20.0, 170.0], 0.45, [5.0, 12.0, 16.0]),
+            especie(Betula, 1.0, [-20.0, 260.0], 0.8, [4.0, 9.0, 14.0]),
+            especie(Pinheiro, 1.3, [70.0, 640.0], 0.35, [5.0, 12.0, 16.0]),
+        ],
+        livres: vilas
+            .iter()
+            .enumerate()
+            .map(|(k, v)| Livre {
+                centro: [v.x, v.z],
+                raio: if k == 0 { 38.0 } else { 28.0 },
+            })
+            .collect(),
+        evitar: evitar
+            .map(|(tag, folga)| Evitar {
+                tag: tag.into(),
+                folga,
+            })
+            .to_vec(),
+        ..MataParams::default()
+    };
+    let kind = EntityKind::Gerador {
+        tipo: world::build::MATA.into(),
+        params: Value::from_serialize(&p)?,
+    };
+    Ok(SceneEntity::new("mata", kind)
+        .named("Mata")
+        .at(Vec3::new(lado * 0.5, 0.0, lado * 0.5))
+        .with_tags(&["mata"]))
 }
 
 /// O que já foi posto em volta de uma praça, para achar chão livre.
@@ -243,6 +304,10 @@ fn main() -> anyhow::Result<()> {
     cena.ambiente.hora_inicial = 7.0;
     cena.sim.substeps = 4;
     cena.sim.iterations = 1;
+
+    let mut vilas: Vec<Vec3> = plan.assentamentos.iter().map(|s| s.centro).collect();
+    vilas.sort_by(|a, b| a.distance(praca).total_cmp(&b.distance(praca)));
+    cena.entidades.push(mata(seed, params.tamanho_m, &vilas)?);
 
     let raiz = exemplos_verif::pasta_exemplos().join("mundo-aberto");
     let inicio = Lugar::da_praca(&cena, &raiz, praca)?.livre(praca, &[Vec3::ZERO])?[0];

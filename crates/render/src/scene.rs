@@ -618,6 +618,8 @@ pub struct ObjetoCena {
     pub poses: Range<u32>,
     /// Cópias desenhadas.
     pub instancias: u32,
+    /// Quantos índices da malha entram no desenho, do começo (0 = todos).
+    pub indices: u32,
     /// Caixa no mundo que envolve todas as instâncias (descarte).
     pub limites: Aabb,
     /// Destaque de seleção em alguma pose.
@@ -886,6 +888,7 @@ impl RenderScene {
             malha,
             poses: ini..self.poses.len() as u32,
             instancias: 1,
+            indices: 0,
             limites,
             destaque: poses.iter().any(|p| p.params[3] > 0.5),
         });

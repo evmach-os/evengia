@@ -173,6 +173,18 @@ fn coqueiro_so_vale_como_cenario() {
 }
 
 #[test]
+fn mata_com_valor_impossivel_e_erro() {
+    for (campo, valor) in [
+        ("densidade", Value::Float(9000.0)),
+        ("escala", Value::Text("x".into())),
+    ] {
+        let e = erros_do_gerador("mata", &[(campo, valor)]);
+        assert!(e.len() == 1 && e[0].starts_with("gerador-mata"), "{e:?}");
+    }
+    assert!(erros_do_gerador("mata", &[("densidade", Value::Float(80.0))]).is_empty());
+}
+
+#[test]
 fn agua_de_cenario_sem_forma_e_erro() {
     let e = erros_do_gerador("agua_cenario", &[]);
     assert!(e.len() == 1 && e[0].starts_with("gerador-forma"), "{e:?}");

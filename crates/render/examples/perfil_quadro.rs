@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Nos três modos, `--camera x,y,z,alvo_x,alvo_y,alvo_z` fixa a câmera e `--sem-agua-na-placa` desliga as alturas da água
-//! na placa. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
+//! na placa. `--jogador x,y,z` põe o jogador nesse ponto, e `--anda x,z` o faz andar enquanto se mede. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
 //!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
@@ -68,6 +68,15 @@ fn linha(nome: &str, v: &[f64]) {
     );
     let pior = piores(v, 0.01).map_or_else(|| "—".into(), |x| format!("{x:.2}"));
     println!("  {nome:<22} {media:7.2} {a:7.2} {b:7.2} {pior:>7}");
+}
+
+/// `N` números separados por vírgula de uma opção.
+fn numeros<const N: usize>(nome: &str) -> Option<[f32; N]> {
+    let v: Vec<f32> = arg(nome)?
+        .split(',')
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    v.try_into().ok()
 }
 
 /// Câmera fixa pedida em `--camera`.
@@ -404,6 +413,15 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
     std::fs::create_dir_all(pasta)?;
     let passos: usize = arg("--passos").and_then(|v| v.parse().ok()).unwrap_or(90);
     let mut eng = Engine::open(cfg).map_err(|e| e.to_string())?;
+    let jogador = eng.scene().game.jogador.clone();
+    if let (Some(id), Some([x, y, z])) = (jogador, numeros("--jogador")) {
+        let t = sim_core::Transform {
+            translation: Vec3::new(x, y, z),
+            ..Default::default()
+        };
+        eng.apply_input(api::ext::comando_mover(&id, &t))
+            .map_err(|e| e.to_string())?;
+    }
     let mut publicador = world::quadro::Publicador::new();
     // `--acelera 0.45`: o carro do jogador anda pela cena (sem scripts, ninguém mais o dirige)
     let acelera: Option<f32> = arg("--acelera").and_then(|v| v.parse().ok());
@@ -513,6 +531,24 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
     let (mut fotos, mut espera) = (Vec::new(), 0);
     // malhas da água trocadas, e desde quando (e de que conta da placa) se mede
     let (mut malhas_novas, mut desde) = (0, None);
+    // `--jogador x,y,z` leva o jogador até lá; `--anda x,z` o faz andar para esse lado
+    let jogador = h.with(|e| e.scene().game.jogador.clone());
+    if let (Some(id), Some([x, y, z])) = (&jogador, numeros("--jogador")) {
+        let t = sim_core::Transform {
+            translation: Vec3::new(x, y, z),
+            ..Default::default()
+        };
+        h.queue_input(api::ext::comando_mover(id, &t));
+    }
+    if let (Some(id), Some([x, z])) = (&jogador, numeros("--anda")) {
+        h.queue_input(world::InputEvent::Acao {
+            entidade: id.clone(),
+            acao: "mover".into(),
+            valor: 1.0,
+            eixo: glam::Vec2::new(x, z),
+            params: Default::default(),
+        });
+    }
     let mut m: [Vec<f64>; 8] = Default::default();
     let mut malhas: [Vec<f64>; 6] = Default::default();
     let mut gpu: [Vec<f64>; 9] = Default::default();

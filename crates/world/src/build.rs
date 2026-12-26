@@ -1075,10 +1075,16 @@ pub fn so_cenario(tipo: &str) -> bool {
     tipo == ARVORE_CENARIO || tipo == AGUA_CENARIO
 }
 
+/// Gerador da mata por área: muitas árvores de cenário numa entidade só ([`crate::ext::mata`]).
+pub const MATA: &str = "mata";
+
 /// Tronco parado de uma árvore de cenário: cápsula da origem dela até onde começa a copa. A copa e os galhos
 /// não têm corpo, então não seguram câmera nem bala. O desenho reconhece a cápsula pela ponta `a`, que é a
 /// origem da árvore, e não a mostra por cima da casca.
-fn tronco_de_cenario(p: &TreeParams, t: &Transform) -> Result<Collider, generators::GenError> {
+pub(crate) fn tronco_de_cenario(
+    p: &TreeParams,
+    t: &Transform,
+) -> Result<Collider, generators::GenError> {
     /// Copa que começa no chão ainda precisa parar quem bate nela.
     const MINIMO_M: f32 = 2.0;
     /// A cápsula é reta e o estipe do coqueiro faz curva: ela vai só até onde alguém alcança.
@@ -1163,6 +1169,15 @@ fn build_generator(
             p.margem().map_err(|m| gen_err(&e.id, m))?;
             Ok(())
         }
+        MATA => {
+            let p: generators::mata::MataParams =
+                params.deserialize_into().map_err(|x| de(x.to_string()))?;
+            p.validar().map_err(|m| gen_err(&e.id, m))?;
+            if ctx.sim.config.dim != Dim::D3 {
+                out.aviso = Some("a mata só existe em 3D".into());
+            }
+            Ok(())
+        }
         "rocha" => {
             let p: RockParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
             build_spec(ctx, e, GeneratorSpec::Rocha(p), sp, out)
@@ -1198,7 +1213,7 @@ fn build_generator(
         }
         outro => {
             out.aviso = Some(format!(
-                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, arvore_cenario, rocha, agua, agua_cenario, sdf, spec, arquivo, construcao)"
+                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, arvore_cenario, mata, rocha, agua, agua_cenario, sdf, spec, arquivo, construcao)"
             ));
             Ok(())
         }

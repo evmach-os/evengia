@@ -108,6 +108,7 @@ impl Folhas {
                 malha,
                 poses: poses.start as u32..poses.end as u32,
                 instancias: grupo.len() as u32,
+                indices: 0,
                 limites,
                 destaque,
             });

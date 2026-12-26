@@ -7,6 +7,7 @@ use crate::terrain::{TerrainColoring, TerrainLayer, TerrainMesh, TerrainVertex};
 use glam::{Quat, Vec3};
 use sim_core::{Aabb, Collider, MaterialId, Transform};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use world::quadro::{InstanciaModelo, QuadroMundo};
 use world::scene::{EntityKind, Region};
 use world::scene::{Horizonte, TipoCorpo};
@@ -67,7 +68,7 @@ pub(super) fn static_key(q: &QuadroMundo, srgb: bool) -> u64 {
         h.v(b.min);
         h.v(b.max);
     }
-    h.u(q.terreno.revisao);
+    h.u(q.chao);
     h.u(q.materiais.revisao);
     match q.horizonte {
         Horizonte::Automatico => h.u(0),
@@ -121,6 +122,7 @@ struct CorposDeModelo {
     modelos: Vec<(Aabb, Vec3)>,
     /// Origem de cada árvore de cenário: a ponta `a` da cápsula do tronco dela.
     arvores: BTreeSet<[u32; 3]>,
+    matas: Arc<Vec<Arc<world::ext::mata::Plantio>>>,
 }
 
 fn bits(p: Vec3) -> [u32; 3] {
@@ -138,6 +140,7 @@ impl CorposDeModelo {
             (tipo == world::build::ARVORE_CENARIO).then(|| bits(d.transform.translation))
         };
         Self {
+            matas: q.matas.clone(),
             arvores: q.entidades.lista.iter().filter_map(origem).collect(),
             modelos: (q.modelos)
                 .iter()
@@ -161,7 +164,7 @@ impl CorposDeModelo {
 
     fn e_de_modelo(&self, c: &Collider) -> bool {
         if let Collider::Capsule { a, .. } = c
-            && self.arvores.contains(&bits(*a))
+            && (self.arvores.contains(&bits(*a)) || world::ext::mata::e_tronco(&self.matas, c))
         {
             return true;
         }

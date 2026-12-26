@@ -505,6 +505,7 @@ pub(in crate::extract::malhas) fn montar(
         ..Pose::default()
     });
     let forma = Arvore {
+        vara: madeira[2].clone(),
         madeira,
         copa,
         segmentos: Vec::new(),
