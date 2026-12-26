@@ -1661,7 +1661,7 @@ impl Publicador {
             return;
         };
         let agora = w.sim.step_index;
-        for (c, r) in l.reduced_regions() {
+        for (c, r) in l.reduced_regions().chain(l.regioes_voltando()) {
             let s = &r.sim;
             let chave = (s.step_index, s.particles.alive_count());
             let velha = velhas.remove(&c);

@@ -1996,7 +1996,9 @@ impl<G: SceneGame> World<G> {
         let mut t = std::time::Instant::now();
         let passo = self.sim.step_index;
         self.avancar_entradas();
-        self.climate.step(&mut self.sim, &self.clock);
+        let nascentes: Vec<Vec3> = self.climate.nascentes.iter().map(|n| n.pos).collect();
+        let longe = (self.lod_extension()).map_or_else(Vec::new, |l| l.liquido_perto(&nascentes));
+        self.climate.step_com(&mut self.sim, &self.clock, &longe);
         if let Some(p) = &mut perfil {
             p.lap(&mut t, "clima");
         }

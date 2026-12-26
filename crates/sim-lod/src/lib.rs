@@ -22,9 +22,11 @@ pub mod level;
 pub mod manager;
 pub mod reduced;
 pub mod region;
+pub mod separar;
 pub mod store;
 pub mod summary;
 pub mod terrain;
+pub mod volta;
 pub mod world;
 
 pub use aggregate::{
@@ -35,14 +37,16 @@ pub use classes::MaterialClasses;
 pub use error::LodError;
 pub use level::{LodLevel, LodPolicy};
 pub use manager::{LodContext, LodManager, LodReport, TransitionRecord};
-pub use reduced::{MergeInfo, ReducedRegion};
+pub use reduced::{MergeInfo, Originais, Original, ReducedRegion};
 pub use region::{Region, RegionCoord, RegionGrid, RegionLayout};
+pub use separar::{encaixar_soltas, separar_soltas};
 pub use store::{RegionStore, decode_region, encode_region};
 pub use summary::{
     Ledger, LedgerDiff, MaterialAggregate, PopulationGroup, PreservedSet, REGION_FORMAT_VERSION,
     RegionSummary, WATER_MASS_FRACTION, moisture_index, water_of,
 };
 pub use terrain::{FlatTerrain, TerrainFn, TerrainHeight};
+pub use volta::Volta;
 pub use world::{
     AggregateParams, AggregateWorld, ClimateFn, ClimateSource, ConstantClimate, DAY_S, Fluxes,
     RegionClimate, SpeciesParams, YEAR_S,

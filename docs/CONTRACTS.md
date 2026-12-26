@@ -102,6 +102,19 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   commit: solver, colisão, nível de detalhe, tudo o que faça a mesma cena com as mesmas entradas dar outro
   estado. O replay a guarda; tocado em outra revisão, ele roda e avisa que pode divergir
   (`ReplayReport::outra_fisica`), no Studio, no MCP e no gRPC. Desenho e desempenho não contam.
+- **Volta do nível reduzido** (`sim_lod::reduced`, `sim_lod::separar`, `sim_lod::volta`): o que estava parado
+  volta exatamente a onde estava; o que andou volta com o mesmo arranjo e, se for líquido, se assenta antes de
+  entrar no mundo. A região sobe logo para o nível ativo com corpos, construções e grãos parados. O resto do
+  material solto é calculado numa tarefa e entra num passo marcado pela quantidade de partículas, de 12 a 24
+  passos depois; se a conta não terminou, a simulação espera. Até lá ele se vê como estava longe
+  (`LodExtension::regioes_voltando`), e quem soma massa conta com ele. O save guarda o resultado da conta.
+  Defeito conhecido: água funda e agitada, com gotas de tamanhos misturados, ainda respinga (até 4,3 m/s no
+  teste, contra 2,6 m/s sem ter ido longe).
+- **Regiões reduzidas avançam numa tarefa**, entre dois passos marcados (`LodPolicy::reduced_every`), e sempre na
+  CPU: motor escolhido pelo relógio só no `Sim` principal. Cada uma simula junto cópias livres da água das
+  vizinhas que está perto da divisa, e a que cruza troca de região (ou entra no `Sim` principal, se a do lado é
+  ativa). Quem mexe numa região no meio do avanço o perde; por isso as soltas só são recolhidas no passo marcado.
+  A nascente conta a água de longe como ocupando a boca dela. O save guarda o avanço em andamento.
 - **Teste de determinismo fixa o motor** com `definir_motor`. A medida usa o relógio, e duas aberturas
   da mesma cena podem escolher motores diferentes.
 - **GPU** (feature `gpu`): um `GpuSolver` por `Sim`, buffers permanentes, envio só do que mudou. A

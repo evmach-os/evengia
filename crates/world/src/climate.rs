@@ -815,6 +815,12 @@ impl Climate {
     /// Um passo da simulação: passos do clima vencidos, chuva, nascentes e ignições. Chamado
     /// pelo `World` antes de `Sim::step`.
     pub fn step(&mut self, sim: &mut Sim, clock: &WorldClock) {
+        self.step_com(sim, clock, &[]);
+    }
+
+    /// Como [`Self::step`]. `longe` = líquido (posição, raio) que está fora do `Sim` principal junto das
+    /// nascentes: ocupa a boca delas como o de perto.
+    pub fn step_com(&mut self, sim: &mut Sim, clock: &WorldClock, longe: &[(Vec3, f32)]) {
         self.eventos.clear();
         let dt = sim.config.dt.max(0.0);
         self.tempo_sim += dt as f64;
@@ -832,7 +838,7 @@ impl Climate {
             self.acumulado = 0.0;
         }
         self.spawn_rain(sim, dt);
-        self.spawn_springs(sim, dt);
+        self.spawn_springs(sim, dt, longe);
         self.fire_ignitions(sim);
         let centro = self.area_ativa.unwrap_or_else(|| self.grid_aabb()).center();
         sim.config.ambient_temperature = self.sample(centro).temperatura;
@@ -1373,7 +1379,7 @@ impl Climate {
         }
     }
 
-    fn spawn_springs(&mut self, sim: &mut Sim, dt: f32) {
+    fn spawn_springs(&mut self, sim: &mut Sim, dt: f32, longe: &[(Vec3, f32)]) {
         // gota da nascente maior que a da chuva: a vazão vira um fio de água que se vê, não
         // uma garoa de gotinhas
         let r = self.config.raio_gota.max(RAIO_NASCENTE);
@@ -1414,7 +1420,8 @@ impl Climate {
                     let ocupado = sim.neighbors_within(p, r + 0.35).into_iter().any(|j| {
                         let k = j as usize;
                         sim.particles.pos[k].distance(p) < (sim.particles.radius[k] + r) * 0.9
-                    });
+                    }) || (longe.iter())
+                        .any(|(x, raio)| x.distance(p) < (raio + r) * 0.9);
                     if !ocupado {
                         livre = Some(p);
                         break;

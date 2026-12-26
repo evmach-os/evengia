@@ -18,3 +18,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 postcard = { workspace = true }
 zstd = { workspace = true }
+rayon = { workspace = true }
+
+[dev-dependencies]
+sim-core = { workspace = true, features = ["gpu"] }
