@@ -167,6 +167,12 @@ Limites conhecidos, medidos em 25 e 26/12/2026:
 - parado numa ladeira que o atrito segura, um corpo rígido acordado ainda desce até 0,8 mm por segundo com 4 subpassos; com o
   sono ligado ele dorme em menos de 1 s. Folha solta que balança pode manter acordada a árvore caída.
 
+**Água rasa.** A camada de gotas encostada em algo sólido por baixo se mantém junta (`FILM_PULL`, até `FILM_REST` contatos)
+e freia nele como uma lâmina, em vez de virar gotas soltas que correm para longe: uma parte por `v²` (`FILM_DRAG`) e uma
+viscosa (`FILM_FRICTION`), proporcional a `v / H²`. `H` é a altura da água ali, medida pela pressão, e por isso a viscosa
+some em água funda. Vale para líquido sem limite de escoamento nem elasticidade; a lama tem a coesão dela. A água que
+desaba fecha a poça. Limite conhecido: a partir de umas 500 gotas de 5 cm num bloco alto, ela ainda pode fechar em anel.
+
 **Batida em água.** Quem bate a mais de `wake_speed` numa gota que dorme passa por ela naquele passo e a acorda; ela
 responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
 `DEPENETRATION_SPEED` (1 m/s) de quem bateu, ou ao que a restituição der, se for mais.

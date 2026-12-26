@@ -146,6 +146,8 @@ pub(crate) struct Densidade {
     /// Fração da folga fechada: até o alcance da tensão superficial, e além dele.
     pub perto: F,
     pub longe: F,
+    /// Fração da folga além de [`super::params::FILM_REST`] (ou da sobreposição) que o filme desfaz.
+    pub filme: F,
 }
 
 /// Kernels do par em lote: (poly6, derivada do spiky sobre `r`, `1 − (r/h)²`).
@@ -215,7 +217,8 @@ impl Densidade {
                 self.longe[k]
             };
             let share = wi / (wi + self.w[k]).max(1e-12);
-            let c = (r - rs).max(0.0) / r.max(1e-20) * f * share;
+            let filme = (r - rs * FILM_REST).max(0.0) + (r - rs).min(0.0);
+            let c = ((r - rs).max(0.0) * f + filme * self.filme[k]) / r.max(1e-20) * share;
             q[0][k] = -dx * c;
             q[1][k] = -dy * c;
             q[2][k] = -dz * c;

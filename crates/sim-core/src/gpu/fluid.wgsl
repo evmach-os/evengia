@@ -112,6 +112,14 @@ fn k_pbf_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
     let rh_i = rheo_at(mat_of(pd[i].material), pd[i].moisture);
     let coh_i = rh_i.x * sup_i * capilar(ri);
     let el_i = rh_i.w;
+    // filme raso com algo sólido embaixo (fluid.rs)
+    var filme = 0.0;
+    if (any(delta[i].xyz != vec3<f32>(0.0)) && el_i <= 0.0
+        && rheo_yield_at(mat_of(pd[i].material), pd[i].moisture) <= 0.0) {
+        let h = h_de(ki);
+        let raso = clamp((FILM_DENSITY - density[i]) / LIQUID_SURFACE_DENSITY, 0.0, 1.0);
+        filme = raso * FILM_PULL * max(dot(P.gravity.xyz, normalize(delta[i].xyz)), 0.0) * h * h / ri;
+    }
     var acc = delta[i].xyz * li;
     var coh = vec3<f32>(0.0);
     let base = neighbors_start(i);
@@ -142,8 +150,10 @@ fn k_pbf_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
             let wq2 = wq * wq;
             let scorr = -PBF_SCORR_K * wq2 * wq2 / (wi * g_i);
             let rs = ri + rj;
+            let share = wi / max(wi + wa(j), 1e-12);
+            let folga = max(r - rs * FILM_REST, 0.0) + min(r - rs, 0.0);
+            coh = coh - d * (folga / r * filme * share);
             if (r > rs) {
-                let share = wi / max(wi + wa(j), 1e-12);
                 let rh_j = rheo_at(mat_of(pd[j].material), pd[j].moisture);
                 // tensão superficial (superfície, alcance curto) + elasticidade (volume);
                 // frações por SHAPE_REF_DT convertidas para o subpasso (ver fluid.rs)

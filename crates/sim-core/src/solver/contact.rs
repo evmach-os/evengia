@@ -993,6 +993,24 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     if escoamento > 0.0 {
         h_volta = coluna(i);
     }
+    // atrito da água rasa no chão que ela molha: na parede ela escorre
+    let raso = ((1.0 - cache.density[i]) / LIQUID_SURFACE_DENSITY).clamp(0.0, 1.0);
+    let baixo = cfg.gravity.normalize_or_zero();
+    // altura da lâmina ali: a camada de `i` e a coluna que a pressão em volta sustenta
+    let altura = || {
+        let nucleo = |j: usize| {
+            let hk = pair_kernel(ri, cache.info[j].radius);
+            (xi - p.pos[j]).length_squared() < hk * hk
+        };
+        let (mut col, mut peso) = (coluna(i), 1.0f32);
+        cada_perto(cache.listas().liquidos(i), nucleo, |j| {
+            let hk = pair_kernel(ri, cache.info[j].radius);
+            let w = poly6((xi - p.pos[j]).length_squared(), hk, planar) / s_i;
+            col += coluna(j) * w;
+            peso += w;
+        });
+        2.0 * ri + col / peso
+    };
     let mut dv_adesao = Vec3::ZERO;
     let mut dv_camada = Vec3::ZERO;
     let (mut segura, mut no_solido) = (0.0f32, false);
@@ -1174,7 +1192,14 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
             if liquid_i && dist < ri * (1.0 + ADHESION_RANGE) {
                 no_solido = true;
                 // a pasta não desliza no fundo antes de ceder por dentro
-                let tau = adesao(mats, p.material[i], material).max(escoamento);
+                let mut tau = adesao(mats, p.material[i], material).max(escoamento);
+                let apoio = n.dot(-baixo);
+                if escoamento <= 0.0 && apoio > 0.0 {
+                    let u = (vi - vs).length();
+                    let fina = 2.0 * ri / altura();
+                    let viscoso = FILM_FRICTION * 2.0 * ri * fina * fina;
+                    tau += mi.density * apoio * u * (FILM_DRAG * raso * u + viscoso);
+                }
                 if tau > 0.0 {
                     let u = vi + dv - vs;
                     let vn = u.dot(n);
