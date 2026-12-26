@@ -280,7 +280,7 @@ fn k_shape_rest(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation
                 pd[i].damage = min(pd[i].damage + (eps - DAMAGE_IMPACT_STRAIN) * DAMAGE_IMPACT_STRAIN_RATE * h, 1.0);
             }
         }
-        pos[i] = vec4<f32>(pos[i].xyz + dev * s, 0.0);
+        pos[i] = vec4<f32>(pos[i].xyz + dev * s, pos[i].w);
     }
 }
 
@@ -439,5 +439,115 @@ fn k_vel_grupo(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_
         let p = gparts[gr.start + k];
         if (wa(p) <= 0.0 || group_of[p] != g) { continue; }
         delta[p] = vec4<f32>(delta[p].xyz + n * (solto.w / m) + cross(dw2, pos[p].xyz - origem - centro), delta[p].w);
+    }
+}
+
+// segura no lugar o corpo rígido apoiado em colisores parados enquanto o atrito basta
+// (solver/contact.rs::segurar_grupos)
+@compute @workgroup_size(GROUP_WG)
+fn k_vel_segura(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let t = lid.x;
+    let ordem = wid.x + wid.y * DISPATCH_X;
+    if (ordem >= P.n_groups) { return; }
+    if (t == 0u) { sh_active = select(0u, ctrl.live, ordem < atomicLoad(&ctrl.grupos)); }
+    if (workgroupUniformLoad(&sh_active) == 0u) { return; }
+    let g = frames[ordem].lista;
+    let gr = groups[g];
+    let origem = pos[gparts[gr.start]].xyz;
+    // atrito que sobrou, N·s
+    var a = vec4<f32>(0.0);
+    var b = vec4<f32>(0.0);
+    var c = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        let f = vec3<f32>(pos[p].w, prev[p].w, vel[p].w) / (w * h_de(kindb[p]));
+        let fl = length(f);
+        a = a + vec4<f32>(f, 1.0 / w);
+        b = b + vec4<f32>(delta[p].xyz / w, fl);
+        c = c + vec4<f32>((pos[p].xyz - origem) * fl, 0.0);
+    }
+    sh_a[t] = a;
+    sh_b[t] = b;
+    sh_c[t] = c;
+    workgroupBarrier();
+    tree3(t);
+    let teto = length(sh_a[0].xyz);
+    if (t == 0u) { sh_m = teto; }
+    if (workgroupUniformLoad(&sh_m) <= 0.0) { return; }
+    let n = sh_a[0].xyz / teto;
+    let m = sh_a[0].w;
+    let v = sh_b[0].xyz / m;
+    let ponto = sh_c[0].xyz / sh_b[0].w;
+    workgroupBarrier();
+    // centro de massa e quanto o apoio resiste a girar
+    a = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        let x = pos[p].xyz - origem;
+        let f = length(vec3<f32>(pos[p].w, prev[p].w, vel[p].w)) / (w * h_de(kindb[p]));
+        a = a + vec4<f32>(x / w, f * length(x - ponto));
+    }
+    sh_a[t] = a;
+    sh_b[t] = vec4<f32>(0.0);
+    sh_c[t] = vec4<f32>(0.0);
+    workgroupBarrier();
+    tree3(t);
+    let centro = sh_a[0].xyz / m;
+    let torce = sh_a[0].w;
+    workgroupBarrier();
+    a = vec4<f32>(0.0);
+    b = vec4<f32>(0.0);
+    c = vec4<f32>(0.0);
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        let w = wa(p);
+        if (w <= 0.0 || group_of[p] != g) { continue; }
+        let x = pos[p].xyz - origem - centro;
+        a = a + vec4<f32>(cross(x, delta[p].xyz), 0.0) / w;
+        b = b + vec4<f32>(x.y * x.y + x.z * x.z, x.x * x.x + x.z * x.z, x.x * x.x + x.y * x.y, 0.0) / w;
+        c = c + vec4<f32>(-x.x * x.y, -x.x * x.z, -x.y * x.z, 0.0) / w;
+    }
+    sh_a[t] = a;
+    sh_b[t] = b;
+    sh_c[t] = c;
+    workgroupBarrier();
+    tree3(t);
+    let diag = sh_b[0].xyz;
+    let fora = sh_c[0].xyz;
+    let volta = resolver_inercia(diag, fora, sh_a[0].xyz);
+    let braco = ponto - centro;
+    var u = v + cross(volta, braco);
+    u = u - n * dot(u, n);
+    let ul = length(u);
+    var dv = vec3<f32>(0.0);
+    var dw = vec3<f32>(0.0);
+    var resta = 1.0;
+    if (ul > 1e-9) {
+        let rumo = u / ul;
+        let alavanca = cross(braco, rumo);
+        let gira = resolver_inercia(diag, fora, alavanca);
+        let j = min(ul / (1.0 / m + dot(alavanca, gira)), teto);
+        dv = rumo * (j / m);
+        dw = gira * j;
+        resta = 1.0 - j / teto;
+    }
+    let gira_n = resolver_inercia(diag, fora, n);
+    let solto = dot(n, gira_n);
+    if (solto > 0.0) {
+        dw = dw + gira_n * clamp(dot(volta - dw, n) / solto, -torce * resta, torce * resta);
+    }
+    if (ruim(dv) || ruim(dw)) { return; }
+    for (var k = t; k < gr.count; k = k + GROUP_WG) {
+        let p = gparts[gr.start + k];
+        if (wa(p) <= 0.0 || group_of[p] != g) { continue; }
+        let d = dv + cross(dw, pos[p].xyz - origem - centro);
+        // (quem já estava parada também recebe: a média do corpo é que tem de parar)
+        let x = select(pos[p].xyz, prev[p].xyz, delta[p].w > 0.5);
+        delta[p] = vec4<f32>(delta[p].xyz - d, 0.0);
+        pos[p] = vec4<f32>(x - d * h_de(kindb[p]), 0.0);
     }
 }

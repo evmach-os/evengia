@@ -1623,3 +1623,93 @@ fn preparo_do_pulo_na_beirada() {
         assert!((d - espera).abs() < 1.1 * DT, "fora {fora}: {d} s");
     }
 }
+
+/// Ladeira de `graus` que desce para +X: o chão é plano e a gravidade, inclinada.
+fn ladeira(graus: f32) -> MundoRigido {
+    let (seno, cosseno) = graus.to_radians().sin_cos();
+    let mut m = MundoRigido::novo(Dimensao::D3, Vec3::new(seno, -cosseno, 0.0) * 9.81, 0.0);
+    m.criar(&CorpoDesc {
+        forma: Forma::Semiespaco { normal: Vec3::Y },
+        atrito: 0.5,
+        ..CorpoDesc::default()
+    })
+    .expect("chão");
+    m
+}
+
+#[test]
+fn caixa_na_ladeira_para_ou_desce_como_o_atrito_manda() {
+    for graus in [10.0f32, 20.0, 25.0, 30.0, 40.0] {
+        let mut m = ladeira(graus);
+        let c = m
+            .criar(&CorpoDesc {
+                movimento: Movimento::Dinamico,
+                forma: Forma::Caixa(Vec3::splat(0.25)),
+                posicao: Vec3::Y * 0.25,
+                massa: Some(50.0),
+                atrito: 0.5,
+                ..CorpoDesc::default()
+            })
+            .expect("caixa");
+        let estado = |m: &MundoRigido| m.estado(c).expect("caixa");
+        for _ in 0..30 {
+            m.passo(DT);
+        }
+        let v0 = estado(&m).velocidade.x;
+        for _ in 0..60 {
+            m.passo(DT);
+        }
+        let a = estado(&m).velocidade.x - v0;
+        for _ in 0..510 {
+            m.passo(DT);
+        }
+        let e = estado(&m);
+        let (seno, cosseno) = graus.to_radians().sin_cos();
+        let certa = 9.81 * (seno - 0.5 * cosseno);
+        println!(
+            "caixa a {graus} graus: {a:.3} m/s² (certo {:.3}), anda {:.4} m, dorme {}",
+            certa.max(0.0),
+            e.posicao.x,
+            e.dormindo
+        );
+        if certa < 0.0 {
+            assert!(e.posicao.x.abs() < 0.01 && e.dormindo, "{graus}: {e:?}");
+        } else {
+            assert!((a / certa - 1.0).abs() < 0.1, "{graus}: {a} {certa}");
+        }
+    }
+}
+
+#[test]
+fn carro_freado_na_ladeira_fica_parado_e_dorme() {
+    let mut ruins = Vec::new();
+    for graus in [10.0f32, 20.0, 30.0] {
+        // de frente, atravessado e de través
+        for rumo in [90.0f32, 0.0, 45.0] {
+            for frear in [1.0, 0.0] {
+                let mut m = ladeira(graus);
+                let (mut v, p) = carro(&mut m);
+                let q = Quat::from_rotation_y(rumo.to_radians());
+                m.teleportar(v.corpo, Vec3::Y * 0.7, q).expect("teleporte");
+                let e = EntradaVeiculo {
+                    frear,
+                    ..EntradaVeiculo::default()
+                };
+                dirigir(&mut m, &mut v, &p, e, 120);
+                let x0 = m.estado(v.corpo).expect("carro").posicao;
+                dirigir(&mut m, &mut v, &p, e, 600);
+                let s = m.estado(v.corpo).expect("carro");
+                let d = s.posicao - x0;
+                println!(
+                    "carro a {graus} graus, rumo {rumo}, freio {frear}: anda {:.2} mm em 10 s, dorme {}",
+                    d.length() * 1e3,
+                    s.dormindo
+                );
+                if frear > 0.0 && (d.length() > 0.01 || !s.dormindo) {
+                    ruins.push(format!("{graus} {rumo}: {d} {}", s.dormindo));
+                }
+            }
+        }
+    }
+    assert!(ruins.is_empty(), "{ruins:#?}");
+}

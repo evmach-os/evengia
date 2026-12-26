@@ -25,8 +25,12 @@ fn acumular(m: u32, c: Col, t: f32, ponto: vec3<f32>, j: vec3<f32>, contato: u32
     }
 }
 
+// o atrito que sobrou nos colisores parados
+var<private> firme: vec3<f32>;
+
 fn colidir(i: u32, x0: vec3<f32>, mu_i: f32) -> vec3<f32> {
     var x = x0;
+    firme = vec3<f32>(0.0);
     let ki = kindb[i];
     let liquid = (ki & K_LIQUID) != 0u;
     let h = h_de(ki);
@@ -38,6 +42,7 @@ fn colidir(i: u32, x0: vec3<f32>, mu_i: f32) -> vec3<f32> {
         let c = cols[k];
         if (col_longe(c, pv, x, r)) { continue; }
         x = resolver(c, x, pv, r, pair_friction(mu_i, mat_of(c.material).friction, liquid), sai, posta);
+        firme = firme + sobra_atrito;
     }
     for (var m = 0u; m < P.extra.x; m = m + 1u) {
         let c0 = cols[P.n_colliders + m];

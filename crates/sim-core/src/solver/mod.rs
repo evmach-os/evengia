@@ -205,6 +205,8 @@ pub struct SolverCache {
     // --- buffers de trabalho ---
     pub(crate) delta: Vec<Vec3>,
     pub(crate) goal: Vec<Vec3>,
+    /// Atrito estático que sobrou a cada partícula apoiada em colisor parado, m, na direção da normal.
+    pub(crate) firme: Vec<Vec3>,
     pub(crate) aero_force: Vec<Vec3>,
     pub(crate) face_force: Vec<Vec3>,
     pub(crate) pbf_lambda: Vec<f32>,
@@ -1585,6 +1587,8 @@ pub(crate) fn prepare_step(sim: &mut Sim) {
     cache.fluid = fluid::FluidNorm::new(planar);
     resize(&mut cache.delta, n, Vec3::ZERO);
     resize(&mut cache.goal, n, Vec3::ZERO);
+    resize(&mut cache.firme, n, Vec3::ZERO);
+    cache.firme.fill(Vec3::ZERO);
     resize(&mut cache.aero_force, n, Vec3::ZERO);
     resize(&mut cache.pbf_lambda, n, 0.0);
     resize(&mut cache.density, n, 0.0);

@@ -22,7 +22,7 @@ use crate::math::Aabb;
 use crate::particle::ParticleFlags;
 use crate::sim::{Dim, Sim};
 use glam::{Quat, Vec3};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 
 /// Inteiros por colisor móvel em `SolverCache::acum`: impulso (3), torque (3) e contatos.
 pub(crate) const ACUM_POR_COLISOR: usize = 7;
@@ -104,7 +104,8 @@ fn longe(sem_fundo: bool, c: &Aabb, a: Vec3, b: Vec3, r: f32) -> bool {
 /// Tira a partícula de um colisor, com atrito de Coulomb. `prev` é a posição do começo do subpasso
 /// levada pelo movimento do colisor. Da sobreposição que já havia nela só a fração `sai` se desfaz neste subpasso
 /// (ver [`DEPENETRATION_RATE`]). Quem foi `posta` ali dentro não é segura por essa saída: o atrito dela vale só pelo
-/// que entrou no subpasso, que é o que o peso e as pancadas apertam. Devolve `true` se tocou.
+/// que entrou no subpasso, que é o que o peso e as pancadas apertam. Devolve, se tocou, o que ainda sobra do atrito
+/// estático (m, na direção da normal): zero para quem desliza e para quem foi `posta`.
 #[inline]
 fn resolver(
     x: &mut Vec3,
@@ -114,13 +115,13 @@ fn resolver(
     sai: f32,
     posta: bool,
     forma: &impl Superficie,
-) -> bool {
+) -> Option<Vec3> {
     if forma.fora_de_alcance(*x) {
-        return false;
+        return None;
     }
     let (dist, n) = forma.contato_continuo(prev, *x);
     if dist >= r {
-        return false;
+        return None;
     }
     let mut pen = r - dist;
     let mut aperta = pen;
@@ -141,7 +142,8 @@ fn resolver(
             *x -= dt * (mu_k * aperta / tl).min(1.0);
         }
     }
-    true
+    let sobra = if posta { 0.0 } else { mu_s * aperta - tl };
+    Some(n * sobra.max(0.0))
 }
 
 /// Colisores parados que cada partícula pode alcançar no passo. As partículas são juntadas em células de
@@ -267,7 +269,8 @@ fn colidir(
     mu_i: f32,
     h: f32,
     mut reage: impl FnMut(&ColPasso, Vec3, Vec3),
-) {
+) -> Vec3 {
+    let mut firme = Vec3::ZERO;
     let (prev, r, k) = (
         sim.particles.prev[i],
         sim.particles.radius[i],
@@ -293,12 +296,13 @@ fn colidir(
         q += 1;
         let (c, m) = (&sim.colliders[k], &sim.sono.marcas[k]);
         if !longe(sem_fundo(&c.shape), &m.caixa, prev, *x, r)
-            && resolver(x, prev, r, mu(c.material), sai, posta, &c.shape)
-            && lista.is_some()
-            && perto.de(i, prev, *x).is_none()
+            && let Some(sobra) = resolver(x, prev, r, mu(c.material), sai, posta, &c.shape)
         {
-            // empurrada para fora da caixa da lista: confere todos os seguintes
-            (lista, q) = (None, k + 1);
+            firme += sobra;
+            if lista.is_some() && perto.de(i, prev, *x).is_none() {
+                // empurrada para fora da caixa da lista: confere todos os seguintes
+                (lista, q) = (None, k + 1);
+            }
         }
     }
     for c in &sim.cache.cols[(k & K_RAPIDA != 0) as usize] {
@@ -307,10 +311,11 @@ fn colidir(
             continue;
         }
         let antes = *x;
-        if resolver(x, p, r, mu(c.material), 1.0, false, &c.forma) {
+        if resolver(x, p, r, mu(c.material), 1.0, false, &c.forma).is_some() {
             reage(c, *x, *x - antes);
         }
     }
+    firme
 }
 
 /// Chama `f(distância, normal)` para os colisores a menos de `alcance` de `x`, os parados e depois os
@@ -628,15 +633,17 @@ pub(crate) fn solve_contacts(sim: &mut Sim, sub: Sub) {
     sim.cache.delta = delta;
 }
 
-/// Soma as correções e projeta nos colisores. `pbf`: segunda projeção do subpasso, só dos líquidos e
-/// sem atrito (o PBF acabou de empurrá-los, talvez para dentro de uma parede).
+/// Soma as correções e projeta nos colisores, e guarda em `cache.firme` o atrito que sobrou a cada partícula de corpo
+/// rígido. `pbf`: segunda projeção do subpasso, só dos líquidos e sem atrito (o PBF acabou de empurrá-los, talvez para dentro de uma parede).
 pub(crate) fn aplicar_e_colidir(sim: &mut Sim, sub: Sub, delta: &[Vec3], pbf: bool) {
     let is2d = sim.config.dim == Dim::D2;
     let pz = sim.config.plane_z;
     let mut pos = std::mem::take(&mut sim.particles.pos);
     let mut acum = std::mem::take(&mut sim.cache.acum);
+    let mut firme = std::mem::take(&mut sim.cache.firme);
     {
         let s: &Sim = sim;
+        let firme = SlicePtr::new(&mut firme);
         let acum = atomicos(&mut acum);
         let (w, kind, info) = (&s.cache.w, &s.cache.kind, &s.cache.info);
         let inv_mass = &s.particles.inv_mass;
@@ -648,13 +655,17 @@ pub(crate) fn aplicar_e_colidir(sim: &mut Sim, sub: Sub, delta: &[Vec3], pbf: bo
             *x += delta[i];
             if !sem_colisor && kind[i] & K_GRID != 0 {
                 let mu = if pbf { 0.0 } else { info[i].mu };
-                colidir(s, x, i, mu, sub.de(kind[i]), |c, ponto, dx| {
+                let sobra = colidir(s, x, i, mu, sub.de(kind[i]), |c, ponto, dx| {
                     // a troca com líquidos vem da pressão e do arrasto (`flutuacao`)
                     if kind[i] & K_LIQUID == 0 {
                         let j = dx * (-1.0 / (inv_mass[i] * sub.de(kind[i])));
                         acumular(acum, c, ponto, j, true);
                     }
                 });
+                if !pbf {
+                    // SAFETY: cada índice uma vez.
+                    unsafe { *firme.get(i) = sobra };
+                }
             }
             if is2d {
                 x.z = pz;
@@ -669,6 +680,7 @@ pub(crate) fn aplicar_e_colidir(sim: &mut Sim, sub: Sub, delta: &[Vec3], pbf: bo
     }
     sim.particles.pos = pos;
     sim.cache.acum = acum;
+    sim.cache.firme = firme;
 }
 
 /// Quanto tirar da velocidade `v` de um corpo que saiu de sobreposições a `saiu` m/s: o que ele ganhou nesse rumo
@@ -693,10 +705,10 @@ fn devolver(v: Vec3, antes: Vec3, saiu: Vec3, do_outro: f32) -> Vec3 {
 ///
 /// `mexe` diz, por grupo, se algum membro está marcado ou foi tirado de algum lugar: nos outros não há o que fazer, e
 /// percorrer todos os corpos acordados a cada subpasso custava até 3% do passo.
-fn devolver_grupos(sim: &Sim, out: &mut [VelOut], mexe: &[AtomicBool]) {
+fn devolver_grupos(sim: &Sim, out: &mut [VelOut], mexe: &[AtomicU8]) {
     let (p, cache) = (&sim.particles, &sim.cache);
     for &(g, _) in &cache.grupos {
-        if !mexe[g as usize].load(Ordering::Relaxed) {
+        if mexe[g as usize].load(Ordering::Relaxed) & SAI == 0 {
             continue;
         }
         let grupo = &sim.constraints.shape[g as usize];
@@ -779,6 +791,99 @@ fn devolver_grupos(sim: &Sim, out: &mut [VelOut], mexe: &[AtomicBool]) {
             for k in membros() {
                 out[k].v += n * (p_solto / m) + dw.cross(p.pos[k] - origem - centro);
             }
+        }
+    }
+}
+
+/// Marcas de cada corpo rígido em [`update_velocities`]: sai de uma sobreposição, e tem apoio que não desliza.
+const SAI: u8 = 1;
+const FIRME: u8 = 2;
+
+/// Segura no lugar o corpo rígido apoiado em colisores parados enquanto o atrito basta.
+///
+/// O atrito de cada partícula só para a que toca, e a forma reparte essa parada com as outras: por subpasso o corpo
+/// perdia só a parte do movimento que cabe à camada de baixo, e numa ladeira descia para sempre, tanto mais depressa
+/// quanto menos partículas tocassem. Aqui o que falta para o apoio parar é dado ao corpo inteiro, como um impulso no
+/// meio do apoio e um giro em torno da normal, até o que sobra do atrito estático das partículas que não deslizam.
+/// Tombar, rolar e sair do chão não mudam.
+///
+/// Quem ainda está saindo de onde foi posto não é seguro: a camada que sai não diz quanto o peso aperta.
+fn segurar_grupos(sim: &mut Sim, sub: Sub, out: &mut [VelOut], mexe: &[AtomicU8]) {
+    let (p, cache) = (&mut sim.particles, &sim.cache);
+    for &(g, _) in &cache.grupos {
+        if mexe[g as usize].load(Ordering::Relaxed) & FIRME == 0 {
+            continue;
+        }
+        let grupo = &sim.constraints.shape[g as usize];
+        let membros = || {
+            let dele = |&k: &usize| cache.w[k] > 0.0 && cache.group_of[k] == g;
+            grupo.particles.iter().map(|&k| k as usize).filter(dele)
+        };
+        let origem = p.pos[grupo.particles[0] as usize];
+        let (mut m, mut peso) = (0.0f32, 0.0f32);
+        let (mut v, mut aperta) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut centro, mut ponto) = (Vec3::ZERO, Vec3::ZERO);
+        for k in membros() {
+            let (mk, x) = (1.0 / cache.w[k], p.pos[k] - origem);
+            // N·s
+            let f = cache.firme[k] * (mk / sub.de(cache.kind[k]));
+            let fl = f.length();
+            m += mk;
+            v += out[k].v * mk;
+            aperta += f;
+            centro += x * mk;
+            ponto += x * fl;
+            peso += fl;
+        }
+        let teto = aperta.length();
+        if teto <= 0.0 {
+            continue;
+        }
+        let (n, v, centro) = (aperta / teto, v / m, centro / m);
+        let ponto = ponto / peso;
+        let (mut l, mut torce) = (Vec3::ZERO, 0.0f32);
+        let (mut diag, mut fora) = (Vec3::ZERO, Vec3::ZERO);
+        for k in membros() {
+            let (mk, x) = (1.0 / cache.w[k], p.pos[k] - origem - centro);
+            l += x.cross(out[k].v) * mk;
+            let q = x * x;
+            diag += Vec3::new(q.y + q.z, q.x + q.z, q.x + q.y) * mk;
+            fora -= Vec3::new(x.x * x.y, x.x * x.z, x.y * x.z) * mk;
+            let f = cache.firme[k].length();
+            if f > 0.0 {
+                torce += f * (mk / sub.de(cache.kind[k])) * (x + centro - ponto).length();
+            }
+        }
+        let giro = resolver_inercia(diag, fora, l);
+        let braco = ponto - centro;
+        let u = v + giro.cross(braco);
+        let u = u - n * u.dot(n);
+        let ul = u.length();
+        let (mut dv, mut dw, mut resta) = (Vec3::ZERO, Vec3::ZERO, 1.0);
+        if ul > 1e-9 {
+            let t = u / ul;
+            let a = braco.cross(t);
+            let gira = resolver_inercia(diag, fora, a);
+            let j = (ul / (1.0 / m + a.dot(gira))).min(teto);
+            (dv, dw, resta) = (t * (j / m), gira * j, 1.0 - j / teto);
+        }
+        let gira = resolver_inercia(diag, fora, n);
+        let solto = n.dot(gira);
+        if solto > 0.0 {
+            let teto = torce * resta;
+            dw += gira * ((giro - dw).dot(n) / solto).clamp(-teto, teto);
+        }
+        if !(dv.is_finite() && dw.is_finite()) {
+            continue;
+        }
+        for k in membros() {
+            let d = dv + dw.cross(p.pos[k] - origem - centro);
+            // (quem já estava parada também recebe: a média do corpo é que tem de parar)
+            if std::mem::take(&mut out[k].parada) {
+                p.pos[k] = p.prev[k];
+            }
+            out[k].v -= d;
+            p.pos[k] -= d * sub.de(cache.kind[k]);
         }
     }
 }
@@ -1267,8 +1372,8 @@ pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
         let n = out.len();
         let o = SlicePtr::new(&mut out);
         // SAFETY: cada índice uma vez.
-        let mexe: Vec<AtomicBool> = (s.constraints.shape.iter())
-            .map(|_| AtomicBool::new(false))
+        let mexe: Vec<AtomicU8> = (s.constraints.shape.iter())
+            .map(|_| AtomicU8::new(0))
             .collect();
         por_ativa(&s.cache, n, sub, super::PAR_HEAVY, |i| {
             let novo = velocity_gather(s, i, sub, acum);
@@ -1276,14 +1381,17 @@ pub(crate) fn update_velocities(sim: &mut Sim, sub: Sub) {
             if marcada {
                 marcadas.store(true, Ordering::Relaxed);
             }
-            if (marcada || novo.saiu != Vec3::ZERO)
+            let sai = u8::from(marcada || novo.saiu != Vec3::ZERO) * SAI;
+            let marca = sai | (u8::from(s.cache.firme[i] != Vec3::ZERO) * FIRME);
+            if marca != 0
                 && let Some(m) = (s.cache.group_of.get(i)).and_then(|&g| mexe.get(g as usize))
             {
-                m.store(true, Ordering::Relaxed);
+                m.fetch_or(marca, Ordering::Relaxed);
             }
             unsafe { *o.get(i) = novo };
         });
         devolver_grupos(s, &mut out, &mexe);
+        segurar_grupos(sim, sub, &mut out, &mexe);
     }
     let p = &mut sim.particles;
     let cache = &mut sim.cache;

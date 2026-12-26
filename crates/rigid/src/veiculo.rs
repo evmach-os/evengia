@@ -275,17 +275,22 @@ impl Veiculo {
             } else {
                 ao_longo.cross(a.normal).normalize_or_zero()
             };
+            // parado, segura também o que a gravidade vai dar neste passo: cancelar só a velocidade que já existe deixaria
+            // o carro descer a ladeira devagar para sempre
+            let devagar = v.dot(ao_longo).hypot(v.dot(lado)) < 0.3;
+            let preso = parado && motor == 0.0 && devagar;
+            let freia = if preso { v + m.gravidade() * dt } else { v };
             let vl = v.dot(ao_longo);
             let mut longo = if r.tracao { motor / tracao * dt } else { 0.0 };
             // freio, resistência ao rolamento e carro parado seguro no lugar
-            let segura = if motor == 0.0 && vl.abs() < 0.3 && parado {
+            let segura = if preso {
                 parte * 9.81 * p.aderencia * r.aderencia * dt
             } else {
                 parte * 0.15 * dt
             };
             let trava = freio / n * dt + if motor == 0.0 { segura } else { 0.0 };
-            longo += (-vl * parte).clamp(-trava, trava);
-            let lateral = -v.dot(lado) * parte * CORRECAO;
+            longo += (-freia.dot(ao_longo) * parte).clamp(-trava, trava);
+            let lateral = -freia.dot(lado) * parte * if preso { 1.0 } else { CORRECAO };
 
             let mut atrito = ao_longo * longo + lado * lateral;
             let limite = p.aderencia * r.aderencia.max(0.0) * normal;

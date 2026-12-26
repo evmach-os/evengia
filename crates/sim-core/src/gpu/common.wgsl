@@ -943,8 +943,12 @@ fn col_longe(c: Col, a: vec3<f32>, b: vec3<f32>, r: f32) -> bool {
     return any(lo > c.hi.xyz) || hi.x < c.lo.x || hi.z < c.lo.z || (hi.y < c.lo.y && c.kind != 4u);
 }
 
+// atrito estático que sobrou na última chamada de `resolver`, m, na direção da normal
+var<private> sobra_atrito: vec3<f32>;
+
 // tira `x` de um colisor, com atrito (solver/contact.rs::resolver)
 fn resolver(c: Col, x0: vec3<f32>, prevp: vec3<f32>, r: f32, mu_k: f32, sai: f32, posta: bool) -> vec3<f32> {
+    sobra_atrito = vec3<f32>(0.0);
     let s = collider_contact(c, prevp, x0);
     if (s.x >= r) { return x0; }
     let n = s.yzw;
@@ -967,6 +971,7 @@ fn resolver(c: Col, x0: vec3<f32>, prevp: vec3<f32>, r: f32, mu_k: f32, sai: f32
             x = x - dt * min(mu_k * aperta / tl, 1.0);
         }
     }
+    if (!posta) { sobra_atrito = n * max(mu_s * aperta - tl, 0.0); }
     return x;
 }
 
@@ -1000,9 +1005,9 @@ fn margem(r: f32, k: u32) -> f32 {
 }
 
 // soma à posição só de partículas móveis (partículas fixas podem estar em várias restrições
-// da mesma cor e nunca são escritas)
+// da mesma cor e nunca são escritas); o `w` guarda o atrito que sobrou (k_contact_apply)
 fn add_pos(i: u32, d: vec3<f32>, w: f32) {
     if (w > 0.0) {
-        pos[i] = vec4<f32>(pos[i].xyz + d, 0.0);
+        pos[i] = vec4<f32>(pos[i].xyz + d, pos[i].w);
     }
 }

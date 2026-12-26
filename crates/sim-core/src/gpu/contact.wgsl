@@ -168,9 +168,14 @@ fn k_contact_apply(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
     if (i >= P.n) { return; }
     if (wa(i) <= 0.0) { return; }
     var x = pos[i].xyz + delta[i].xyz;
+    var sobra = vec3<f32>(0.0);
     if ((kindb[i] & K_GRID) != 0u) {
         x = colidir(i, x, particle_mu(mat_of(pd[i].material), pd[i].moisture));
+        sobra = firme;
     }
     if (P.dim2 != 0u) { x.z = P.plane_z; }
-    pos[i] = vec4<f32>(x, 0.0);
+    // o atrito que sobrou vai até o fim do subpasso nos `w` livres (k_vel_segura)
+    pos[i] = vec4<f32>(x, sobra.x);
+    prev[i].w = sobra.y;
+    vel[i].w = sobra.z;
 }

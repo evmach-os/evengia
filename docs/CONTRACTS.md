@@ -129,6 +129,12 @@ posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separ
 é igual dos dois lados, e o atrito segue o da sobreposição inteira. Ela acaba quando os corpos se separam, ou junto com
 `POSTA`. Batida comum nunca a ganha e segue como antes.
 
+**Corpo parado na ladeira fica parado.** O atrito com colisores parados age em cada partícula que toca, e o que ele não
+consegue passar à forma rígida é completado no corpo inteiro no fim do subpasso, até o que sobra do atrito estático do
+apoio (`segurar_grupos`, `k_vel_segura`). Abaixo do ângulo de atrito o corpo não desce e dorme; acima, desliza com o
+atrito de cada partícula, e tombar e rolar não mudam. Vale para colisor parado e corpo sem a marca `POSTA`: quem acabou de
+ser posto só é seguro depois que ela acaba. Veículo do `rigid` sem comando segura também o que a gravidade lhe dará no passo.
+
 Limites conhecidos, medidos em 25 e 26/12/2026:
 
 - um colisor criado em cima de um corpo que já existia não marca o corpo;
@@ -145,7 +151,8 @@ Limites conhecidos, medidos em 25 e 26/12/2026:
   passa de 0,1 mm;
 - num subpasso, pelo mesmo motivo, CPU e GPU podem diferir 0,96 m/s numa partícula e 0,0008 m/s no giro do corpo, dentro
   do que a CPU difere dela mesma (3 e 0,006 m/s); a velocidade média difere menos de 0,0001;
-- parado numa rampa de 20 graus com atrito 1, um corpo desce 126 mm em 3 s com 4 subpassos e 23 com 24, com ou sem marca.
+- parado numa ladeira que o atrito segura, um corpo rígido acordado ainda desce até 0,8 mm por segundo com 4 subpassos; com o
+  sono ligado ele dorme em menos de 1 s. Folha solta que balança pode manter acordada a árvore caída.
 
 **Batida em água.** Quem bate a mais de `wake_speed` numa gota que dorme passa por ela naquele passo e a acorda; ela
 responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
