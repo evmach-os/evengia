@@ -46,6 +46,9 @@ impl ParticleFlags {
     /// Granular que escoa como líquido (lama, lodo). Mantido pelo solver com histerese: entra em
     /// [`crate::FLUIDITY_LIQUID`] e só sai abaixo de [`crate::material::FLUIDITY_SOLID`].
     pub const FLUIDA: Self = Self(1 << 8);
+    /// Fica no `Sim` em que está: os níveis de detalhe não a recolhem (a água de um rio em volta do jogador e o que
+    /// ela leva). Quem a pôs é que a tira.
+    pub const MANTIDA: Self = Self(1 << 9);
     /// Foi posta onde está (criada, editada, região despertada), e não chegou lá andando: se estiver dentro de um
     /// colisor parado, sair dele não lhe dá velocidade. Daqui para cima, os subpassos que ainda faltam para a marca
     /// acabar (1 s); com todos os bits ligados, o solver ainda não conferiu se ela está dentro de algum.

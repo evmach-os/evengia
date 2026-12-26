@@ -197,6 +197,9 @@ fn classify_particles(
         let k = i as usize;
         let f = p.flags[k];
         let b = p.body[k];
+        if !opts.whole_sim && f.contains(ParticleFlags::MANTIDA) {
+            continue;
+        }
         if b.is_some() {
             let (in_region, important) = body_inside.get(&b).copied().unwrap_or((false, false));
             if !in_region {
@@ -322,7 +325,8 @@ fn accumulate_loose(
     burning_area
 }
 
-/// Partículas que pertencem à região: soltas pela posição, de corpos pelo centro do corpo.
+/// Partículas que pertencem à região: soltas pela posição, de corpos pelo centro do corpo. As
+/// [`ParticleFlags::MANTIDA`] não pertencem a nenhuma.
 pub fn particles_of_region(region: &Region, sim: &Sim) -> Vec<u32> {
     let p = &sim.particles;
     let mut centers: BTreeMap<BodyId, (Vec3, u32)> = BTreeMap::new();
@@ -346,7 +350,7 @@ pub fn particles_of_region(region: &Region, sim: &Sim) -> Vec<u32> {
             } else {
                 p.pos[k]
             };
-            region.bounds.contains(at)
+            !p.flags[k].contains(ParticleFlags::MANTIDA) && region.bounds.contains(at)
         })
         .collect()
 }

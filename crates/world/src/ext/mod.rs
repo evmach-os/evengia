@@ -25,6 +25,7 @@ pub mod mata;
 pub mod materiais;
 pub mod repouso;
 pub mod rigidos;
+pub mod rio;
 
 use crate::scene::SceneGame;
 use crate::world::WorldExtension;
@@ -50,6 +51,8 @@ pub struct DefaultExtensions {
     pub repouso: bool,
     /// Matas por área (`"mata"`).
     pub mata: bool,
+    /// Rios com água simulada perto de quem passa (`"rio"`).
+    pub rio: bool,
 }
 
 impl Default for DefaultExtensions {
@@ -69,6 +72,7 @@ impl DefaultExtensions {
             lod: true,
             repouso: true,
             mata: true,
+            rio: true,
         }
     }
 
@@ -83,6 +87,7 @@ impl DefaultExtensions {
             lod: false,
             repouso: false,
             mata: false,
+            rio: false,
         }
     }
 }
@@ -109,6 +114,10 @@ pub(crate) fn default_extensions<G: SceneGame>(
     }
     if quais.rigidos {
         v.push(Box::new(rigidos::RigidosExtension::new()));
+    }
+    // antes dos níveis de detalhe: numa era, a água do rio some antes de tudo virar agregado
+    if quais.rio {
+        v.push(Box::new(rio::RioExtension::new()));
     }
     if quais.lod {
         v.push(Box::new(lod::LodExtension::new(lod.clone(), raiz)));

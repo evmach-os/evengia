@@ -24,6 +24,7 @@ use crate::clock::WorldClock;
 use crate::ext::lod::LodRegionView;
 use crate::ext::mata::{self, MataExtension, Plantio};
 use crate::ext::repouso::{self, Balanco, RepousoExtension};
+use crate::ext::rio::{RioExtension, TrechoVivo};
 use crate::scene::{
     EmissorDef, EntityKind, LightDef, ModeloDef, SceneEntity, SceneGame, SpriteDef,
 };
@@ -619,6 +620,8 @@ pub struct QuadroMundo {
     pub posicoes_gpu: Option<Versao<PosicoesGpu>>,
     /// Partículas das regiões reduzidas.
     pub reduzidas: Vec<RegiaoReduzida>,
+    /// Trechos de rio com água simulada, que está entre as partículas: o rio desenhado abre espaço para ela.
+    pub rios: Vec<TrechoVivo>,
     /// Entidades (parte que raramente muda).
     pub entidades: Versao<EntidadesQuadro>,
     /// Estado de cada entidade, na ordem de `entidades`.
@@ -1200,6 +1203,7 @@ pub struct Publicador {
     fora: Versao<BTreeMap<String, ForaDoSim>>,
     fora_sig: Option<u64>,
     reduzidas: BTreeMap<sim_lod::RegionCoord, RegiaoReduzida>,
+    rios: Vec<TrechoVivo>,
     /// Entidades só de cenário: a revisão muda só quando a lista delas muda.
     cenario: Versao<Vec<String>>,
     /// Revisão de `entidades` em que `cenario` foi conferido.
@@ -1281,6 +1285,7 @@ impl Publicador {
             fora: Versao::default(),
             fora_sig: None,
             reduzidas: BTreeMap::new(),
+            rios: Vec::new(),
             cenario: Versao::default(),
             cenario_visto: 0,
             fora_cenario: None,
@@ -1310,6 +1315,7 @@ impl Publicador {
     pub fn saltar(&mut self) {
         self.sessao = nova_sessao();
         self.reduzidas.clear();
+        self.rios.clear();
     }
 
     /// Monta o quadro do estado atual e o publica. `jogo` é o estado do jogo, já tipado.
@@ -1324,6 +1330,9 @@ impl Publicador {
         self.atualizar_compartilhados(w);
         self.custo.conferir_ms = ms(t0);
         self.atualizar_reduzidas(w);
+        self.rios.clear();
+        self.rios
+            .extend(w.extension::<RioExtension>().and_then(|r| r.vivo()));
         let livre = self
             .rodizio
             .iter_mut()
@@ -1622,6 +1631,7 @@ impl Publicador {
             q.particulas.copiar(&sim.particles);
             q.reduzidas.clear();
             q.reduzidas.extend(self.reduzidas.values().cloned());
+            q.rios.clone_from(&self.rios);
             self.preencher_estados(w, q);
             self.preencher_instancias(w, q);
         } else {
@@ -1630,6 +1640,7 @@ impl Publicador {
                 s.spawn(|_| particulas.copiar(&sim.particles));
                 q.reduzidas.clear();
                 q.reduzidas.extend(self.reduzidas.values().cloned());
+                q.rios.clone_from(&self.rios);
                 self.preencher_estados(w, q);
                 self.preencher_instancias(w, q);
             });

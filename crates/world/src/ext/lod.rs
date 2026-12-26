@@ -94,7 +94,10 @@ use glam::{Quat, Vec2, Vec3};
 use materials::{MaterialRegistry, RuleSet, TransitionEngine};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sim_core::{Aabb, BodyId, Collider, DetRng, Dim, Motor, Phase, Sim, StaticCollider, Transform};
+use sim_core::{
+    Aabb, BodyId, Collider, DetRng, Dim, Motor, ParticleFlags, Phase, Sim, StaticCollider,
+    Transform,
+};
 use sim_lod::{
     AggregateOptions, AggregateWorld, ClimateSource, DisaggregateOptions, DisaggregateReport,
     Ledger, LodContext, LodLevel, LodPolicy, LodReport, PopulationGroup, PopulationHooks,
@@ -1680,6 +1683,9 @@ impl Estado {
         let mut ultima: Option<(RegionCoord, LodLevel)> = None;
         let mut novas_longe: BTreeSet<RegionCoord> = BTreeSet::new();
         for i in sim.particles.alive() {
+            if sim.particles.flags[i as usize].contains(ParticleFlags::MANTIDA) {
+                continue;
+            }
             let c = self.grid.coord_of(sim.particles.pos[i as usize]);
             let nivel = match ultima {
                 Some((uc, l)) if uc == c => Some(l),

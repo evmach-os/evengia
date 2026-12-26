@@ -88,6 +88,8 @@ fn do_gerador(tipo: &str, p: &Value) -> Vec<Desconhecido> {
             "pontos",
             "larguras",
             "profundidade",
+            "corrente",
+            "janela",
             "meia",
         ]),
         "arquivo" => lista(&["caminho"]),

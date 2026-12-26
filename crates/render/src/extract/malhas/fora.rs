@@ -51,6 +51,7 @@ use rayon::prelude::*;
 use sim_core::{Aabb, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use world::ext::rio::TrechoVivo;
 use world::quadro::{EntidadeQuadro, ForaDoSim, QuadroMundo};
 use world::{EntityKind, SceneEntity};
 
@@ -171,10 +172,13 @@ pub(super) struct Fora {
     /// Maior falta de orçamento já avisada no registro.
     avisadas: usize,
     tabela: Option<(u64, Arc<Tabela>)>,
-    aguas: Option<((u64, u64), Vec<Arc<SurfaceMesh>>)>,
+    aguas: Option<(ChaveDasAguas, Vec<Arc<SurfaceMesh>>)>,
     /// Águas de cenário: entidade e superfície.
     aguas_cenario: Option<((u64, u64), Vec<(String, Arc<SurfaceMesh>)>)>,
 }
+
+/// Entidades, o que está fora do `Sim` e os trechos de rio com água simulada.
+type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>);
 
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
 pub(super) struct Tabela {
@@ -798,7 +802,7 @@ impl Fora {
     /// `so_cenario`: o que saiu do `Sim` pela distância fica de fora.
     pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>, so_cenario: bool) {
         let q = c.q;
-        let revs = (q.entidades.revisao, q.fora.revisao);
+        let revs = (q.entidades.revisao, q.fora.revisao, q.rios.clone());
         if self.aguas.as_ref().is_none_or(|(r, _)| *r != revs) {
             let v = aguas_adormecidas(q, s.cena.liquid_style);
             self.aguas = Some((revs, v.into_iter().map(Arc::new).collect()));
@@ -1336,28 +1340,34 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
                     .unwrap_or_default();
                 let largura =
                     |i: usize| larg.get(i).or(larg.last()).copied().unwrap_or(2.0).max(0.2);
-                let base = vs.len() as u32;
-                for (i, p) in pts.iter().enumerate() {
-                    let a = pts[i.saturating_sub(1)];
-                    let b = pts[(i + 1).min(pts.len() - 1)];
-                    let dir = glam::Vec2::new(b.x - a.x, b.z - a.z).normalize_or(glam::Vec2::X);
-                    let lado = glam::Vec2::new(-dir.y, dir.x) * (largura(i) * 0.5);
-                    for s in [-1.0f32, 1.0] {
-                        vs.push(SurfaceVertex {
-                            position: [p.x + lado.x * s, p.y, p.z + lado.y * s],
-                            normal: cima,
-                        });
+                let rio: Vec<(Vec3, f32)> = (pts.iter().enumerate())
+                    .map(|(i, p)| (*p, largura(i)))
+                    .collect();
+                let vivo = q.rios.iter().find(|r| r.id == e.id).map(|r| (r.de, r.ate));
+                for pts in fora_do_trecho(&rio, vivo) {
+                    let base = vs.len() as u32;
+                    for (i, (p, l)) in pts.iter().enumerate() {
+                        let a = pts[i.saturating_sub(1)].0;
+                        let b = pts[(i + 1).min(pts.len() - 1)].0;
+                        let dir = glam::Vec2::new(b.x - a.x, b.z - a.z).normalize_or(glam::Vec2::X);
+                        let lado = glam::Vec2::new(-dir.y, dir.x) * (l * 0.5);
+                        for s in [-1.0f32, 1.0] {
+                            vs.push(SurfaceVertex {
+                                position: [p.x + lado.x * s, p.y, p.z + lado.y * s],
+                                normal: cima,
+                            });
+                        }
                     }
-                }
-                for i in 0..pts.len() as u32 - 1 {
-                    let (a0, a1, b0, b1) = (
-                        base + 2 * i,
-                        base + 2 * i + 1,
-                        base + 2 * i + 2,
-                        base + 2 * i + 3,
-                    );
-                    // dois triângulos, os dois lados (a ordem depende do sentido do rio)
-                    is.extend([a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0]);
+                    for i in 0..pts.len() as u32 - 1 {
+                        let (a0, a1, b0, b1) = (
+                            base + 2 * i,
+                            base + 2 * i + 1,
+                            base + 2 * i + 2,
+                            base + 2 * i + 3,
+                        );
+                        // dois triângulos, os dois lados (a ordem depende do sentido do rio)
+                        is.extend([a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0]);
+                    }
                 }
             }
             _ => {}
@@ -1371,6 +1381,41 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
         indices: is,
         style: estilo,
     }]
+}
+
+/// Os pedaços de um rio (meio e largura de cada ponto) fora do trecho com água simulada, em metros ao longo dele.
+fn fora_do_trecho(rio: &[(Vec3, f32)], vivo: Option<(f32, f32)>) -> Vec<Vec<(Vec3, f32)>> {
+    let Some((de, ate)) = vivo else {
+        return vec![rio.to_vec()];
+    };
+    let (mut antes, mut depois) = (Vec::new(), Vec::new());
+    let mut s = 0.0f32;
+    for (k, &(p, l)) in rio.iter().enumerate() {
+        if k > 0 {
+            let (a, la) = rio[k - 1];
+            let passo = glam::Vec2::new(p.x - a.x, p.z - a.z).length();
+            let em = |x: f32| {
+                let t = (x - s) / passo.max(1e-6);
+                (a.lerp(p, t), la + (l - la) * t)
+            };
+            if s < de && s + passo >= de {
+                antes.push(em(de));
+            }
+            if s < ate && s + passo >= ate {
+                depois.push(em(ate));
+            }
+            s += passo;
+        }
+        if s < de {
+            antes.push((p, l));
+        } else if s > ate {
+            depois.push((p, l));
+        }
+    }
+    [antes, depois]
+        .into_iter()
+        .filter(|x| x.len() > 1)
+        .collect()
 }
 
 /// Triangulação de um polígono simples por orelhas (índices no polígono).
@@ -1508,5 +1553,22 @@ mod testes {
         assert_eq!((s.objetos.len(), s.poses.len()), (12, 12));
         let malhas: BTreeSet<u64> = s.objetos.iter().map(|o| o.malha.revisao()).collect();
         assert_eq!(malhas.len(), 2);
+    }
+
+    #[test]
+    fn rio_abre_espaco_para_o_trecho_simulado() {
+        let rio: Vec<(Vec3, f32)> = (0..5)
+            .map(|k| (Vec3::X * (k as f32 * 8.0), 4.0 + k as f32))
+            .collect();
+        assert_eq!(fora_do_trecho(&rio, None), vec![rio.clone()]);
+        let x = |v: &[(Vec3, f32)]| v.iter().map(|p| p.0.x).collect::<Vec<_>>();
+        let p = fora_do_trecho(&rio, Some((10.0, 24.0)));
+        assert_eq!(
+            p.iter().map(|v| x(v)).collect::<Vec<_>>(),
+            [vec![0.0, 8.0, 10.0], vec![24.0, 32.0]]
+        );
+        assert!((p[0][2].1 - 5.25).abs() < 1e-5);
+        // trecho na ponta: sobra um pedaço só
+        assert_eq!(fora_do_trecho(&rio, Some((-1.0, 12.0))).len(), 1);
     }
 }

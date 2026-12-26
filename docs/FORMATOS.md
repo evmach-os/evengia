@@ -311,7 +311,7 @@ Tipos (`kind`, `world::EntityKind`):
 | `arvore_cenario` | os de `arvore`, mais `colisor` (padrão `true`: segura corpos e câmera pelo tronco; `false` = só desenho) | a mesma árvore só no desenho, sem partículas: balança com o vento, mas não corta, não queima e não cai. As de mesmos parâmetros partilham a malha: numa mata, poucas idades e sementes, e a variedade por giro e escala. Só aqui a `especie` aceita também `Coqueiro` (estipe curvo com anéis, folhas longas e cocos; valem `idade_anos`, `seed`, `folhas` e os materiais de casca e folha): na `arvore`, ela é erro no `validar` |
 | `mata` | `generators::mata::MataParams` (abaixo) | milhares de árvores de cenário numa entidade só, plantadas por semente numa área |
 | `rocha` | `generators::RockParams`: `tamanho`, `espacamento`, `seed`... | rocha rígida |
-| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
+| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`; com `corrente`, veja abaixo), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
 | `agua_cenario` | uma forma só, em volta da posição (nível = altura da entidade): `raio` (disco, m), `tamanho` (`(x, z)`, m) ou `contorno` (pontos, o `y` não conta); `material` (`agua`), que dá a cor | só a superfície, com o visual da `agua`: ondas leves e beira que encosta no chão. Sem partículas nem física: ninguém nada, boia, bebe ou se molha nela. O fundo é o que a cena puser embaixo: quanto mais longe, mais fechada a cor. Numa cena com terreno, o chão que continua até o horizonte pode cobrir um mar mais baixo: `horizonte: Desligado` em `ambiente` |
 | `construcao` | `generators::construcao::ConstrucaoSpec`: `montagem` (`casa`, `ponte`, `parede_alvenaria`, `parede_madeira`, `piso`, `telhado`, `chamine`, `fundacao`, `barraca`, `tenda`, `cerca`, `lenha`), `material` (`madeira`, `pedra`, `tijolo`...), `material_madeira`, `material_telhado`, `ligante`, `comprimento`, `largura`, `altura`, `espessura`, `andares`, `com_chamine`, `porta`, `janelas`, `quebrada`, `corrimao`, `estilo` (`toras`, `arco`, `lajes`, `irregular`), `inclinacao_graus`, `raio`, `seed`, `pecas_soltas` (0 ou vazio = padrão da montagem) | construção de peças reais (tijolos, blocos, tábuas, vigas, caibros, ripas, telhas, toras) unidas por ligante (seção 8.4) |
 | `sdf` | `generators::SdfSpec` | forma SDF |
@@ -364,6 +364,14 @@ cena, sempre igual:
   de cada árvore. Longe, a copa fica com menos cartões e maiores, aos poucos.
 - Até 200 mil árvores por mata. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
 - Só em 3D.
+
+**Rio com corrente.** Com `corrente` (m/s, até 4; só em 3D), o rio é desenhado inteiro e só o trecho perto do
+jogador tem água simulada: entra numa ponta, corre e sai na outra, e o trecho anda com ele. É a mesma água de
+qualquer outra: molha, apaga, faz boiar e leva o que cai nela. `janela` (30) é o comprimento desse trecho, em
+metros, e `espacamento` e `max_particulas` valem para ele: são os números que decidem o custo. `pontos` fica no
+nível da água, `larguras` deve chegar às margens, e o barranco precisa de uns 50 cm acima da água para ela não
+transbordar. O trecho não passa de um degrau no nível (uma queda), nasce com o jogador a 18 m da margem e some a 26 m.
+Fora dele não há partículas: só os personagens sentem a água, pela definição.
 
 **Sem sobreposição ao nascer.** Duas partículas no mesmo lugar são separadas pelo solver num
 subpasso, e saem a metros por segundo (a água "espirrava para todo lado" no início e depois o

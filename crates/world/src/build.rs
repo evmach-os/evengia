@@ -1587,6 +1587,10 @@ impl Ocupacao {
     }
 }
 
+/// Parâmetro do gerador `agua`, tipo `rio`: velocidade da água, m/s. Com ele, o rio é desenhado inteiro e só o
+/// trecho perto de quem passa tem água simulada ([`crate::ext::rio`]).
+pub const RIO_CORRENTE: &str = "corrente";
+
 /// Gerador `agua`: lagos (`contorno` em volta da posição da entidade, nível = altura dela,
 /// `profundidade_max`), trechos de rio (`pontos`, `larguras`, `profundidade`) e caixas
 /// (`meia`), cheios de partículas líquidas do fundo (o que estiver embaixo: terreno, colisores)
@@ -1603,6 +1607,9 @@ fn build_water(
         return Ok(());
     }
     let tipo = params.get_str("tipo", "lago");
+    if tipo == "rio" && ctx.sim.config.dim == Dim::D3 && params.get_f32(RIO_CORRENTE, 0.0) > 0.0 {
+        return Ok(());
+    }
     let material = params.get_str("material", "agua").to_string();
     let maximo = params
         .get("max_particulas")

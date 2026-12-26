@@ -31,6 +31,13 @@ As cerca de 75 mil árvores são de cenário e cabem numa entidade só, `mata` (
 das vilas fica livre (`livres`). Para mudar a quantidade, `densidade`. As árvores de partículas do gerador de mundo
 continuam na cena.
 
+## Rio
+
+No trecho da ponte de `r_2_5` (`r_2_5.ponte_002`) o rio tem água de verdade: em volta do jogador, 18 m dele são
+simulados e correm a 1 m/s; o resto é desenhado. O que cai ali boia, molha, apaga e é levado. O tamanho do trecho
+é o `janela` de `r_2_5.rio_19_0`, e a finura da água, o `espacamento`: são os dois números que decidem o custo. O
+leito dali foi afundado na cena, para o barranco segurar a água; gerar o mundo de novo desfaz esse ajuste.
+
 ## Rodar
 
 ```
