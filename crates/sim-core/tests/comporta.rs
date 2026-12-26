@@ -27,8 +27,11 @@ fn nos_motores(f: impl Fn(Motor)) {
     f(Motor::Cpu);
     #[cfg(feature = "gpu")]
     {
-        sim_core::gpu::enable_shared(true).expect("placa");
-        f(Motor::Gpu);
+        match sim_core::gpu::enable_shared(true) {
+            Ok(_) => f(Motor::Gpu),
+            Err(sim_core::gpu::GpuError::NoAdapter(e)) => eprintln!("sem GPU, só na CPU: {e}"),
+            Err(e) => panic!("a GPU existe mas o solver não abriu: {e}"),
+        }
     }
 }
 
