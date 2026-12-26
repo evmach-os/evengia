@@ -59,14 +59,38 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-  testes:
-    name: Testes do Rust
+  # Em dois jobs, para rodar em paralelo. Sem os exemplos: o lint já os confere, e ligá-los custava 20 min. Crate novo
+  # sem lugar na lista de `fisica` cai em `programas`.
+  fisica:
+    name: "Testes do Rust: física"
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 120
+    env:
+      CRATES: >-
+        -p sim-core -p materials -p bodies -p sim-lod -p generators -p visual -p rigid -p nav -p world -p game
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Testes
+        shell: bash
+        run: cargo test $CRATES --features sim-core/gpu --lib --bins --tests --locked --no-fail-fast
+
+  testes:
+    name: "Testes do Rust: programas"
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
@@ -78,7 +102,18 @@ jobs:
       # solver na placa se pulam sozinhos.
       - name: Testes
         run: >
-          cargo test --workspace --locked --no-fail-fast --
+          cargo test --workspace
+          --exclude sim-core
+          --exclude materials
+          --exclude bodies
+          --exclude sim-lod
+          --exclude generators
+          --exclude visual
+          --exclude rigid
+          --exclude nav
+          --exclude world
+          --exclude game
+          --lib --bins --tests --locked --no-fail-fast --
           --skip cada_aperto_vale_por_um
           --skip dois_toques_rapidos_valem_dois
           --skip passo_lento_nao_engole_o_segundo_aperto
@@ -87,6 +122,8 @@ jobs:
           --skip pedir_a_cena_do_menu_mostra_o_menu_e_novo_jogo_abre_a_fase
           --skip o_protagonista_do_projeto_novo_anda_e_pula
           --skip w_move_o_personagem_de_todo_modelo_no_viewport
+      - name: Exemplos da documentação
+        run: cargo test --workspace --doc --locked
       - name: Arquivos da biblioteca, dos exemplos e dos modelos
         run: cargo run -p cli --bin evengia --locked -- validar assets exemplos templates/jogos
 
