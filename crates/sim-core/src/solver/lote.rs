@@ -97,9 +97,9 @@ impl Contatos {
 
     /// Fase de velocidades: devolve a correção dos pares que não estão batendo, a soma da carga
     /// (penetração × parte) e a velocidade normal anterior de cada um. Quem bate mais rápido que `thr` é
-    /// tratado por quem chama.
+    /// tratado por quem chama. Desfazer a sobreposição deixa os dois se afastarem a até `solta`.
     #[inline(never)]
-    pub(crate) fn separar(&mut self, wi: f32, ni: u32, thr: f32) -> (Vec3, f32, F) {
+    pub(crate) fn separar(&mut self, wi: f32, ni: u32, thr: f32, solta: f32) -> (Vec3, f32, F) {
         let ni = ni.max(1) as f32;
         let mut o = [[0.0f32; LARGURA]; 3];
         let (mut carga, mut antes) = ([0.0f32; LARGURA], [0.0f32; LARGURA]);
@@ -112,7 +112,7 @@ impl Contatos {
             carga[k] = (self.rsum[k] - dist).max(0.0) * s;
             let pre = self.v[0][k] * nx + self.v[1][k] * ny + self.v[2][k] * nz;
             let nova = self.u[0][k] * nx + self.u[1][k] * ny + self.u[2][k] * nz;
-            let teto = pre.max(DEPENETRATION_SPEED);
+            let teto = pre.max(solta);
             let sobra = (nova - teto).max(0.0) * s;
             let c = if pre >= -thr { -sobra } else { 0.0 };
             o[0][k] = nx * c;

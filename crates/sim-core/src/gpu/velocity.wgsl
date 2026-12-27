@@ -15,6 +15,13 @@ fn coluna(i: u32, h: f32, g: f32) -> f32 {
     return -pbf_lambda[i] * wa(i) / (h * h * g);
 }
 
+// maior velocidade com que quem vem a `a` pode sair da batida com quem vem a `b` (contact.rs)
+fn teto_da_batida(a: vec3<f32>, b: vec3<f32>, s: f32) -> f32 {
+    let la = length(a);
+    let lb = length(b);
+    return select(max(la, lb), (s - 1.0) * la + s * lb, s > 1.0);
+}
+
 @compute @workgroup_size(WG)
 fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
     if (!is_live()) { return; }
@@ -38,6 +45,11 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let vi = vnew(i);
     let thr = 2.0 * length(P.gravity.xyz) * h + 1e-4;
     var dv_c = vec3<f32>(0.0);
+    // o grão não sai mais depressa do que a maior das batidas o lançaria (contact.rs)
+    let grao = (ki & K_GRANULAR) != 0u;
+    var teto_grao = max(length(vi_old), GRAIN_SLACK);
+    var no_monte = true;
+    let solta = select(DEPENETRATION_SPEED, GRAIN_SLACK, grao);
     var xsph = vec3<f32>(0.0);
     var imp = 0.0;
     var imp_other = 0u;
@@ -133,6 +145,12 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             var n = fallback_normal(i, j);
             if (dist > 1e-6 * rsum) { n = d / dist; }
             if (confere && entre_corpos(i, j, ki, kj) && ja_sobrepostos(i, j)) { entre = true; }
+            if (grao) {
+                let e = 0.5 * (mi.restitution + mat_of(pd[j].material).restitution);
+                let s = (1.0 + e) * wi / (wi + wa(j));
+                teto_grao = max(teto_grao, teto_da_batida(vi_old, vel[j].xyz, s));
+                if ((kj & K_GRANULAR) == 0u) { no_monte = false; }
+            }
             apoios = apoios + 1u;
             if ((kj & K_KINEMATIC) != 0u && dot(vel[j].xyz, vel[j].xyz) > 1e-8) { levada = true; }
             let wj = wa(j);
@@ -142,7 +160,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let vrel_pre = dot(vi_old - vel[j].xyz, n);
             let vrel_new = dot(vi - vnew(j), n);
             // desfazer uma sobreposição move, mas não lança (solver/contact.rs)
-            let teto = max(vrel_pre, DEPENETRATION_SPEED);
+            let teto = max(vrel_pre, solta);
             if (vrel_pre >= -thr) {
                 if (vrel_new > teto) {
                     dv_c = dv_c - n * ((vrel_new - teto) * pair_share(wi, wj, ni, ccount[j]));
@@ -154,8 +172,9 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let mj = mat_of(pd[j].material);
             let e = 0.5 * (mi.restitution + mj.restitution);
             let tgt = -e * vrel_pre;
-            // desfazer a sobreposição da batida também não lança a gota (solver/contact.rs)
-            let teto_b = max(tgt, select(1e9, DEPENETRATION_SPEED, liquid_i != ((kj & K_LIQUID) != 0u)));
+            // desfazer a sobreposição da batida também não lança a gota nem o grão (solver/contact.rs)
+            let agua = select(1e9, DEPENETRATION_SPEED, liquid_i != ((kj & K_LIQUID) != 0u));
+            let teto_b = max(tgt, select(agua, GRAIN_SLACK, ((ki | kj) & K_GRANULAR) != 0u));
             dv_c = dv_c + n * ((clamp(vrel_new, tgt, teto_b) - vrel_new) * pair_share(wi, wj, ni, ccount[j]));
             if (oid[i] < oid[j] || wj <= 0.0) {
                 let im = -vrel_pre * (1.0 + e) / wsum;
@@ -229,6 +248,10 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
                 }
             }
             if (s.x >= alc) { continue; }
+            if (grao) {
+                let e = 0.5 * (mi.restitution + mat_of(c.material).restitution);
+                teto_grao = max(teto_grao, teto_da_batida(vi_old, vs, 1.0 + e));
+            }
             apoios = apoios + 1u;
             if (liquid_i && c.pe != 0u) { toque = max(toque, length(vs)); }
             if (dot(vs, vs) > 1e-8) { levada = true; }
@@ -255,7 +278,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let vn_pre = dot(vi_old - vs, n);
             let vn_new = dot(vi + dv - vs, n);
             if (vn_pre >= -thr) {
-                let teto = max(vn_pre, select(0.0, DEPENETRATION_SPEED, (ki & (K_LIQUID | K_GRANULAR)) != 0u || movel));
+                let teto = max(vn_pre, select(0.0, solta, (ki & (K_LIQUID | K_GRANULAR)) != 0u || movel));
                 if (vn_new > teto && !(de_grupo && sai)) { dv = dv - n * (vn_new - teto); }
                 continue;
             }
@@ -267,6 +290,8 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
                 if (movel && !liquid_i) {
                     acumular(k - P.n_colliders, cols[k], t1, xi, salto * (-1.0 / wi), 0u);
                 }
+            } else if (grao || (liquid_i && movel)) {
+                dv = dv - n * max(vn_new - max(tgt, solta), 0.0);
             }
             let im = -vn_pre * (1.0 + e) / wi;
             if (im > imp) {
@@ -280,6 +305,16 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         }
     }
     var v = vi + dv;
+    if (grao && apoios > 0u) {
+        let baixo = P.gravity.xyz / max(length(P.gravity.xyz), 1e-9);
+        if (no_monte && any(baixo != vec3<f32>(0.0))) {
+            let u = length(v);
+            let lim = teto_grao + max(dot(P.gravity.xyz, v), 0.0) * h / max(u, 1e-9);
+            if (u > lim) { v = v * (lim / u); }
+        } else {
+            v = v + baixo * max(-dot(v, baixo) - teto_grao, 0.0);
+        }
+    }
     if (!de_grupo) {
         v = v - devolver(v, vi_old, saiu, do_outro);
         saiu = vec3<f32>(0.0);

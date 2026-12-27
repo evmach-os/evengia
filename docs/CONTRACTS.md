@@ -194,6 +194,17 @@ desaba fecha a poça. Limite conhecido: a partir de umas 500 gotas de 5 cm num b
 responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
 `DEPENETRATION_SPEED` (1 m/s) de quem bateu, ou ao que a restituição der, se for mais.
 
+**Batida em grãos.** Desfazer uma sobreposição afasta um grão a no máximo `GRAIN_SLACK` (0,3 m/s) do que ele toca, ou ao
+que a restituição der, se for mais. E a soma dos contatos não o faz subir mais depressa do que a maior das batidas faria
+sozinha, nem correr para os lados, se ele só toca grãos e colisores: um grão não sobe mais rápido do que caía, e a carga
+de um recipiente que bate no chão fica dentro dele. Contra um corpo solto o empurrão para os lados não é cortado, para
+não perder quantidade de movimento. Limite conhecido: um recipiente cheio e solto em cima de uma camada rasa de areia às vezes afunda
+nela aos poucos. O corpo rígido que a areia empurra também não passa dela no rumo em que ela vai, nem quando os grãos o
+apertam de través.
+
+Limite conhecido: a água num recipiente que bate no chão não ganha energia, mas respinga mais do que devia, com 3 a 13 de
+125 gotas para fora, contra 0 a 2 num recipiente fixo (`agua_do_cocho_nao_respinga_no_pouso`, desligado).
+
 **Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
 raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
 recipiente sente a **massa das partículas**, como sente a da areia: calibre balanças, cochos e contrapesos por

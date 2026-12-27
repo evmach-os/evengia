@@ -168,6 +168,10 @@ pub const WATER_FRACTION: f32 = 0.2;
 /// Velocidade máxima de separação que desfazer uma sobreposição pode deixar, m/s. A posição é corrigida
 /// por inteiro; o limite vale na fase de velocidades.
 pub const DEPENETRATION_SPEED: f32 = 1.0;
+/// O mesmo para um grão, e o que a batida dele devolve no máximo se a restituição der menos, m/s: desfazer a sobreposição
+/// do choque não o lança, nem o põe a pular até passar da borda de um recipiente que treme. Sem folga nenhuma, um grão
+/// que cai entre outros nunca os afasta, e o monte fica em pé.
+pub const GRAIN_SLACK: f32 = 0.3;
 /// Sobreposição com um colisor parado, em raios, abaixo da qual quem foi posto dentro dele já saiu.
 pub const SAIU: f32 = 0.01;
 /// Fração por segundo com que o que não escoa sai da sobreposição que já tinha com um colisor parado: inteira a cada
@@ -286,6 +290,7 @@ pub fn wgsl_constants() -> String {
         ("BODY_MARGIN", BODY_MARGIN),
         ("COMPLIANCE_OFF", COMPLIANCE_OFF),
         ("DEPENETRATION_SPEED", DEPENETRATION_SPEED),
+        ("GRAIN_SLACK", GRAIN_SLACK),
         ("SAIU", SAIU),
         ("DEPENETRATION_RATE", DEPENETRATION_RATE),
         ("REST_FACTOR", REST_FACTOR),
