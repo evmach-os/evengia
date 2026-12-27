@@ -2,7 +2,7 @@
 //! nela.
 
 use glam::Vec3;
-use sim_core::{Dim, ParticleFlags, Phase, Transform};
+use sim_core::{Collider, Dim, ParticleFlags, Phase, Transform};
 use std::sync::Arc;
 use world::ext::rio::RioExtension;
 use world::quadro::{Publicador, QuadroMundo};
@@ -21,13 +21,13 @@ fn entidade(id: &str, tipo: &str, params: &str) -> SceneEntity {
     )
 }
 
-/// Canal reto ao longo de X, com 0,8 m de fundo no meio e barranco dos dois lados.
 /// Tora de madeira em cima d'água, em `x`.
 fn tora(id: &str, x: f32) -> SceneEntity {
     let p = r#"{"material": "madeira", "tamanho": (x: 1.0, y: 0.3, z: 0.3), "raio": 0.05, "ligado": true}"#;
     entidade(id, "bloco", p).at(Vec3::new(x, 0.3, 0.0))
 }
 
+/// Canal reto ao longo de X, com 0,8 m de fundo no meio e barranco dos dois lados.
 fn mundo(mais: Vec<SceneEntity>) -> World {
     let (nx, nz) = (61, 13);
     let alturas: Vec<String> = (0..nz)
@@ -292,4 +292,136 @@ fn a_agua_leva_pano_e_gente() {
     );
     assert!(andou(1) > 3.0, "a pessoa andou {} m", andou(1));
     assert!(andou(2).abs() < 1.0, "em terra andou {} m", andou(2));
+}
+
+/// O terreno e o rio da ponte do exemplo `mundo-aberto`, no lugar deles: a 3 km da origem do mundo.
+fn no_mundo_aberto(x: f32, z: f32) -> World {
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cena = raiz.join("exemplos/mundo-aberto/cenas/mundo.scene.ron");
+    let cena = std::fs::read_to_string(cena)
+        .expect("cena")
+        .replace('\r', "");
+    // o resto da cena usa as regras do jogo, que este crate não conhece
+    let bloco = |id: &str| {
+        let i = cena.find(&format!("id: \"{id}\"")).expect(id);
+        let de = cena[..i].rfind("\n        (").expect(id);
+        let ate = de + cena[de..].find("\n        ),").expect(id);
+        format!("{}\n        ),", &cena[de..ate])
+    };
+    let cena = format!(
+        r#"(version: 2, nome: "ponte", dim: D3, seed: 1, sim: (substeps: 4), entidades: [{}{}
+            (id: "viajante", tags: ["jogador"], kind: Marcador(tipo: "inicio", props: {{}})),
+        ])"#,
+        bloco("r_2_5.terreno"),
+        bloco("r_2_5.rio_19_0"),
+    );
+    let c: Scene = Scene::from_ron_str(&cena, "ponte.scene.ron").expect("cena");
+    let mut w = World::from_scene(c, WorldOptions::default()).expect("mundo");
+    ir(&mut w, x, z);
+    w
+}
+
+/// Gotas do rio, quantas estão em chão acima do nível dele, e altura da superfície.
+fn no_leito(w: &World, nivel: f32) -> (usize, usize, f32) {
+    let chao = |p: Vec3| {
+        (w.sim.colliders.iter())
+            .filter_map(|c| match &c.shape {
+                Collider::Heightfield(h) if h.covers(p.x, p.z) => Some(h.height_at(p.x, p.z)),
+                _ => None,
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let p = &w.sim.particles;
+    let gotas: Vec<usize> = (p.alive().map(|i| i as usize))
+        .filter(|&i| p.phase[i] == Phase::Liquid)
+        .collect();
+    let fora = (gotas.iter())
+        .filter(|&&i| chao(p.pos[i]) > nivel + 0.1)
+        .count();
+    let mut topo: Vec<f32> = (gotas.iter().map(|&i| p.pos[i].y + p.radius[i])).collect();
+    topo.sort_by(f32::total_cmp);
+    let y = topo.get(topo.len() * 95 / 100).copied().unwrap_or(f32::NAN);
+    (gotas.len(), fora, y)
+}
+
+/// Velocidade média das gotas, m/s.
+fn velocidade(w: &World) -> f32 {
+    let p = &w.sim.particles;
+    let gotas = || (p.alive().map(|i| i as usize)).filter(|&i| p.phase[i] == Phase::Liquid);
+    gotas().map(|i| p.vel[i].length()).sum::<f32>() / gotas().count().max(1) as f32
+}
+
+/// Meio minuto na ponte, no ponto em que o leito mais freia a água. Ali o trecho já encheu até dobrar de volume, e, com
+/// o volume preso, já parou de correr. Longe da origem, a água também já subiu o barranco sozinha.
+#[test]
+fn na_ponte_do_mundo_aberto_o_rio_corre_sem_encher() {
+    let mut w = no_mundo_aberto(1364.0, 2646.0);
+    w.step_n(60);
+    let (n0, ..) = no_leito(&w, -0.6);
+    assert!(n0 > 3000, "o rio não nasceu: {n0} gotas");
+    let mut alturas = Vec::new();
+    for s in 1..=6 {
+        w.step_n(300);
+        let ((n, fora, y), v) = (no_leito(&w, -0.6), velocidade(&w));
+        println!(
+            "{} s: {n} gotas (eram {n0}), {fora} no barranco, superfície em {y:.2} m, {v:.2} m/s",
+            1 + 5 * s
+        );
+        assert!(
+            (n as f32 / n0 as f32 - 1.0).abs() < 0.1,
+            "{n} gotas, eram {n0}"
+        );
+        assert!((y + 0.36).abs() < 0.1, "superfície em {y} m");
+        assert!(fora < n / 100, "{fora} gotas no barranco");
+        assert!(v > 0.4, "a água quase parou: {v} m/s");
+        alturas.push(y);
+    }
+    let sobe = alturas[5] - alturas[2];
+    assert!(sobe < 0.03, "a superfície subiu {sobe} m nos últimos 15 s");
+}
+
+/// Uma parede atravessada: a água sobe um pouco atrás dela, e para de subir.
+#[test]
+fn rio_represado_nao_enche_sem_fim() {
+    let parede = r#"{"material": "pedra", "meia": (x: 0.2, y: 2.0, z: 6.0)}"#;
+    let mut w = mundo(vec![
+        entidade("parede", "caixa_estatica", parede).at(Vec3::new(3.0, 0.0, 0.0)),
+    ]);
+    ir(&mut w, 0.0, 6.0);
+    w.step_n(60);
+    let n0 = agua(&w, 0.0).0;
+    let mut contas = Vec::new();
+    for s in 1..=6 {
+        w.step_n(300);
+        let (n, _, y) = agua(&w, -1.0);
+        println!(
+            "represado, {} s: {n} gotas (eram {n0}), superfície em {y:.2} m",
+            1 + 5 * s
+        );
+        contas.push(n);
+    }
+    let fim = contas[5];
+    assert!(fim as f32 / (n0 as f32) < 1.15, "{fim} gotas, eram {n0}");
+    assert!(
+        fim as f32 / (contas[3] as f32) < 1.02,
+        "ainda enche: {contas:?}"
+    );
+}
+
+#[test]
+fn save_no_rio_longe_da_origem_segue_igual() {
+    let mut w = no_mundo_aberto(1378.0, 2690.0);
+    w.step_n(90);
+    let bytes = (w.snapshot("rio").and_then(|s| s.to_bytes())).expect("save");
+    let s = Snapshot::from_bytes(&bytes).expect("save");
+    let mut z: World = World::from_snapshot(&s, WorldOptions::default()).expect("reabrir");
+    assert_eq!(w.sim.state_hash(), z.sim.state_hash());
+    let mut p = Publicador::new();
+    assert_eq!(ver(&mut p, &z).rios.len(), 1, "o rio não voltou");
+    for _ in 0..4 {
+        w.step_n(60);
+        z.step_n(60);
+        assert_eq!(w.sim.state_hash(), z.sim.state_hash());
+    }
+    assert!(no_leito(&z, -0.6).0 > 1500);
 }

@@ -40,6 +40,13 @@ const PARADO: f32 = 0.05;
 /// Quanto das pontas, em espaçamentos, a corrente guia.
 const PONTA: f32 = 4.0;
 
+/// Declive que o meio do trecho faz de conta que tem, no máximo: o leito de um patamar é plano, e sem ele o atrito
+/// frearia a água até o trecho encher. Vale enquanto a água está mais lenta que a corrente.
+const DECLIVE: f32 = 0.06;
+
+/// A entrada para quando o trecho passa do volume pedido por esta fração.
+const SOBRA: f32 = 0.08;
+
 /// Quanto o rio desenhado avança por baixo de cada ponta da água simulada, em espaçamentos.
 const SOBREPOE: f32 = 7.0;
 
@@ -296,8 +303,8 @@ struct Trecho {
     avanco: f32,
     /// Fileiras que já entraram.
     vez: i32,
-    /// Partículas de uma fileira na entrada e na saída, com a água no nível.
-    cabem: [f32; 2],
+    /// Partículas de uma fileira com a água no nível, em lugares igualmente espaçados da entrada à saída.
+    cabem: Vec<f32>,
 }
 
 /// Trecho simulado, para o quadro.
@@ -383,9 +390,11 @@ impl Rio {
         n.max(1) as f32 / 16.0
     }
 
-    fn nas_pontas(&self, sim: &Sim, de: f32, ate: f32) -> [f32; 2] {
-        let meia_ponta = PONTA * self.espacamento * 0.5;
-        [self.cabem(sim, de), self.cabem(sim, ate - meia_ponta)]
+    /// [`Self::cabem`] da entrada à saída, a cada metro mais ou menos.
+    fn ao_longo(&self, sim: &Sim, de: f32, ate: f32) -> Vec<f32> {
+        let n = (ate - de).ceil().max(1.0) as u32;
+        let em = |k: u32| self.cabem(sim, de + (ate - de) * k as f32 / n as f32);
+        (0..=n).map(em).collect()
     }
 
     /// Põe água nos lugares dados, com a velocidade da corrente, até o teto do rio.
@@ -484,18 +493,42 @@ impl Trecho {
             }
         }
         self.avanco = 0.0;
-        self.cabem = r.nas_pontas(sim, de, ate);
+        self.cabem = r.ao_longo(sim, de, ate);
+    }
+
+    /// Partículas do trecho com a água no nível.
+    fn volume(&self, espacamento: f32) -> f32 {
+        let media = self.cabem.iter().sum::<f32>() / self.cabem.len() as f32;
+        (media * (self.ate - self.de) / espacamento).max(1.0)
+    }
+
+    /// Velocidade da água em `s`: a mesma vazão da entrada, pela seção que o leito tem ali.
+    fn velocidade(&self, corrente: f32, s: f32) -> f32 {
+        let n = self.cabem.len() - 1;
+        let x = ((s - self.de) / (self.ate - self.de) * n as f32).clamp(0.0, n as f32);
+        let k = (x as usize).min(n.saturating_sub(1));
+        let aqui = self.cabem[k] + (self.cabem[(k + 1).min(n)] - self.cabem[k]) * (x - k as f32);
+        corrente * (self.cabem[0] / aqui).clamp(0.3, 2.0)
     }
 
     /// Antes da física do passo: a corrente nas pontas, a fileira que entra e a que sai.
     ///
     /// A entrada é uma esteira: a água anda por cima do leito na velocidade da corrente, sem ceder ao que há na
-    /// frente. A saída segura a água no nível: puxa mais quando ela está alta ali, e menos quando está baixa.
+    /// frente. Ela mede o volume do trecho e fecha quando ele passa do pedido: nem num leito que freia a água, nem com
+    /// alguém represando, o trecho enche sem fim. No meio, um empurrão suave faz o papel do declive que o leito não tem.
+    /// A saída puxa a mesma vazão da entrada.
     fn correr(&mut self, r: &Rio, sim: &mut Sim) {
         let t = &r.tracado;
         let (dt, e) = (sim.config.dt, r.espacamento);
         let (esteira, ponta) = (ESTEIRA * e, PONTA * e);
         let caixa = r.caixa(self.de, self.ate);
+        let puxa = sim.config.gravity.length() * DECLIVE * dt;
+        // a esteira desacelera, e para, quando há água demais: represado, o rio não enche sem fim
+        let ha = (sim.particles.alive())
+            .filter(|&i| do_rio(sim, i as usize))
+            .count() as f32;
+        let sobra = ha / self.volume(e) - 1.0;
+        let entra = r.corrente * (1.0 - sobra / SOBRA).clamp(0.0, 1.0);
         let mut fora = Vec::new();
         let mut na_saida = Vec::new();
         for i in 0..sim.particles.len() as u32 {
@@ -535,29 +568,29 @@ impl Trecho {
                 let y = pos.y.max(chao(sim, pos.x, pos.z) + e * 0.5);
                 let p = &mut sim.particles;
                 p.flags[k].insert(ParticleFlags::KINEMATIC);
-                p.vel[k] = rumo * r.corrente;
+                p.vel[k] = rumo * entra;
                 p.pos[k].y = y;
                 continue;
             }
             let p = &mut sim.particles;
             p.flags[k].remove(ParticleFlags::KINEMATIC);
             if x.s < self.de + ponta {
-                guiar(&mut p.vel[k], rumo * r.corrente);
+                guiar(&mut p.vel[k], rumo * entra);
             } else if x.s > self.ate - ponta {
                 na_saida.push((k, rumo));
+            } else {
+                let falta = self.velocidade(r.corrente, x.s) - p.vel[k].dot(rumo);
+                p.vel[k] += rumo * falta.clamp(0.0, puxa);
             }
         }
-        // quanto a saída está cheia, perto do que cabe nela até o nível
-        let [entram, cabem] = self.cabem;
-        let cheia = na_saida.len() as f32 / (cabem * PONTA);
-        let sai = r.corrente
-            * (entram / cabem).clamp(0.3, 3.0)
-            * (1.0 + 3.0 * (cheia - 1.0)).clamp(0.2, 2.5);
+        // a saída só puxa: quem segura o nível é a entrada. Se as duas o segurassem, uma fecharia a outra
+        let sai = self.velocidade(r.corrente, self.ate - ponta * 0.5)
+            * (1.0 + 4.0 * sobra).clamp(0.5, 1.5);
         for (k, rumo) in na_saida {
             guiar(&mut sim.particles.vel[k], rumo * sai);
         }
         sim.despawn_particles(&fora);
-        self.avanco += r.corrente * dt;
+        self.avanco += entra * dt;
         while self.avanco >= e {
             self.avanco -= e;
             self.vez = (self.vez + 1) % 10_000;
@@ -753,7 +786,7 @@ impl<G: SceneGame> WorldExtension<G> for RioExtension {
                     ate,
                     avanco: 0.0,
                     vez: 0,
-                    cabem: r.nas_pontas(&w.sim, de, ate),
+                    cabem: r.ao_longo(&w.sim, de, ate),
                 })
             }
         };
