@@ -78,9 +78,19 @@ ARVORES = {
     "coqueiro_a": ("Coqueiro", 6.5, {}),
     "coqueiro_b": ("Coqueiro", 5.2, {}),
 }
-IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24), "Coqueiro": (8, 12)}
+# Arbustos: várias espécies para a mesma peça, uma depois da outra; a altura é a da peça em escala 1 (m)
+ARBUSTOS = {
+    "arbusto_a": (("Azaleia", "Buxo", "AlecrimDoCampo", "Azaleia", "Hibisco"), 0.85),
+    "arbusto_b": (("Sabugueiro", "Hibisco", "Buxo", "Aveleira"), 1.25),
+    "juncos": (("Bambu",), 1.42),
+}
+IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24), "Coqueiro": (8, 12),
+          "Azaleia": (4, 7, 30), "Buxo": (7, 12, 30), "AlecrimDoCampo": (2, 4, 30), "Lavanda": (3,),
+          "Sabugueiro": (2, 3, 5, 30), "Hibisco": (2, 4, 30), "Aveleira": (3, 5, 9, 30), "Bambu": (1, 2, 30)}
 # altura pela idade: a curva de `TreeSpecies::height_at_age`
-CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4), "Coqueiro": (20.0, 0.045, 1.2)}
+CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4), "Coqueiro": (20.0, 0.045, 1.2),
+         "Azaleia": (1.2, 0.18, 1), "Buxo": (1.05, 0.12, 1), "AlecrimDoCampo": (1.5, 0.35, 1), "Lavanda": (0.55, 0.7, 1),
+         "Sabugueiro": (3.0, 0.25, 1), "Hibisco": (2.3, 0.25, 1), "Aveleira": (3.3, 0.16, 1), "Bambu": (3.5, 0.5, 1)}
 SEMENTES = 2
 
 
@@ -91,6 +101,8 @@ def altura_aos(especie, idade):
 
 def arvore(peca, escala, n, colisor):
     """Gerador da árvore que tem a altura de `peca` nessa escala, e a escala que sobra."""
+    if peca in ARBUSTOS:
+        return arbusto(peca, escala, n)
     especie, h, extra = ARVORES[peca]
     alvo = h * escala
     idade = min(IDADES[especie], key=lambda i: abs(math.log(altura_aos(especie, i) / alvo)))
@@ -101,8 +113,22 @@ def arvore(peca, escala, n, colisor):
     else:
         p |= {"seed": 1 + n % SEMENTES, "espacamento": 0.2, "folhas_por_ponta": 1}
     p |= {**extra, "colisor": colisor}
+    return gerador(p), alvo / altura_aos(especie, idade)
+
+
+def arbusto(peca, escala, n):
+    """O mesmo de `arvore` para os arbustos: quem passa abre caminho, então nenhum colide."""
+    especies, h = ARBUSTOS[peca]
+    especie = especies[n % len(especies)]
+    alvo = h * escala
+    idade = min(IDADES[especie], key=lambda i: abs(math.log(altura_aos(especie, i) / alvo)))
+    p = {"especie": especie, "idade_anos": float(idade), "seed": 1 + n % 3, "folhas_por_ponta": 1}
+    return gerador(p), alvo / altura_aos(especie, idade)
+
+
+def gerador(p):
     ron = ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else str(v).lower()) for k, v in p.items())
-    return f'Gerador(tipo: "arvore_cenario", params: {{{ron}}})', alvo / altura_aos(especie, idade)
+    return f'Gerador(tipo: "arvore_cenario", params: {{{ron}}})'
 
 
 class Cena:
@@ -204,7 +230,7 @@ class Cena:
     def por(self, peca, x, z, y=0.0, olha=None, giro=None, escala=1.0, faz=None, sombra=True):
         """Acrescenta uma peça só visual."""
         nome = self._id(peca)
-        if peca in ARVORES:
+        if peca in ARVORES or peca in ARBUSTOS:
             kind, escala = arvore(peca, escala, self.contas["cen_" + peca], False)
         else:
             kind = f'Modelo((caminho: "{self.modelo(peca, faz)}"{"" if sombra else ", sem_sombra: true"}))'
