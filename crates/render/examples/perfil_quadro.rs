@@ -11,7 +11,8 @@
 //! na placa. `--jogador x,y,z` põe o jogador nesse ponto, e `--anda x,z` o faz andar enquanto se mede; com `--cintila`,
 //! `--anda 1.4` move a câmera de lado a 1,4 m/s, e `--anda 0,1.4`, para a frente. De lado e
 //! depressa, a folha que passa na frente do pixel também conta como piscar, até na imagem perfeita: com `--serrilhado`, a
-//! mesma conta é feita na diferença para o quadro desenhado três vezes maior, e sobra só o defeito do desenho. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
+//! mesma conta é feita na diferença para o quadro desenhado três vezes maior, e sobra só o defeito do desenho.
+//! As línguas de fogo ficam de fora, porque mudam de forma de propósito; `--com-chamas` as inclui. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
 //!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
@@ -320,6 +321,7 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
     // `--anda 1.4`: de lado a esta velocidade, m/s, no lugar dos 4 mm por quadro; `--anda 0,1.4`: para a frente
     let passo = numeros::<1>("--anda").map_or(0.004, |[v]| v / 60.0);
     let (passo, frente) = numeros("--anda").map_or((passo, 0.0), |[l, f]| (l / 60.0, f / 60.0));
+    let com_chamas = tem("--com-chamas");
     for (caso, anda) in [("parada", false), ("lenta", true)] {
         let mut m = MedidorCintilacao::default();
         let mut serrilha = MedidorCintilacao::default();
@@ -339,8 +341,11 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
                 pose.rotation = Quat::from_rotation_y(0.00025 * k as f32) * pose.rotation;
             }
             let mut cena = b.extrair(&par, alpha, &pose, false, dentro.as_deref());
-            // riscos de chuva e estrelas mudam a cada quadro de propósito
+            // riscos de chuva, estrelas e línguas de fogo mudam a cada quadro de propósito (`--com-chamas` as mede)
             cena.environment.rain = 0.0;
+            if !com_chamas {
+                cena.chamas.clear();
+            }
             let img = b.renderer.render_to_rgba(&cena, &pose, 1280, 720)?;
             if let Some(r) = &mut b.fino {
                 let grande = r.render_to_rgba(&cena, &pose, 1280 * FINO, 720 * FINO)?;
