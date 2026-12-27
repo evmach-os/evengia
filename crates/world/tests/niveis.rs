@@ -155,12 +155,23 @@ fn save_sem_as_posicoes_originais_ainda_abre() {
         .map(|(c, r)| (c, r.originais.clone()))
         .collect();
     assert!(originais.values().any(|o| !o.is_empty()));
-    // a versão 5 é a 6 sem o que vem depois das originais (voltas e avanço), e a 4 é a 5 sem elas
+    // a versão 5 é a 7 sem o que vem depois das originais (voltas, avanço e regiões que esperam), e a 4 é a 5 sem elas
     let blob = s.dados.extensoes.get_mut("lod").expect("blob dos níveis");
     let fim = postcard::to_allocvec(&originais).expect("originais");
     let onde = blob.windows(fim.len()).rposition(|x| x == fim);
     let onde = onde.expect("originais no blob");
-    assert!(blob[0] == 6);
+    assert!(blob[0] == 7);
+    // a 6 não tem só o último item, aqui um mapa vazio (um byte)
+    let mut da_6 = s.clone();
+    let b = da_6
+        .dados
+        .extensoes
+        .get_mut("lod")
+        .expect("blob dos níveis");
+    assert_eq!(b.pop(), Some(0));
+    b[0] = 6;
+    com_agua().restore(&da_6).expect("restaurar a versão 6");
+    let blob = s.dados.extensoes.get_mut("lod").expect("blob dos níveis");
     blob.truncate(onde + fim.len());
     blob[0] = 5;
     let mut da_5 = com_agua();

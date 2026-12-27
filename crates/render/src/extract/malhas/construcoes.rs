@@ -1,12 +1,15 @@
 //! Construções do `Sim`: a geometria das peças fica na GPU no repouso, em lotes, e cada quadro
 //! leva uma pose por peça. Nada é remontado quando só as peças se mexem.
 
+use super::fora::{Fora, Veste};
 use super::{
-    Ctx, DETALHE_PECAS, Oficina, PECA_INTEIRA_MIN, Saida, ajustar, chave_texto, fnv, geo_da_peca,
-    pano, vertices_neutros,
+    Ctx, DETALHE_PECAS, Oficina, PECA_INTEIRA_MIN, Saida, ajustar, chave_texto, desvio_max, fnv,
+    geo_da_peca, pano, vertices_neutros,
 };
 use crate::extract::geometria::Geo;
-use crate::scene::{Finish, Juntas, Pose, VisualMesh, VisualMeshKind, VisualVertex};
+use crate::scene::{
+    Finish, Juntas, MaterialState, Pose, VisualMaterial, VisualMesh, VisualMeshKind, VisualVertex,
+};
 use generators::construcao::{FormaPeca, TipoPeca};
 use glam::{Quat, Vec3};
 use rayon::prelude::*;
@@ -61,6 +64,8 @@ struct Construcao {
     forma: u64,
     /// Quadros desde a última conferência com a construção dormindo.
     dormindo_ha: u32,
+    /// Aparência entregue a quem desenha fora do `Sim`.
+    vestes: Option<Arc<Vec<Veste>>>,
     /// Lonas: assinatura da pose e a malha.
     panos: BTreeMap<usize, (u64, Arc<VisualMesh>)>,
 }
@@ -261,7 +266,7 @@ fn estado_da_peca(
     let c0 = rep.iter().copied().sum::<Vec3>() / rep.len() as f32;
     rep.iter_mut().for_each(|r| *r -= c0);
     let (c1, r, desvio) = ajustar(rep, agora, *rot);
-    if desvio > c.raio(ids[0]) * 0.8 + 0.01 {
+    if desvio > desvio_max(c.raio(ids[0])) {
         return some;
     }
     *rot = r;
@@ -290,16 +295,39 @@ impl Construcoes {
         }
     }
 
-    /// `lista`: id e peças das construções a desenhar.
+    /// `lista`: id e peças das construções a desenhar. As que acabaram de sair do `Sim` continuam aqui, como
+    /// estavam, até `fora` ter a malha delas; e as que entraram ficam por conta de `fora` até a geometria
+    /// daqui chegar.
     pub(super) fn extrair(
         &mut self,
         c: &Ctx<'_>,
         s: &mut Saida<'_>,
         lista: &[(String, Arc<PecasQuadro>, bool)],
+        fora: &mut Fora,
     ) {
         self.guardar(false);
         let vistas: BTreeSet<&String> = lista.iter().map(|(id, ..)| id).collect();
-        self.ativas.retain(|k, _| vistas.contains(k));
+        self.ativas.retain(|k, v| {
+            if vistas.contains(k) {
+                return true;
+            }
+            if v.vestes.is_none() && v.estados.iter().any(|e| e.inteira) {
+                let vestes = Arc::new(v.estados.iter().map(|e| veste(&e.pose)).collect());
+                v.vestes = Some(Arc::clone(&vestes));
+                fora.vestir(k, vestes);
+            }
+            let espera =
+                !c.esperar && c.q.fora.contains_key(k) && v.geo.is_some() && !fora.pronta(k);
+            if espera {
+                desenhar_parada(v, c, s);
+            }
+            espera
+        });
+        for (id, ..) in lista.iter() {
+            if let Some(v) = self.ativas.get_mut(id) {
+                v.vestes = None;
+            }
+        }
         for (id, pecas, dorme) in lista {
             let v = self.ativas.entry(id.clone()).or_default();
             if v.revisao != pecas.revisao || v.forma == 0 {
@@ -331,6 +359,14 @@ impl Construcoes {
         for (id, pecas, _) in lista {
             if let Some(v) = self.ativas.get_mut(id) {
                 desenhar(v, c, s, &pecas.pecas);
+                // sem isto a casa apareceria pelas partículas, derretida, até a geometria chegar
+                if v.geo.is_none() && fora.segurar(id) {
+                    for &i in pecas.pecas.iter().flat_map(|p| &p.particulas) {
+                        if i != u32::MAX {
+                            s.cobrir(c, i);
+                        }
+                    }
+                }
             }
         }
     }
@@ -431,6 +467,56 @@ fn desenhar(v: &mut Construcao, c: &Ctx<'_>, s: &mut Saida<'_>, pecas: &[PecaViv
         for &i in p.particulas.iter().filter(|&&i| i != u32::MAX) {
             s.cobrir(c, i);
         }
+    }
+}
+
+/// Construção que saiu do `Sim` há pouco, na última pose.
+fn desenhar_parada(v: &Construcao, c: &Ctx<'_>, s: &mut Saida<'_>) {
+    let Some(geo) = &v.geo else {
+        return;
+    };
+    for (l, limites) in geo.lotes.iter().zip(&v.limites) {
+        let Some(limites) = *limites else {
+            continue;
+        };
+        let ini = s.cena.poses.len();
+        let estados = &v.estados[l.pecas.clone()];
+        s.cena.poses.extend(estados.iter().map(|e| e.pose));
+        let nivel = usize::from(c.distancia(&limites) > DETALHE_PECAS);
+        s.objeto(l.malhas[nivel].clone(), ini, 1, limites, false);
+    }
+    for (_, m) in v.panos.values() {
+        s.malha_no_mundo(m.clone(), 0.0);
+    }
+    s.stats.pieces += v.estados.iter().filter(|e| e.inteira).count();
+}
+
+fn veste(p: &Pose) -> Veste {
+    Veste {
+        cor: p.cor,
+        material: VisualMaterial {
+            roughness: p.params[0],
+            emission: p.params[1],
+            ..VisualMaterial::default()
+        },
+        estado: MaterialState {
+            wet: p.params[2],
+            burnt: p.estado[0],
+            frozen: p.estado[1],
+        },
+        inteira: p.linhas[0] != [0.0; 4],
+        giro: giro_da_pose(p),
+    }
+}
+
+/// Giro de uma pose rígida (escondida = nenhum).
+fn giro_da_pose(p: &Pose) -> Quat {
+    let [x, y, z] = p.linhas.map(|l| Vec3::new(l[0], l[1], l[2]));
+    let m = glam::Mat3::from_cols(x, y, z).transpose();
+    if m.determinant() > 0.5 {
+        Quat::from_mat3(&m).normalize()
+    } else {
+        Quat::IDENTITY
     }
 }
 

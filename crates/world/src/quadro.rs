@@ -549,7 +549,8 @@ pub enum ForaDoSim {
         total: u32,
         /// A região da entidade está gravada em disco.
         em_disco: bool,
-        /// Posições guardadas, só quando faltam pontos (a construção perdeu peças).
+        /// Posições guardadas, só quando faltam pontos (a construção perdeu peças). Com a região em disco,
+        /// as de quando ela saiu da memória.
         posicoes: Option<Vec<Vec3>>,
     },
 }
@@ -1581,8 +1582,16 @@ impl Publicador {
             let pontos: usize = w
                 .entity_pieces(id)
                 .map_or(0, |p| p.iter().map(|x| x.repouso.len()).sum());
-            let posicoes = (total > 0 && (total as usize) < pontos)
-                .then(|| entrando.unwrap_or_else(|| l.guarded_positions(e.corpo)));
+            let posicoes = if total > 0 {
+                ((total as usize) < pontos)
+                    .then(|| entrando.unwrap_or_else(|| l.guarded_positions(e.corpo)))
+            } else {
+                // a região foi para o disco: vale o que se sabia, senão a peça destruída reapareceria
+                match self.fora.dado.get(id) {
+                    Some(ForaDoSim::Guardada { posicoes, .. }) => posicoes.clone(),
+                    _ => None,
+                }
+            };
             mapa.insert(
                 id.clone(),
                 ForaDoSim::Guardada {

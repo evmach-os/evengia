@@ -524,8 +524,10 @@ pub(super) fn extrair(
             plantas.push((e.id.as_str(), v, &def.kind));
         }
     }
-    mc.construcoes.extrair(&c, &mut s, &construcoes);
-    mc.plantas.extrair(&c, &mut s, &plantas);
+    mc.fora.comecar(pedido.fora_da_area);
+    mc.construcoes
+        .extrair(&c, &mut s, &construcoes, &mut mc.fora);
+    mc.plantas.extrair(&c, &mut s, &plantas, &mut mc.fora);
     s.stats.pieces_ms = ms(t);
 
     let cenario = || q.fora.values().any(|o| *o == ForaDoSim::Cenario);
@@ -568,6 +570,11 @@ pub(super) fn extrair(
     mc.render_de = render_de;
     mc.stats = stats;
     cache.malhas = mc;
+}
+
+/// Quanto uma peça de partículas de raio `raio` pode sair da forma e ainda contar como inteira, m.
+fn desvio_max(raio: f32) -> f32 {
+    raio * 0.8 + 0.01
 }
 
 /// Pose (centro, rotação) que leva `repouso` (relativo à média) às posições atuais; devolve
