@@ -240,6 +240,10 @@ menores que 1/28 do maior lado contando como fechados.
   jeito. (Até o `RheologyPoint` do `sim-core` recusar o que não conhece, esses campos seguem sem aviso.) Compostos e regras com campo desconhecido são recusados.
 - Transições em `*.rules.ron` (`assets/rules/transicoes.ron`): `gelo → agua` a 0 °C,
   `madeira + calor > ignição → brasa + fumaça`, `terra + umidade > 0,4 → lama` etc.
+- Fogo na copa (seção `queima` da `folha`; `crates/world/tests/copa_em_chamas.rs`): acesa num ponto de 0,8 m,
+  a copa seca queima inteira, e a cinza e a queda seguem a ordem do fogo, com partículas até 0,2 m umas das outras
+  (a 0,4 m, o fogo pode parar no meio da copa do carvalho). Verde ou na chuva, com uma tocha encostada por 5 s, ela queima só em parte (até
+  metade; no pinheiro, pela resina, até três quartos) e apaga sozinha. A 8 m, sem vento, a árvore ao lado não pega.
 - Compostos em `*.composite.ron`: camadas por profundidade (`casca`/`cerne`;
   `pele`/`gordura`/`musculo`).
 - Prefixo `mb:` vindo de Blender/MPFB é removido; nome sem tabela → `desconhecido` (id 0, rosa).

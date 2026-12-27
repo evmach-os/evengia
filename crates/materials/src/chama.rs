@@ -41,11 +41,16 @@
 //! folha não têm teto (`inf`), porque uma partícula deles representa muitas lâminas finas, com
 //! muito mais superfície que a esfera, e é tão densa em calor quanto a chama que a aquece.
 //!
+//! O `r` das duas contas é o da esfera, menos no material que diz a área das suas folhas
+//! ([`crate::QueimaDef::area_por_kg`]): uma partícula de 3 cm de raio é um tufo de 45 g, com 0,45 m² de
+//! folha de cada lado, e pega o calor de um disco de 27 cm. Sem isso a copa não passa o fogo adiante.
+//!
 //! O que as partículas recebem de uma célula nunca passa do que a chama dela soltou (escala por
 //! célula) nem leva ninguém acima da temperatura da chama; a sobra vai para o ar
 //! (`TransitionStats::heat_to_air_j`). Determinístico: células em ordem de coordenada,
 //! receptoras pela ordem fixa da grade, somas em ordem fixa.
 
+use crate::def::QueimaDef;
 use crate::transitions::{TransitionStats, thermal_mass};
 use sim_core::grid::{SpatialGrid, cell_coord};
 use sim_core::{ForceField, ParticleFlags, Phase, Sim, Vec3};
@@ -79,6 +84,22 @@ pub fn teto_fluxo(fluxo_max: f32, r: f32, dt: f32) -> f32 {
     fluxo_max * 4.0 * std::f32::consts::PI * r * r * dt
 }
 
+/// Quadrado do raio com que uma partícula recebe calor de chama, m². Folhas viradas para todo lado mostram, em
+/// média, um quarto da área das duas faces.
+pub fn raio2_que_recebe(r: f32, massa: f32, area_por_kg: f32) -> f32 {
+    (area_por_kg * massa / (4.0 * std::f32::consts::PI)).max(r * r)
+}
+
+/// Quantas vezes o tufo que uma partícula de massa `inteira` representa pesa mais que ela. A chama é a do tufo
+/// inteiro, e cada partícula fica com a sua parte do calor que ele recebe.
+pub fn escala_do_tufo(q: &QueimaDef, inteira: f32) -> f32 {
+    if q.massa_do_tufo > 0.0 && inteira > 0.0 {
+        q.massa_do_tufo / inteira
+    } else {
+        1.0
+    }
+}
+
 /// Lado da célula da grade fina usada para contar as vizinhas que fazem sombra, m.
 pub const CELULA_SOMBRA: f32 = 0.06;
 /// Vizinhas encostadas (centros a menos de 1,5 × a soma dos raios: face e aresta numa retícula
@@ -102,6 +123,10 @@ pub struct FonteChama {
     pub coluna_w: f32,
     /// Alcance, m.
     pub alcance: f32,
+    /// Altura da chama em relação à padrão ([`crate::QueimaDef::altura_da_chama`]).
+    pub altura_k: f32,
+    /// Quantas vezes o tufo que ela representa pesa mais que ela ([`escala_do_tufo`]).
+    pub tufo: f32,
     /// Temperatura da chama, °C.
     pub t_chama: f32,
 }
@@ -115,6 +140,8 @@ struct Celula {
     /// Soma das posições ponderadas pela potência.
     soma_pos: Vec3,
     alcance: f32,
+    /// Soma da altura relativa ponderada pela potência.
+    soma_altura: f32,
     t_chama: f32,
 }
 
@@ -131,20 +158,21 @@ pub fn vento_em(sim: &Sim, p: Vec3) -> Vec3 {
     w
 }
 
-/// Altura da chama de uma potência (W), limitada ao alcance.
-pub fn altura_chama(potencia_w: f32, alcance: f32) -> f32 {
+/// Altura da chama de uma potência (W), `relativa` à padrão e limitada ao alcance.
+pub fn altura_chama(potencia_w: f32, relativa: f32, alcance: f32) -> f32 {
     let q_kw = (potencia_w / 1000.0).max(0.0);
-    (ALTURA_K * q_kw.powf(0.4)).clamp(ALTURA_MIN, alcance.max(ALTURA_MIN))
+    (ALTURA_K * relativa * q_kw.powf(0.4)).clamp(ALTURA_MIN, alcance.max(ALTURA_MIN))
 }
 
 /// Entrega o calor das chamas do passo às partículas combustíveis em volta (radiação e coluna).
 /// `consumidas` marca as partículas que saem no fim do passo; `teto` é o fluxo máximo por
-/// material (W/m², índice do material); `grade` é um cache.
+/// material (W/m², índice do material); `queima`, a de cada material; `grade` é um cache.
 pub(crate) fn aplicar_chamas(
     sim: &mut Sim,
     fontes: &[FonteChama],
     consumidas: &[bool],
     teto: &[f32],
+    queima: &[QueimaDef],
     grade: &mut SpatialGrid,
     sombra: &mut SpatialGrid,
     dt: f32,
@@ -163,11 +191,13 @@ pub(crate) fn aplicar_chamas(
             continue;
         }
         solto_j += (w * dt) as f64;
+        let (tufo, w) = (f.tufo, w * f.tufo);
         let c = celulas.entry(cell_coord(f.pos, inv)).or_default();
-        c.potencia_w += f.potencia_w;
-        c.radiante_w += f.radiante_w;
-        c.coluna_w += f.coluna_w;
+        c.potencia_w += f.potencia_w * tufo;
+        c.radiante_w += f.radiante_w * tufo;
+        c.coluna_w += f.coluna_w * tufo;
         c.soma_pos += f.pos * w;
+        c.soma_altura += f.altura_k * w;
         c.alcance = c.alcance.max(f.alcance);
         c.t_chama = c.t_chama.max(f.t_chama);
     }
@@ -250,6 +280,19 @@ pub(crate) fn aplicar_chamas(
         }
         e
     };
+    let mut raio2 = vec![0.0f32; n];
+    let mut tufo = vec![1.0f32; n];
+    for &j in &receptoras {
+        let k = j as usize;
+        let p = &sim.particles;
+        let q = queima
+            .get(p.material[k].index())
+            .copied()
+            .unwrap_or_default();
+        let m = thermal_mass(p, &sim.materials, k);
+        tufo[k] = escala_do_tufo(&q, m);
+        raio2[k] = raio2_que_recebe(p.radius[k], m * tufo[k], q.area_por_kg);
+    }
     // 3) calor de cada chama, em ordem de célula
     let t_amb = sim.config.ambient_temperature;
     let suave2 = (0.5 * CELULA) * (0.5 * CELULA);
@@ -257,7 +300,11 @@ pub(crate) fn aplicar_chamas(
     let mut lista: Vec<(u32, f32, f32)> = Vec::new();
     for c in celulas.values() {
         let centro = c.soma_pos / (c.radiante_w + c.coluna_w);
-        let altura = altura_chama(c.potencia_w, c.alcance);
+        let altura = altura_chama(
+            c.potencia_w,
+            c.soma_altura / (c.radiante_w + c.coluna_w),
+            c.alcance,
+        );
         let vento = vento_em(sim, centro);
         let mut incl = Vec3::new(vento.x, 0.0, vento.z) / SUBIDA;
         let il = incl.length();
@@ -287,7 +334,7 @@ pub(crate) fn aplicar_chamas(
                         if d2 > alc2 {
                             return;
                         }
-                        let r = p.radius[k];
+                        let (r, r2) = (p.radius[k], raio2[k]);
                         let tj = p.temperature[k];
                         let exp = exposicao[k];
                         if tj >= tf || exp <= 0.0 {
@@ -298,7 +345,7 @@ pub(crate) fn aplicar_chamas(
                         if c.radiante_w > 0.0 {
                             let o = x - origem;
                             let devolve = (tj + KELVIN).max(0.0).powi(4) / tfk4;
-                            fr = ABSORTIVIDADE * r * r / (4.0 * (o.length_squared() + suave2))
+                            fr = ABSORTIVIDADE * r2 / (4.0 * (o.length_squared() + suave2))
                                 * (1.0 - devolve).max(0.0);
                         }
                         // coluna de gases quentes (só acima da base da chama)
@@ -318,7 +365,7 @@ pub(crate) fn aplicar_chamas(
                                 let tg = t_amb + no_eixo * gauss;
                                 if tg > tj {
                                     let falta = ((tg - tj) / (tg - t_amb).max(1.0)).min(1.0);
-                                    pc = CAPTURA * r * r / b2 * gauss * falta;
+                                    pc = CAPTURA * r2 / b2 * gauss * falta;
                                 }
                             }
                         }
@@ -348,7 +395,7 @@ pub(crate) fn aplicar_chamas(
             .get(sim.particles.material[k].index())
             .copied()
             .unwrap_or(FLUXO_MAX);
-        let g = ganho[k].min(teto_fluxo(fluxo_max, sim.particles.radius[k], dt));
+        let g = ganho[k].min(teto_fluxo(fluxo_max, raio2[k].sqrt(), dt)) / tufo[k];
         if g <= 0.0 {
             continue;
         }

@@ -389,6 +389,9 @@ pub enum Action {
         /// Calor latente de vaporização, J/kg.
         #[serde(default = "d_latent_vap")]
         latent_heat: f32,
+        /// Soma ao calor latente, J/kg por unidade de umidade: a folha viva tem mais água que a guardada.
+        #[serde(default)]
+        latent_per_moisture: f32,
         /// Material emitido com a água evaporada (`None` = vira umidade do ar).
         #[serde(default)]
         emit: Option<String>,
@@ -832,13 +835,19 @@ pub fn check_rules(
                 }
                 Action::DryByHeat {
                     latent_heat,
+                    latent_per_moisture,
                     particle_mass,
                     ..
                 } => {
-                    if *latent_heat <= 0.0 || *particle_mass <= 0.0 {
+                    if *latent_heat <= 0.0
+                        || *particle_mass <= 0.0
+                        || !latent_per_moisture.is_finite()
+                        || *latent_per_moisture < 0.0
+                    {
                         push(
                             Severity::Error,
-                            "calor latente e massa emitida devem ser > 0".to_string(),
+                            "calor latente e massa emitida devem ser > 0, e o por umidade, >= 0"
+                                .to_string(),
                         );
                     }
                 }

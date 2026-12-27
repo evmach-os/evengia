@@ -5,7 +5,8 @@
 //! arvores --saida <pasta> [--idade 8] [--so perto|quinze|sessenta|adulta]
 //! arvores --medir [--quadros 600] [--sem-arvores] [--floresta]
 //!     [--vento 20 | --tombar | --jogo] [--espacamento 0.2] [--assentar 480]
-//! arvores --fogo <pasta>     o pé da copa aceso, aos 0, 5, 15, 30 e 60 s
+//! arvores --fogo <pasta> [--vento 3] [--espacamento 0.1]   copa seca acesa num ponto, no meio, aos 0, 5, 15, 30 e 60 s
+//! arvores --madeira <pasta> [--projeto <raiz>] [--tempos 0,30,60]   tora fina e grossa acesas numa ponta
 //! arvores --fardo <pasta> [--projeto <raiz>] [--feno grama]   fardo comprido aceso só na ponta esquerda
 //! arvores --fogueira <pasta>   seis toras acesas no pé, a cada 3 s
 //! arvores --esqueletos
@@ -85,12 +86,14 @@ fn mundo_com(arvores: &[(TreeSpecies, f32, u64, Vec3)], espacamento: f32) -> Res
             espacamento,
             ..TreeParams::default()
         };
-        c.entidades.push(gerador(
-            &format!("arvore_{k}"),
-            "arvore",
-            Value::from_serialize(&t)?,
-            p,
-        ));
+        let mut v = Value::from_serialize(&t)?;
+        if tem("--fogo")
+            && let Value::Map(m) = &mut v
+        {
+            m.insert("umidade".into(), Value::Float(0.1));
+        }
+        c.entidades
+            .push(gerador(&format!("arvore_{k}"), "arvore", v, p));
     }
     let o = WorldOptions {
         materiais: Some(materials::MaterialRegistry::builtin()),
@@ -212,15 +215,19 @@ fn fogo(pasta: &Path) -> Result<(), Erro> {
     std::fs::create_dir_all(pasta)?;
     let mut r = renderer()?;
     for e in ESPECIES {
-        let mut w = mundo(&[(e, 8.0, 21, Vec3::ZERO)])?;
+        let espacamento = arg("--espacamento").map_or(Ok(0.1), |v| v.parse())?;
+        let mut w = mundo_com(&[(e, 8.0, 21, Vec3::ZERO)], espacamento)?;
         w.step_n(30);
         let folha = w.materiais.id("folha");
         let p = &w.sim.particles;
         let mut f: Vec<usize> = (p.alive().map(|i| i as usize))
             .filter(|&i| p.material[i] == folha)
             .collect();
-        f.sort_by(|a, b| p.pos[*a].y.total_cmp(&p.pos[*b].y).then(a.cmp(b)));
-        f.truncate(f.len() / 5);
+        let meio = f.iter().map(|&i| p.pos[i]).sum::<Vec3>() / f.len().max(1) as f32;
+        let centro = (f.iter().map(|&i| p.pos[i]))
+            .min_by(|a, b| a.distance(meio).total_cmp(&b.distance(meio)))
+            .ok_or("árvore sem folha")?;
+        f.retain(|&i| p.pos[i].distance(centro) < 0.8);
         for &i in &f {
             w.sim.wake(i as u32);
             w.sim.particles.temperature[i] = 900.0;
@@ -252,7 +259,10 @@ fn fogo(pasta: &Path) -> Result<(), Erro> {
                 .filter(|&i| p.material[i] == cinza)
                 .collect();
             println!(
-                "fogo;{e:?};{s};ardendo {};cinza {};no chão {}",
+                "fogo;{e:?};{s};ainda folha {};ardendo {};cinza {};no chão {}",
+                p.alive()
+                    .filter(|&i| p.material[i as usize] == folha)
+                    .count(),
                 p.alive()
                     .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
                     .count(),
@@ -423,6 +433,107 @@ fn fogueira(pasta: &Path) -> Result<(), Erro> {
                 .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
                 .count()
         );
+    }
+    Ok(())
+}
+
+/// Uma tora fina (10 cm) e uma grossa (30 cm), com 1,5 m, acesas na ponta esquerda.
+fn madeira(pasta: &Path) -> Result<(), Erro> {
+    std::fs::create_dir_all(pasta)?;
+    let mut r = renderer()?;
+    let mut c = Scene::new("Madeira", Dim::D3);
+    c.seed = 3;
+    c.sim.bounds = Some(Aabb::new(Vec3::splat(-10.0), Vec3::splat(10.0)));
+    let gerador = |id: &str, tipo: &str, params: Value, p: Vec3| {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+        .at(p)
+    };
+    let terra = Value::map_from([("material", "terra")]);
+    c.entidades
+        .push(gerador("chao", "plano", terra, Vec3::ZERO));
+    for (id, g, z) in [("fina", 0.1f32, 0.7f32), ("grossa", 0.3, -0.5)] {
+        let v = Value::map_from([
+            ("material", Value::from("madeira")),
+            (
+                "tamanho",
+                Value::from_serialize(&Vec3::new(1.51, g + 0.01, g + 0.01))?,
+            ),
+            ("raio", Value::Float(0.05)),
+            ("rigido", Value::Bool(true)),
+            ("umidade", Value::Float(0.05)),
+        ]);
+        let p = Vec3::new(0.0, g * 0.5 + 0.01, z);
+        c.entidades.push(gerador(id, "bloco", v, p));
+    }
+    let o = WorldOptions {
+        raiz: arg("--projeto").map(PathBuf::from),
+        ..WorldOptions::default()
+    };
+    let mut w: World = World::from_scene(c, o)?;
+    w.step_n(30);
+    let ids = ["madeira", "brasa", "cinza"].map(|m| w.materiais.id(m));
+    let toras: Vec<(&str, Vec<usize>, f32)> = (["fina", "grossa"].into_iter())
+        .map(|id| {
+            let v: Vec<usize> = (w.entities[id].particulas.iter())
+                .map(|&i| i as usize)
+                .collect();
+            let m = v.iter().map(|&i| w.sim.particles.radius[i].powi(3)).sum();
+            (id, v, m)
+        })
+        .collect();
+    for i in toras.iter().flat_map(|t| t.1.iter().copied()) {
+        if w.sim.particles.pos[i].x < -0.5 {
+            w.sim.wake(i as u32);
+            w.sim.particles.temperature[i] = 700.0;
+        }
+    }
+    let tempos: Vec<u32> = (arg("--tempos").unwrap_or_else(|| "0,15,30,60,120,240,360".into()))
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
+    let mut cache = ExtractCache::new();
+    let pose = camera(Vec3::new(0.0, 1.3, 2.7), Vec3::new(0.0, 0.05, 0.0));
+    let mut antes = 0;
+    for s in tempos {
+        while antes < s {
+            w.step_n(300.min((s - antes) * 60));
+            antes += (s - antes).min(5);
+            let p = &w.sim.particles;
+            for (id, v, m0) in &toras {
+                let n = |m: usize| {
+                    (v.iter())
+                        .filter(|&&i| p.is_alive(i as u32) && p.material[i] == ids[m])
+                        .count()
+                };
+                let arde = (v.iter())
+                    .filter(|&&i| p.flags[i].contains(sim_core::ParticleFlags::BURNING))
+                    .count();
+                let m: f32 = v.iter().map(|&i| p.radius[i].powi(3)).sum();
+                println!(
+                    "madeira;{id};{antes};madeira {};brasa {};cinza {};ardendo {arde};volume {:.2}",
+                    n(0),
+                    n(1),
+                    n(2),
+                    m / m0
+                );
+            }
+        }
+        let opts = ExtractOptions {
+            esperar: true,
+            ..ExtractOptions::default()
+        }
+        .with_camera(&pose);
+        let mut q = extract_scene(&w, &opts, &mut cache);
+        q.environment.time_of_day = 11.0;
+        q.environment.cloud_cover = 0.2;
+        let foto = r.render_to_png(&q, &pose, 640, 480)?;
+        std::fs::write(pasta.join(format!("madeira-{s:03}.png")), foto)?;
     }
     Ok(())
 }
@@ -734,6 +845,9 @@ fn main() -> Result<(), Erro> {
     let _ = sim_core::gpu::enable_shared(false);
     if let Some(p) = arg("--fogo") {
         return fogo(Path::new(&p));
+    }
+    if let Some(p) = arg("--madeira") {
+        return madeira(Path::new(&p));
     }
     if let Some(p) = arg("--fogueira") {
         return fogueira(Path::new(&p));

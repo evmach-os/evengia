@@ -47,7 +47,9 @@ pub mod rules;
 pub mod transitions;
 
 pub use composite::{COMPOSITE_FORMAT_VERSION, Composite, Layer};
-pub use def::{CanalSuperficie, DeformacaoDef, MaterialDef, SujaDef, SuperficieDef, VisualDef};
+pub use def::{
+    CanalSuperficie, DeformacaoDef, MaterialDef, QueimaDef, SujaDef, SuperficieDef, VisualDef,
+};
 pub use diag::{Diagnostic, Severity};
 pub use error::MaterialError;
 pub use format::{

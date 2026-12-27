@@ -170,6 +170,32 @@ impl Default for SuperficieDef {
     }
 }
 
+/// Como o material arde e recebe o calor das chamas. Não vai no snapshot: vale o do projeto aberto, pelo nome.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QueimaDef {
+    /// Área das folhas por kg, contando as duas faces, m²/kg (folha de verdade: 10 a 40): quem representa um tufo recebe radiação e gases quentes
+    /// por ela, e não pela esfera da partícula. 0 = a esfera.
+    pub area_por_kg: f32,
+    /// Altura da chama em relação à padrão ([`crate::chama::ALTURA_K`]), que é baixa por ter sido calibrada
+    /// com capim denso. 7,8 = a correlação de Heskestad inteira.
+    pub altura_da_chama: f32,
+    /// Massa de folhagem que uma partícula representa para o fogo, kg (0 = a dela). O tufo é o mesmo seja
+    /// qual for o espaçamento das partículas, mas o peso delas não: sem isto a mesma árvore, com partículas
+    /// menores, soltaria menos calor e o fogo não andaria.
+    pub massa_do_tufo: f32,
+}
+
+impl Default for QueimaDef {
+    fn default() -> Self {
+        Self {
+            area_por_kg: 0.0,
+            altura_da_chama: 1.0,
+            massa_do_tufo: 0.0,
+        }
+    }
+}
+
 /// Material completo: identidade, física e aparência.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -190,6 +216,8 @@ pub struct MaterialDef {
     pub deformacao: DeformacaoDef,
     /// Sujeira e água por contato.
     pub superficie: SuperficieDef,
+    /// Fogo.
+    pub queima: QueimaDef,
 }
 
 impl Default for MaterialDef {
@@ -206,6 +234,7 @@ impl Default for MaterialDef {
             },
             deformacao: DeformacaoDef::default(),
             superficie: SuperficieDef::default(),
+            queima: QueimaDef::default(),
         }
     }
 }

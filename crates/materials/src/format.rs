@@ -21,7 +21,7 @@
 //! (engano de digitação), o arquivo é recusado. A versão 0 (formato antigo, campos
 //! físicos soltos e temperaturas em kelvin) é migrada automaticamente por [`migrate_v0`].
 
-use crate::def::{DeformacaoDef, MaterialDef, SuperficieDef, VisualDef};
+use crate::def::{DeformacaoDef, MaterialDef, QueimaDef, SuperficieDef, VisualDef};
 use crate::diag::{
     Diagnostic, Severity, from_ron_error, has_errors, locate_any, position_of, probe_version,
 };
@@ -220,6 +220,9 @@ pub struct MaterialFileV1 {
     /// Sujeira e água por contato.
     #[serde(default, skip_serializing_if = "superficie_padrao")]
     pub superficie: SuperficieDef,
+    /// Ritmo da queima e área que recebe calor de chama.
+    #[serde(default, skip_serializing_if = "queima_padrao")]
+    pub queima: QueimaDef,
     /// Propriedades de ligação, se o material for um ligante (argamassa, cola, prego...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ligante: Option<LiganteDef>,
@@ -231,6 +234,10 @@ fn deformacao_padrao(d: &DeformacaoDef) -> bool {
 
 fn superficie_padrao(d: &SuperficieDef) -> bool {
     *d == SuperficieDef::default()
+}
+
+fn queima_padrao(d: &QueimaDef) -> bool {
+    *d == QueimaDef::default()
 }
 
 impl From<MaterialFileV1> for MaterialDef {
@@ -254,6 +261,7 @@ impl From<MaterialFileV1> for MaterialDef {
             visual: f.visual.into(),
             deformacao: f.deformacao,
             superficie: f.superficie,
+            queima: f.queima,
         }
     }
 }
@@ -269,6 +277,7 @@ impl From<&MaterialDef> for MaterialFileV1 {
             visual: d.visual.clone().into(),
             deformacao: d.deformacao,
             superficie: d.superficie,
+            queima: d.queima,
             ligante: None,
         }
     }
@@ -384,6 +393,7 @@ pub fn migrate_v0(v0: MaterialFileV0) -> MaterialFileV1 {
         visual,
         deformacao: DeformacaoDef::default(),
         superficie: SuperficieDef::default(),
+        queima: QueimaDef::default(),
         ligante: None,
     }
 }
@@ -577,6 +587,36 @@ pub fn check_material(d: &MaterialDef, text: &str, path: &Path, out: &mut Vec<Di
         let (l, c) = at(names, after);
         out.push(Diagnostic::new(path, l, c, sev, msg));
     };
+    let q = d.queima;
+    for (campo, v, ok, faixa) in [
+        (
+            "area_por_kg",
+            q.area_por_kg,
+            (0.0..=200.0).contains(&q.area_por_kg),
+            "entre 0 e 200 m²/kg",
+        ),
+        (
+            "altura_da_chama",
+            q.altura_da_chama,
+            (0.1..=10.0).contains(&q.altura_da_chama),
+            "entre 0,1 e 10",
+        ),
+        (
+            "massa_do_tufo",
+            q.massa_do_tufo,
+            (0.0..=50.0).contains(&q.massa_do_tufo),
+            "entre 0 e 50 kg",
+        ),
+    ] {
+        if !ok {
+            push(
+                &[campo],
+                Some("queima"),
+                Severity::Error,
+                format!("`queima.{campo}` deve estar {faixa}, encontrou {v}"),
+            );
+        }
+    }
     let ph = Some("physics");
     if !is_valid_name(&d.name) {
         push(

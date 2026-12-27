@@ -977,6 +977,20 @@ fica sempre no primeiro ponto (uma curva de um ponto só fixa o comportamento, c
 A validação recusa saturações fora de ordem e valores fora de 0..1, e avisa curva em material
 que não absorve água.
 
+**Queima (`queima`, opcional).** Como o fogo anda neste material; o resto da combustão está nas regras (§8.3).
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `area_por_kg` | 0 | área das folhas por kg, contando as duas faces, m²/kg: quem representa um tufo recebe a radiação e os gases quentes por ela, e não pela esfera da partícula (0 = a esfera). Folha de verdade: 10 a 40 |
+| `altura_da_chama` | 1 | altura da chama em relação à padrão, que é baixa por ter sido calibrada com capim denso; 7,8 = a correlação de Heskestad inteira |
+| `massa_do_tufo` | 0 | massa de folhagem que uma partícula representa para o fogo, kg, seja qual for o espaçamento das partículas (0 = a dela) |
+
+A seção não vai no save: vale a do projeto aberto, pelo nome do material.
+
+```ron
+queima: (area_por_kg: 40.0, massa_do_tufo: 0.1, altura_da_chama: 7.8), // a folha padrão
+```
+
 Materiais vindos do Blender/MPFB com prefixo `mb:` perdem o prefixo; nome sem tabela vira
 `desconhecido` (id 0, rosa no editor).
 
@@ -1021,7 +1035,7 @@ resize)`, `SetPhase`, `Ignite(fuel_fraction, cap_fuel, flame_flux_max)`, `Exting
 `Release` (solta do corpo sem mudar de material: o capim queimado cai antes de virar cinza),
 `Burn(rate, max_temperature, share_radius, share_fraction, smoke, smoke_fraction,
 smoke_particle_mass, smoke_radius, wet_penalty, radiant_fraction, plume_fraction, flame_reach)`,
-`DryByHeat`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,
+`DryByHeat(boiling, latent_heat, latent_per_moisture)`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,
 `Heat(W/kg)`, `Radiate(radius, emissivity)`, `Dissipate`. Regras do projeto com o mesmo `name`
 substituem as padrão. A biblioteca inteira está em `assets/rules/transicoes.ron`.
 

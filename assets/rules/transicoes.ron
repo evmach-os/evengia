@@ -117,9 +117,16 @@ RuleSet(
         (
             name: "seca_no_calor",
             description: "Acima de 100 °C a água contida evapora antes de a temperatura subir: madeira molhada demora a acender.",
-            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "brasa", "terra", "areia", "argila", "lama", "cinza"],
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "grama", "tecido", "corda", "brasa", "terra", "areia", "argila", "lama", "cinza"],
             when: [TemperatureAbove(100.0), MoistureAbove(0.0)],
             then: [DryByHeat(boiling: 100.0)],
+        ),
+        (
+            name: "folha_seca_no_calor",
+            description: "A folha viva tem o seu peso em água e a molhada de chuva, mais; aqui a umidade cheia é só 14% da massa. O calor para secar cresce com o quadrado da umidade: 2,6 MJ por kg de uma água que vai de 3% do peso da folha (umidade 0,1) a 1,2 vez (viva, 0,6) e 1,6 vez (encharcada, 0,7).",
+            materials: ["folha"],
+            when: [TemperatureAbove(100.0), MoistureAbove(0.0)],
+            then: [DryByHeat(boiling: 100.0, latent_per_moisture: 87000000.0)],
         ),
         (
             name: "combustivel_absorve_agua",
