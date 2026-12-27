@@ -3,6 +3,7 @@
 
 use crate::cell::NavCell;
 use crate::column::{Interval, PInfo, Ponto};
+use sim_core::MaterialId;
 use sim_lod::RegionCoord;
 
 /// Slot inexistente (vizinho não carregado).
@@ -35,8 +36,12 @@ pub(crate) struct NavTile {
     pub pt_start: Vec<u32>,
     /// Partículas-obstáculo, coluna a coluna.
     pub pts: Vec<Ponto>,
+    /// Nível da água de definição e o material dela, por coluna (vazio = nenhuma no tile).
+    pub nivel: Vec<Option<(f32, MaterialId)>>,
     /// Topo do terreno mais alto do tile, m.
     pub terreno_max: f32,
+    /// Água mais funda do tile, m.
+    pub agua_max: f32,
     /// Revisão da última mudança deste tile.
     pub revisao: u64,
     /// Slots das regiões vizinhas (3 × 3, índice `(dz + 1) * 3 + (dx + 1)`; o centro é o próprio).
@@ -60,7 +65,9 @@ impl NavTile {
             ivs: Vec::new(),
             pt_start: vec![0; n + 1],
             pts: Vec::new(),
+            nivel: Vec::new(),
             terreno_max: f32::NEG_INFINITY,
+            agua_max: 0.0,
             revisao: 0,
             viz: [NO_SLOT; 9],
         }
@@ -104,6 +111,24 @@ impl NavTile {
         let a = self.iv_start[col as usize] as usize;
         let b = self.iv_start[col as usize + 1] as usize;
         &self.ivs[a..b]
+    }
+
+    /// Nível da água de definição na coluna local.
+    pub fn col_nivel(&self, col: u32) -> Option<(f32, MaterialId)> {
+        self.nivel.get(col as usize).copied().flatten()
+    }
+
+    /// Troca o nível da água de definição das colunas listadas.
+    pub fn trocar_nivel(&mut self, cols: &[u32], novos: &[Option<(f32, MaterialId)>]) {
+        if self.nivel.is_empty() {
+            if novos.iter().all(Option::is_none) {
+                return;
+            }
+            self.nivel = vec![None; self.ncols()];
+        }
+        for (c, v) in cols.iter().zip(novos) {
+            self.nivel[*c as usize] = *v;
+        }
     }
 
     /// Partículas-obstáculo da coluna local.

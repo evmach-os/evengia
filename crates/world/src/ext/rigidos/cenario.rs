@@ -2,14 +2,13 @@
 //! colisor do `Sim` e um por célula de 1 m com partículas sólidas perto de quem se move. Só o que
 //! mudou é refeito.
 
+use crate::ext::passagens::{CELULA, Grao, Graos};
 use glam::{Quat, Vec3};
 use rigid::{Camadas, CorpoDesc, CorpoId, Forma, MundoRigido};
 use serde::{Deserialize, Serialize};
 use sim_core::{Aabb, Collider, Dim, ParticleFlags, Phase, Sim, StaticCollider, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Lado da célula de partículas, m.
-const CELULA: f32 = 1.0;
 /// Até onde, em volta da caixa interna de um recipiente, um grão está ao lado dele, m.
 const BEIRA: f32 = 0.6;
 /// Acima desta velocidade a partícula não serve de apoio (é um projétil: quem empurra é o `Sim`).
@@ -20,6 +19,9 @@ const APOIO_MIN: usize = 3;
 const CONFERE_ALTURAS: u64 = 6;
 
 type Celula = [i32; 3];
+
+/// Passagens que dormem ao alcance de quem se move.
+pub(super) type PassagensPerto = Vec<std::sync::Arc<Graos>>;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Cenario {
@@ -297,10 +299,11 @@ impl Cenario {
         sim: &Sim,
         perto: &[Perto],
         recipientes: &[(Transform, Aabb)],
+        dormem: &PassagensPerto,
     ) {
         let d2 = sim.config.dim == Dim::D2;
         let mut querem: BTreeSet<Celula> = BTreeSet::new();
-        if sim.particles.alive_count() > 0 {
+        if sim.particles.alive_count() > 0 || !dormem.is_empty() {
             for a in perto.iter().map(|c| &c.zona) {
                 if !(a.min.is_finite() && a.max.is_finite()) || a.size().max_element() > 64.0 {
                     continue;
@@ -400,11 +403,27 @@ impl Cenario {
                 h.u(q.x as u32 as u64 | (q.y as u32 as u64) << 32);
                 h.u(q.z as u32 as u64);
             }
+            // o que dorme fora do `Sim` não se move: basta a posição
+            let parados: Vec<Grao> = (dormem.iter()).flat_map(|g| g.na_celula(c)).collect();
+            for g in &parados {
+                h.v(g.pos);
+            }
             let antigo = self.celulas.get(&c).copied();
             if antigo.is_some_and(|(a, _)| a == h.0) {
                 continue;
             }
-            let forma = (!dentro.is_empty()).then(|| caixas(sim, &dentro, centro));
+            let graos: Vec<Grao> = (dentro.iter())
+                .map(|i| {
+                    let (p, k) = (&sim.particles, *i as usize);
+                    Grao {
+                        pos: p.pos[k],
+                        raio: p.radius[k],
+                        material: p.material[k],
+                    }
+                })
+                .chain(parados)
+                .collect();
+            let forma = (!graos.is_empty()).then(|| caixas(&graos, centro));
             let corpo = match (antigo.and_then(|(_, id)| id), forma) {
                 (Some(id), Some(f)) => m.trocar_forma(id, &f, Vec3::ZERO).ok().map(|()| id),
                 (Some(id), None) => {
@@ -413,7 +432,7 @@ impl Cenario {
                     None
                 }
                 (None, Some(forma)) => {
-                    let mat = sim.particles.material[dentro[0] as usize];
+                    let mat = graos[0].material;
                     m.criar(&CorpoDesc {
                         forma,
                         posicao: centro,
@@ -438,13 +457,11 @@ impl Cenario {
 
 /// Uma caixa por partícula, com as vizinhas alinhadas em X fundidas: um piso de partículas fica
 /// plano, sem as covas entre as esferas.
-fn caixas(sim: &Sim, ids: &[u32], centro: Vec3) -> Forma {
-    let p = &sim.particles;
-    let mut v: Vec<(i32, i32, Vec3, f32)> = ids
+fn caixas(graos: &[Grao], centro: Vec3) -> Forma {
+    let mut v: Vec<(i32, i32, Vec3, f32)> = graos
         .iter()
-        .map(|i| {
-            let k = *i as usize;
-            let (q, r) = (p.pos[k], p.radius[k].max(1e-3));
+        .map(|x| {
+            let (q, r) = (x.pos, x.raio.max(1e-3));
             let g = r * 0.2;
             (
                 (q.y / g).round() as i32,

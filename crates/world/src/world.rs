@@ -1032,7 +1032,7 @@ impl<G: SceneGame> World<G> {
             .collect()
     }
 
-    fn gerador_de_forma(
+    pub(crate) fn gerador_de_forma(
         &self,
         def: &SceneEntity,
     ) -> impl FnOnce() -> Option<FormaPronta> + Send + 'static {

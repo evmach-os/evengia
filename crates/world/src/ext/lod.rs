@@ -3142,6 +3142,33 @@ impl LodExtension {
             .unwrap_or_default()
     }
 
+    /// A entidade ainda não foi construída.
+    pub fn adormecida(&self, id: &str) -> bool {
+        (self.estado.as_ref()).is_some_and(|e| e.extra.adormecidas.contains_key(id))
+    }
+
+    /// O conjunto na memória, fora de qualquer `Sim`, que tem o corpo.
+    pub(crate) fn guardado(&self, corpo: BodyId) -> Option<&PreservedSet> {
+        self.guarded_sets()
+            .map(|(_, s)| s)
+            .find(|s| s.bodies.binary_search(&corpo).is_ok())
+    }
+
+    /// Lê do disco, agora, o conjunto que tem o corpo: a região de `perto` ou uma vizinha.
+    pub(crate) fn ler_guardado(&self, corpo: BodyId, perto: Vec3) -> Option<PreservedSet> {
+        let e = self.estado.as_ref()?;
+        let c = e.grid.coord_of(perto);
+        let longe = |r: &RegionCoord| (r.x - c.x).abs().max((r.z - c.z).abs());
+        let mut v: Vec<RegionCoord> = (e.on_disk.iter().copied())
+            .filter(|r| longe(r) <= 1)
+            .collect();
+        v.sort_by_key(|r| (longe(r), *r));
+        v.into_iter().find_map(|r| {
+            let s = self.disco.load(r).ok()??.preserved;
+            s.bodies.binary_search(&corpo).is_ok().then_some(s)
+        })
+    }
+
     /// Corpos importantes parados (construções, árvores, rochas) congelados fora de qualquer
     /// `Sim` nas regiões reduzidas, por região (o `render` desenha pela pose congelada).
     pub fn frozen_sets(&self) -> impl Iterator<Item = (RegionCoord, &PreservedSet)> + '_ {

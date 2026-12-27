@@ -333,7 +333,10 @@ impl<G: SceneGame> WorldExtension<G> for AssetsExtension {
             },
             None => (None, None),
         };
-        let r = if let Some((mut b, set)) = separado {
+        let r = if let Some((mut b, mut set)) = separado {
+            if super::passagens::e_passagem(e) {
+                super::passagens::fincar(&mut set, &world.sim);
+            }
             let assentadas: Vec<glam::Vec3> = set.particles.iter().map(|p| p.pos).collect();
             let ids = world.receber_conjunto(set);
             for peca in &mut b.pecas {

@@ -56,7 +56,10 @@ pub(crate) struct PInfo {
 /// Intervalo sólido de um colisor na vertical que passa por (x, z), se houver.
 pub(crate) fn collider_interval(shape: &Collider, x: f32, z: f32) -> Option<(f32, f32)> {
     match shape {
-        Collider::Heightfield(h) => Some((f32::NEG_INFINITY, h.height_at(x, z))),
+        // fora da grade ele responde a altura da borda: num mundo de vários mapas, o mais alto deles cobriria tudo
+        Collider::Heightfield(h) => h
+            .covers(x, z)
+            .then(|| (f32::NEG_INFINITY, h.height_at(x, z))),
         Collider::Plane { normal, offset } => {
             // sólido onde normal · p - offset < 0
             if normal.y.abs() > 1e-4 {
@@ -182,9 +185,14 @@ pub(crate) struct ColumnScratch {
 /// partículas com até quatro raios entre elas não fica com buraco.
 const MEIO_PISO: f32 = 0.1;
 
-/// Constrói as células de uma coluna (centro horizontal `centro`; `None` no modo 2D) a partir dos intervalos dos colisores e das partículas.
+/// Água de definição mais funda que isto acima do piso é de outro lugar, não deste, m.
+const FUNDO_MAX: f32 = 12.0;
+
+/// Constrói as células de uma coluna (centro horizontal `centro`; `None` no modo 2D) a partir dos intervalos dos
+/// colisores, do nível da água que só existe na definição e das partículas.
 pub(crate) fn build_column(
     colliders: &[Interval],
+    nivel: Option<(f32, MaterialId)>,
     parts: &[PInfo],
     centro: Option<(f32, f32)>,
     cfg: &NavConfig,
@@ -250,13 +258,16 @@ pub(crate) fn build_column(
         c.teto = teto;
         // líquido, calor e gás junto a este piso
         let topo_calor = teto.min(iv.hi + cfg.altura_calor);
-        let mut agua_topo = f32::NEG_INFINITY;
+        let definida = nivel.filter(|(y, _)| *y > iv.hi && *y - iv.hi < FUNDO_MAX);
+        let mut agua_topo = definida.map_or(f32::NEG_INFINITY, |d| d.0);
         s.liq.clear();
         for p in parts {
             if p.y >= teto {
                 continue;
             }
             match p.kind {
+                // a superfície do rio que corre sobe e desce sem parar: ali vale o nível da definição
+                PKind::Liquido if definida.is_some_and(|d| d.1 == p.mat) => {}
                 PKind::Liquido if p.y >= iv.hi - p.r => {
                     agua_topo = agua_topo.max(p.y + p.r);
                     match s.liq.iter_mut().find(|(m, _)| *m == p.mat) {
@@ -286,7 +297,10 @@ pub(crate) fn build_column(
                     best = (m, n);
                 }
             }
-            c.liquido = best.0;
+            c.liquido = match definida {
+                Some((_, m)) if best.1 == 0 => m,
+                _ => best.0,
+            };
         }
         c.calor_proximo = c.calor;
         out.push(c);

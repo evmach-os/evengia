@@ -321,6 +321,10 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   `distancia`, `max_distancia`, `velocidade`, `seguir`, `perfil`, `parar`); eventos `nav.started`,
   `nav.arrived`, `nav.failed`, `nav.stopped` e `nav.unreachable` (segue alguém sem caminho até ele: continua
   tentando). Numa entidade com personagem ela escreve a ação `mover`.
+  Longe do jogador, o campo é montado em segundo plano no trecho entre quem anda e o destino (até 256 m). O rio com
+  `corrente` conta como água no rio inteiro, e a ponte que dorme como chão (gerador `construcao` com `montagem`
+  `ponte`, ou a etiqueta `passagem` em qualquer entidade de partículas). Quem tem personagem e não acha caminho a pé
+  procura a nado.
   Corpo dinâmico e veículo são da física: a navegação nunca grava a pose deles, nenhuma ação os vira
   (`olhar` num veículo é da câmera), e `andar_ate` sem regra de movimento responde `nav.failed` com
   `motivo` `movida_pela_fisica`. Para levar um carro, mande `acelerar` e `virar`.

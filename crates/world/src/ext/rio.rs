@@ -121,6 +121,34 @@ impl Tracado {
         rio.then(|| Self::novo(d, params)).flatten()
     }
 
+    /// O de qualquer rio, com `corrente` ou não.
+    pub fn de_rio(d: &SceneEntity) -> Option<Self> {
+        match &d.kind {
+            EntityKind::Gerador { tipo, params }
+                if tipo == "agua" && params.get_str("tipo", "lago") == "rio" =>
+            {
+                Self::novo(d, params)
+            }
+            _ => None,
+        }
+    }
+
+    /// Altura da superfície em (x, z), se há rio ali.
+    pub fn nivel(&self, x: f32, z: f32) -> Option<f32> {
+        let r = self.perto(Vec3::new(x, 0.0, z), 0.0, self.fim())?;
+        ((0.0..=self.fim()).contains(&r.s) && r.lado.abs() < r.largura * 0.5).then_some(r.nivel)
+    }
+
+    /// Caixa do rio.
+    pub fn caixa(&self) -> Aabb {
+        let mut b = Aabb::EMPTY;
+        for (p, l) in self.pontos.iter().zip(&self.larguras) {
+            b.grow(*p - Vec3::new(*l, 0.0, *l));
+            b.grow(*p + Vec3::new(*l, 0.0, *l));
+        }
+        b
+    }
+
     /// Passa cada número do traçado a `f`, para quem guarda uma conta feita com ele.
     pub fn marcar(&self, mut f: impl FnMut(f32)) {
         for (p, l) in self.pontos.iter().zip(&self.larguras) {

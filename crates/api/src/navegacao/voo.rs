@@ -186,6 +186,16 @@ impl Voo {
         }
     }
 
+    /// O campo que ela ainda vai entregar (espera a tarefa acabar).
+    pub fn campo(&self) -> Option<Arc<NavWorld>> {
+        if self.mapa_entregue {
+            return None;
+        }
+        self.falta();
+        let p = self.andamento.parcial.lock();
+        p.mapa.as_ref().and_then(|(_, m)| m.nav.clone())
+    }
+
     /// O que ainda falta entrar, para o snapshot (espera a tarefa acabar).
     pub fn falta(&self) -> Chegando {
         self.garantir_comeco();

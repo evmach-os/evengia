@@ -45,6 +45,8 @@ pub struct NavConfig {
     pub plane_z: f32,
     /// Corpos que não viram obstáculo (personagens, o próprio agente).
     pub ignorar_corpos: BTreeSet<BodyId>,
+    /// Corpos em que se anda por mais leve que seja cada partícula: uma ponte de tábuas.
+    pub corpos_de_apoio: BTreeSet<BodyId>,
     /// Limite de nós expandidos por busca.
     pub max_nos: u32,
     /// Raio de procura da célula passável mais próxima quando a partida ou o destino caem numa
@@ -74,6 +76,7 @@ impl Default for NavConfig {
             max_camadas: 16,
             plane_z: 0.0,
             ignorar_corpos: BTreeSet::new(),
+            corpos_de_apoio: BTreeSet::new(),
             max_nos: 4_000_000,
             raio_encaixe: 2.0,
             suavizar: true,

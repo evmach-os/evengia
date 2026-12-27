@@ -69,4 +69,4 @@ pub use graph::Movimento;
 pub use path::Path;
 pub use profile::AgentProfile;
 pub use regions::{FonteResumo, GrafoRegioes, ResumoNavRegiao, RotaRegioes};
-pub use world::{NavWorld, RelatorioNav};
+pub use world::{AguaDefinida, NavWorld, RelatorioNav};

@@ -277,7 +277,8 @@ detalhe), `no_chao` (assenta a entidade sobre o que estiver embaixo ao montar o 
 `da_passagem` (personagem parado e sem ordem sai da frente de quem encosta nele, em 3D, se houver piso
 seguro ao lado; quem segue alguém com `andar_ate` dá passagem sempre),
 `importante` (identidade preservada nos níveis de detalhe), `sempre_ativo` (o corpo rígido não é
-suspenso longe do jogador). Só em prefabs: `quando` e `chance`
+suspenso longe do jogador), `passagem` (construção por onde se passa: dormindo longe do jogador, continua
+servindo de chão; a de `montagem` `ponte` já conta). Só em prefabs: `quando` e `chance`
 (seção 7).
 
 Tipos (`kind`, `world::EntityKind`):

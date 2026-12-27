@@ -1429,8 +1429,11 @@ impl Estado {
                 ))
             })
             .collect();
+        let dormem = w
+            .extension::<crate::ext::passagens::PassagensExtension>()
+            .map_or_else(Vec::new, |p| p.perto(perto.iter().map(|x| &x.zona)));
         self.cenario
-            .atualizar_celulas(&mut self.mundo, &w.sim, &perto, &recipientes);
+            .atualizar_celulas(&mut self.mundo, &w.sim, &perto, &recipientes, &dormem);
     }
 
     /// Corpos que se movem, para o `Sim`.

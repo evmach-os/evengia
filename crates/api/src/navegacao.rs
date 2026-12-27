@@ -38,6 +38,11 @@
 //! busca longa chega mais tarde em vez de segurar o passo. Enquanto isso quem anda segue o caminho que
 //! tinha. As regiões acompanham as ativas dos níveis de detalhe (ou os limites da cena).
 //!
+//! **Longe do jogador**, quem anda precisa do campo entre onde está e aonde vai ([`trecho`]). Essas regiões são
+//! montadas na tarefa, poucas por vez, e o caminho sai quando o trecho está completo. O rio que só existe na definição
+//! conta como água, e a ponte que dorme ([`world::ext::passagens`]) como chão. Quem não acha caminho a pé e tem corpo
+//! para nadar procura outra vez, a nado.
+//!
 //! **Eventos**: `nav.started`, `nav.arrived`, `nav.failed` (`motivo`), `nav.stopped`,
 //! `nav.unreachable` (sem caminho até quem se segue: a rota continua e tenta de novo, cada vez mais
 //! espaçado),
@@ -48,15 +53,19 @@ mod voo;
 
 use game::GameRules;
 use glam::{Quat, Vec2, Vec3};
-use nav::{AgentProfile, NavConfig, NavWorld, Orcamento, TabelaCustos};
+use nav::{
+    AgentProfile, AguaDefinida, NavConfig, NavError, NavWorld, Orcamento, Path, TabelaCustos,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use sim_core::{Aabb, BodyId, Dim, Sim, StaticCollider, Transform};
+use sim_core::{Aabb, BodyId, Dim, ParticleFlags, Phase, Sim, StaticCollider, Transform};
 use sim_lod::{LodLevel, RegionCoord};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use voo::{Andamento, AoSair, COLUNA_NOVA, Chegando, Mapa, Voo};
+use world::ext::passagens::{Graos, PassagensExtension};
 use world::ext::rigidos::RigidosExtension;
+use world::ext::rio::Tracado;
 use world::scene::TipoCorpo;
 use world::snapshot::EstadoAdiado;
 use world::{
@@ -92,12 +101,14 @@ const DE_AGENTE: [&str; 7] = [
     ACAO_TROCAR_MAOS,
 ];
 
-/// Versão do estado no snapshot (a 2 guarda pedidos e caminhos em andamento).
-const VERSAO_BLOB: u32 = 3;
+/// Versão do estado no snapshot (a 2 guarda pedidos e caminhos em andamento; a 4, as regiões do campo).
+const VERSAO_BLOB: u32 = 4;
 /// Sobra lateral abaixo da qual um ponto do caminho é um vão estreito, m.
 const ESTREITO: f32 = 0.35;
 /// Distância ao trecho até a qual se está em cima dele, m.
 const FORA_DO_TRECHO: f32 = 0.12;
+/// O que se anda, no máximo, enquanto um caminho é calculado, m.
+const JA_ANDOU: f32 = 8.0;
 /// Etiqueta do personagem que, parado e sem ordem, sai da frente de quem encosta nele. Quem segue alguém dá
 /// passagem sempre.
 pub const TAG_DA_PASSAGEM: &str = "da_passagem";
@@ -113,6 +124,15 @@ const RECUO_S: f32 = 1.0;
 pub const ATRASO_NAV: u64 = 3;
 /// Regiões novas do campo montadas por tarefa.
 const REGIOES_POR_TAREFA: usize = 4;
+/// Folga em volta do trecho entre quem anda e o destino, m.
+const MARGEM_DO_TRECHO: f32 = 24.0;
+/// Ponte a esta distância do trecho entra nele, m.
+const PONTE_PERTO: f32 = 96.0;
+/// Até onde o trecho vai na direção do destino, m, e quantas regiões ele tem no máximo.
+const TRECHO: (f32, usize) = (256.0, 64);
+/// Com níveis de detalhe, as partículas que se mexem ficam perto dos focos: em volta de uma rota longa não se refaz
+/// além disto antes de cada caminho, m.
+const REFAZ: f32 = 48.0;
 /// Nós de uma busca antes de desistir: uns 16 mil m² de chão aberto.
 const NOS_POR_BUSCA: u32 = 65_536;
 /// Passos de espera a partir dos quais um pedido passa à frente dos mais curtos.
@@ -334,6 +354,131 @@ fn moveis_parados(w: &World<GameRules>) -> Vec<StaticCollider> {
         .collect()
 }
 
+/// Rios que valem pela definição: os de `corrente`, que o jogo trata como água no rio inteiro, e os que ainda não
+/// foram construídos.
+fn aguas(w: &World<GameRules>) -> Vec<AguaDefinida> {
+    if w.scene.dim == Dim::D2 {
+        return Vec::new();
+    }
+    let lod = w.lod_extension();
+    (w.defs.values())
+        .filter_map(|d| {
+            let t = Tracado::com_corrente(d).or_else(|| {
+                lod.is_some_and(|l| l.adormecida(&d.id))
+                    .then(|| Tracado::de_rio(d))?
+            })?;
+            let material = match &d.kind {
+                EntityKind::Gerador { params, .. } => {
+                    w.materiais.id(params.get_str("material", "agua"))
+                }
+                _ => return None,
+            };
+            let mut b = d.id.clone().into_bytes();
+            t.marcar(|x| b.extend(x.to_le_bytes()));
+            b.extend(material.0.to_le_bytes());
+            Some(AguaDefinida {
+                chave: hash64(&b),
+                caixa: t.caixa(),
+                material,
+                nivel: Arc::new(move |x, z| t.nivel(x, z)),
+            })
+        })
+        .collect()
+}
+
+/// Corpos das passagens: chão, por mais leve que seja cada partícula.
+fn apoios(w: &World<GameRules>) -> BTreeSet<BodyId> {
+    (w.extension::<PassagensExtension>().into_iter())
+        .flat_map(PassagensExtension::todas)
+        .filter_map(|(id, _)| w.entity(id).map(|e| e.corpo))
+        .filter(|c| c.is_some())
+        .collect()
+}
+
+/// Áreas das passagens da cena.
+fn pontes(w: &World<GameRules>) -> Vec<Aabb> {
+    (w.extension::<PassagensExtension>().into_iter())
+        .flat_map(PassagensExtension::todas)
+        .map(|(_, a)| *a)
+        .collect()
+}
+
+/// Põe no retrato as partículas das passagens que dormem.
+fn com_dormentes(sim: &mut Sim, dormem: &[Tarefa<Arc<Graos>>]) {
+    let p = &mut sim.particles;
+    for g in dormem.iter().filter_map(Tarefa::esperar) {
+        for x in g.lista() {
+            p.pos.push(x.pos);
+            p.inv_mass.push(0.0);
+            p.radius.push(x.raio);
+            p.material.push(x.material);
+            p.temperature.push(sim.config.ambient_temperature);
+            p.phase.push(Phase::Solid);
+            p.body.push(BodyId::NONE);
+            p.flags.push(ParticleFlags::FIXED);
+        }
+    }
+}
+
+/// Regiões do campo que um caminho de `de` a `para` pode usar: o trecho entre os dois e as pontes perto dele, das mais
+/// perto da reta para as mais longe.
+fn trecho(
+    n: &NavWorld,
+    limites: Option<Aabb>,
+    pontes: &[Aabb],
+    de: Vec3,
+    para: Vec3,
+) -> Vec<RegionCoord> {
+    if n.dim() == Dim::D2 || !(de.is_finite() && para.is_finite()) {
+        return Vec::new();
+    }
+    let para = de + horizontal(para - de, false).clamp_length_max(TRECHO.0);
+    let a_reta = |p: Vec3| {
+        let (d, v) = (para - de, horizontal(p - de, false));
+        let t = (v.dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        v.distance(d * t)
+    };
+    let mut caixa = Aabb::new(de.min(para), de.max(para));
+    for p in pontes.iter().filter(|p| a_reta(p.center()) < PONTE_PERTO) {
+        caixa.grow(p.min);
+        caixa.grow(p.max);
+    }
+    let margem = Vec3::splat(MARGEM_DO_TRECHO);
+    (caixa.min, caixa.max) = (caixa.min - margem, caixa.max + margem);
+    let grade = n.grid();
+    let mut v: Vec<(f32, RegionCoord)> = (n.regions_in(&caixa).into_iter())
+        .filter(|c| {
+            let r = grade.bounds(*c);
+            limites.is_none_or(|b| {
+                r.max.x > b.min.x && r.min.x < b.max.x && r.max.z > b.min.z && r.min.z < b.max.z
+            })
+        })
+        .map(|c| (a_reta(grade.center(c)), c))
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    v.into_iter().take(TRECHO.1).map(|x| x.1).collect()
+}
+
+/// O caminho a pé e, se não há nenhum e quem anda sabe nadar, a nado.
+fn a_pe_ou_a_nado(
+    n: &NavWorld,
+    de: Vec3,
+    para: Vec3,
+    perfil: &AgentProfile,
+    nada: bool,
+    contar: &dyn Fn(u32),
+) -> Result<Path, NavError> {
+    let r = n.find_path_contando(de, para, perfil, contar);
+    if r.is_ok() || !nada || perfil.nada || !n.tem_agua_funda(perfil) {
+        return r;
+    }
+    let a_nado = AgentProfile {
+        nada: true,
+        ..perfil.clone()
+    };
+    n.find_path_contando(de, para, &a_nado, contar)
+}
+
 fn retratar(w: &World<GameRules>, reserva: &Retrato) -> Sim {
     let sim = &w.sim;
     let mut s = reserva
@@ -403,7 +548,17 @@ pub struct NavExtension {
     reserva: Retrato,
     varreu_em: u64,
     regioes_em: u64,
+    /// O campo do save, para montar ao reabrir.
+    retomar: Option<Campo>,
     metricas: NavMetrics,
+}
+
+/// O que o campo tem carregado e quando foi conferido: quem reabre o save continua do mesmo ponto.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Campo {
+    regioes: Vec<RegionCoord>,
+    varreu_em: u64,
+    regioes_em: u64,
 }
 
 impl std::fmt::Debug for NavExtension {
@@ -531,13 +686,24 @@ fn quem_encosta(w: &World<GameRules>, id: &str, pos: Vec3) -> Option<(String, Ve
         .map(|(o, q, _)| (o.clone(), q))
 }
 
-/// Já passou do começo do caminho e está em cima do primeiro trecho.
-fn ja_saiu(pontos: &[Vec3], pos: Vec3, d2: bool) -> bool {
-    let [a, b, ..] = pontos else { return false };
-    let trecho = horizontal(*b - *a, d2);
-    let andou = horizontal(pos - *a, d2);
-    let t = andou.dot(trecho) / trecho.length_squared().max(1e-6);
-    t > 0.0 && t < 1.0 && (andou - trecho * t).length() < FORA_DO_TRECHO
+/// Próximo ponto de quem está em `pos` quando o caminho chega: o fim do trecho em cima do qual está, se já passou do
+/// começo; senão, o começo.
+fn ja_saiu(pontos: &[Vec3], pos: Vec3, d2: bool) -> usize {
+    let mut antes = 0.0;
+    let mut k = 0;
+    for (i, w) in pontos.windows(2).enumerate() {
+        let trecho = horizontal(w[1] - w[0], d2);
+        let andou = horizontal(pos - w[0], d2);
+        let t = andou.dot(trecho) / trecho.length_squared().max(1e-6);
+        if t > 0.0 && t < 1.0 && (andou - trecho * t).length() < FORA_DO_TRECHO {
+            k = i + 1;
+        }
+        antes += trecho.length();
+        if antes > JA_ANDOU {
+            break;
+        }
+    }
+    k
 }
 
 fn horizontal(v: Vec3, d2: bool) -> Vec3 {
@@ -569,6 +735,7 @@ impl NavExtension {
             reserva: Retrato::default(),
             varreu_em: 0,
             regioes_em: 0,
+            retomar: None,
             metricas: NavMetrics::default(),
         }
     }
@@ -618,7 +785,9 @@ impl NavExtension {
     /// Caminho de `de` a `para` com o campo atual (sem refazer nada; só leitura).
     pub fn preview(&self, de: Vec3, para: Vec3, perfil: &str) -> Option<PathPreview> {
         let n = self.nav.as_ref()?;
-        let p = n.find_path(de, para, &profile(perfil))?;
+        let perfil = profile(perfil);
+        let nada = n.dim() == Dim::D3;
+        let p = a_pe_ou_a_nado(n, de, para, &perfil, nada, &|_| {}).ok()?;
         Some(PathPreview {
             comprimento: p.comprimento,
             custo: p.custo,
@@ -680,6 +849,18 @@ impl NavExtension {
                 }
             }
         }
+        // o caminho de cada um
+        let pontes = pontes(w);
+        let rotas = (self.estado.agentes.iter()).filter_map(|(id, a)| {
+            let para = match &a.rota.as_ref()?.alvo {
+                AlvoRota::Ponto(p) => *p,
+                AlvoRota::Entidade { id, .. } => w.entity_position(id)?,
+            };
+            Some((w.entity_position(id)?, para))
+        });
+        for (de, para) in rotas.chain(self.estado.pedidos.values().map(|p| (p.de, p.para))) {
+            out.extend(trecho(n, w.sim.config.bounds, &pontes, de, para));
+        }
         out.into_iter().collect()
     }
 
@@ -691,7 +872,8 @@ impl NavExtension {
             ..NavConfig::default()
         };
         cfg.ignorar_corpos = corpos_articulados(w);
-        let sim = retratar(w, &self.reserva);
+        cfg.corpos_de_apoio = apoios(w);
+        let mut sim = retratar(w, &self.reserva);
         match NavWorld::for_sim(
             &sim,
             self.cfg.tamanho_regiao,
@@ -700,7 +882,13 @@ impl NavExtension {
             &w.materiais,
         ) {
             Ok(mut n) => {
-                let regioes = self.regioes_necessarias(w, &n);
+                n.definir_aguas(aguas(w));
+                let salvo = self.retomar.take();
+                let regioes = match &salvo {
+                    Some(c) => c.regioes.clone(),
+                    None => self.regioes_necessarias(w, &n),
+                };
+                com_dormentes(&mut sim, &dormentes(w, &n, |c| regioes.contains(c)));
                 let rel = n.build_regions(&sim, &regioes);
                 tracing::debug!(
                     "nav: {} regiões, {} colunas em {:.1} ms",
@@ -709,8 +897,9 @@ impl NavExtension {
                     rel.tempo_ms
                 );
                 self.nav = Some(Arc::new(n));
-                self.varreu_em = w.sim.step_index;
-                self.regioes_em = w.sim.step_index;
+                let agora = w.sim.step_index;
+                (self.varreu_em, self.regioes_em) =
+                    salvo.map_or((agora, agora), |c| (c.varreu_em, c.regioes_em));
             }
             Err(e) => {
                 tracing::warn!("nav: sem navegação nesta cena ({e})");
@@ -777,10 +966,12 @@ impl NavExtension {
         };
         let mut n = (**atual).clone();
         n.config_mut().ignorar_corpos = corpos_articulados(w);
+        n.config_mut().corpos_de_apoio = apoios(w);
         let mut novas = Vec::new();
         let mut faltam = false;
         if passo >= self.regioes_em + 30 {
             self.regioes_em = passo;
+            n.definir_aguas(aguas(w));
             let precisa = self.regioes_necessarias(w, &n);
             for c in n.regioes() {
                 if precisa.binary_search(&c).is_err() {
@@ -819,7 +1010,7 @@ impl NavExtension {
         let colunas = self.cfg.colunas_por_passo * decorridos;
         let margem = Vec3::splat(self.cfg.margem_planejamento);
         // as mais curtas primeiro, para uma busca longa não atrasar as outras; quem já esperou demais passa à
-        // frente. A tarefa leva todos os pedidos: nenhum fica para a seguinte
+        // frente. O pedido cujo trecho ainda não coube nas regiões da tarefa espera a seguinte
         let mut pedidos: Vec<(u64, Pedido)> = std::mem::take(&mut self.estado.pedidos)
             .into_iter()
             .collect();
@@ -831,7 +1022,40 @@ impl NavExtension {
                 .then(d(&a.1).total_cmp(&d(&b.1)))
                 .then(a.0.cmp(&b.0))
         });
-        let sim = retratar(w, &self.reserva);
+        let pontes = pontes(w);
+        let limites = w.sim.config.bounds;
+        let mut cabem = REGIOES_POR_TAREFA;
+        let mut no_caminho: BTreeSet<RegionCoord> = BTreeSet::new();
+        let mut parte: Vec<RegionCoord> = Vec::new();
+        let mut prontos: Vec<(u64, Pedido, Vec<RegionCoord>)> = Vec::new();
+        for (k, p) in pedidos {
+            let mut faltam: Vec<RegionCoord> = trecho(&n, limites, &pontes, p.de, p.para)
+                .into_iter()
+                .filter(|c| !n.tem_regiao(*c) && !no_caminho.contains(c))
+                .collect();
+            if faltam.len() <= cabem {
+                cabem -= faltam.len();
+                no_caminho.extend(faltam.iter().copied());
+                prontos.push((k, p, faltam));
+            } else {
+                faltam.truncate(cabem);
+                cabem = 0;
+                parte.extend(faltam);
+                self.estado.pedidos.insert(k, p);
+            }
+        }
+        novas.retain(|c| !no_caminho.contains(c) && !parte.contains(c));
+        novas.truncate(cabem);
+        let novas = [parte, novas].concat();
+        let dormem = dormentes(w, &n, |c| {
+            n.tem_regiao(*c) || no_caminho.contains(c) || novas.contains(c)
+        });
+        let refaz = if w.lod_extension().is_some_and(|l| !l.niveis().is_empty()) {
+            REFAZ
+        } else {
+            f32::INFINITY
+        };
+        let mut sim = retratar(w, &self.reserva);
         let reserva = self.reserva.clone();
         let andamento = Andamento::novo(passo, atraso, dt);
         let a = andamento.clone();
@@ -839,29 +1063,38 @@ impl NavExtension {
             a.comecar();
             let _fim = AoSair(a.clone());
             let mut n = n;
+            com_dormentes(&mut sim, &dormem);
             let mut rel = n.update_from_sim(&sim, Orcamento::colunas(colunas));
             a.contar(rel.colunas as u64);
             let t0 = std::time::Instant::now();
             // o campo em volta das rotas acompanha o `Sim`: o caminho não depende de até onde a varredura
             // chegou. Colisor que mudou já foi refeito na varredura; aqui bastam as partículas
-            let caixas: Vec<Aabb> = pedidos
+            let caixas: Vec<Aabb> = prontos
                 .iter()
-                .map(|(_, p)| Aabb {
-                    min: p.de.min(p.para) - margem,
-                    max: p.de.max(p.para) + margem,
+                .map(|(_, p, _)| {
+                    let para = p.de + (p.para - p.de).clamp_length_max(refaz);
+                    Aabb {
+                        min: p.de.min(para) - margem,
+                        max: p.de.max(para) + margem,
+                    }
                 })
                 .collect();
             let r = n.refazer_particulas(&sim, &caixas);
             a.contar(r.colunas as u64);
             rel.areas_alteradas.extend(r.areas_alteradas);
-            let houve = !pedidos.is_empty();
-            for (k, p) in pedidos {
+            let houve = !prontos.is_empty();
+            for (k, p, faltam) in prontos {
+                if !faltam.is_empty() {
+                    let r = n.build_regions(&sim, &faltam);
+                    a.contar(r.colunas as u64 * COLUNA_NOVA);
+                }
                 let mut perfil = profile(&p.perfil);
                 if let Some((raio, altura)) = p.corpo {
                     (perfil.raio, perfil.altura) = (raio, altura);
                 }
                 let contar = |nos: u32| a.contar(u64::from(nos));
-                let c = n.find_path_contando(p.de, p.para, &perfil, &contar);
+                let nada = p.corpo.is_some() && n.dim() == Dim::D3;
+                let c = a_pe_ou_a_nado(&n, p.de, p.para, &perfil, nada, &contar);
                 let c = c.ok().map(|c| {
                     let sobras = c.folgas.iter().map(|f| f - perfil.raio).collect();
                     (c.pontos, sobras)
@@ -919,6 +1152,16 @@ impl NavExtension {
         let mut e = estado.clone();
         e.chegando = voo.map(Voo::falta);
         e
+    }
+
+    /// O campo como fica depois da tarefa em andamento.
+    fn campo(&self, voo: Option<&Voo>) -> Campo {
+        let novo = voo.and_then(Voo::campo);
+        Campo {
+            regioes: (novo.as_ref().or(self.nav.as_ref())).map_or_else(Vec::new, |n| n.regioes()),
+            varreu_em: self.varreu_em,
+            regioes_em: self.regioes_em,
+        }
     }
 
     fn agente(&mut self, id: &str) -> &mut Agente {
@@ -1477,7 +1720,7 @@ impl NavExtension {
                 }
                 // o caminho sai de onde ele estava ao pedir: não volta para pisar nesse ponto. Onde o campo
                 // muda sem parar (água correndo) há um caminho novo a cada poucos passos
-                rota.k = usize::from(ja_saiu(&pts, pos, d2));
+                rota.k = ja_saiu(&pts, pos, d2);
                 rota.pontos = pts;
                 rota.sobras = sobras;
                 rota.sem_caminho = 0;
@@ -1819,6 +2062,16 @@ impl NavExtension {
     }
 }
 
+/// Passagens que dormem e tocam alguma região que passa em `f`.
+fn dormentes(
+    w: &World<GameRules>,
+    n: &NavWorld,
+    f: impl Fn(&RegionCoord) -> bool,
+) -> Vec<Tarefa<Arc<Graos>>> {
+    w.extension::<PassagensExtension>()
+        .map_or_else(Vec::new, |p| p.dormindo(|a| n.regions_in(a).iter().any(&f)))
+}
+
 /// Corpos articulados (não são obstáculo da navegação: andam).
 fn corpos_articulados(w: &World<GameRules>) -> BTreeSet<BodyId> {
     let Some(b) = w.extension::<BodiesExtension>() else {
@@ -1900,15 +2153,21 @@ impl WorldExtension<GameRules> for NavExtension {
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let e = Self::estado_completo(&self.estado, self.voo.as_ref());
-        postcard::to_allocvec(&(VERSAO_BLOB, &e)).map_err(|e| e.to_string())
+        let c = self.campo(self.voo.as_ref());
+        postcard::to_allocvec(&(VERSAO_BLOB, &e, &c)).map_err(|e| e.to_string())
     }
 
     fn capturar(&self) -> EstadoAdiado {
         let (estado, voo) = (self.estado.clone(), self.voo.clone());
+        let atual = self.campo(None);
         EstadoAdiado::depois(move || {
+            let mut c = atual;
             let e = Self::estado_completo(&estado, voo.as_ref());
             let h = postcard::to_allocvec(&e).ok().map(|b| hash64(&b));
-            let b = postcard::to_allocvec(&(VERSAO_BLOB, &e)).map_err(|e| e.to_string());
+            if let Some(n) = voo.as_ref().and_then(Voo::campo) {
+                c.regioes = n.regioes();
+            }
+            let b = postcard::to_allocvec(&(VERSAO_BLOB, &e, &c)).map_err(|e| e.to_string());
             (b, h)
         })
     }
@@ -1917,7 +2176,12 @@ impl WorldExtension<GameRules> for NavExtension {
         let (v, resto): (u32, &[u8]) =
             postcard::take_from_bytes(bytes).map_err(|e| e.to_string())?;
         self.estado = match v {
-            VERSAO_BLOB => postcard::from_bytes(resto).map_err(|e| e.to_string())?,
+            VERSAO_BLOB => {
+                let (e, c) = postcard::from_bytes(resto).map_err(|e| e.to_string())?;
+                self.retomar = Some(c);
+                e
+            }
+            3 => postcard::from_bytes(resto).map_err(|e| e.to_string())?,
             2 => postcard::from_bytes::<voo::EstadoV2>(resto)
                 .map_err(|e| e.to_string())?
                 .into(),
