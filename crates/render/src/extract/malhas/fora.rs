@@ -50,7 +50,7 @@ use generators::{GeneratorSpec, RockParams, TreeParams, TreeSpecies};
 use glam::{Mat4, Quat, Vec3};
 use materials::MaterialRegistry;
 use rayon::prelude::*;
-use sim_core::{Aabb, Transform};
+use sim_core::{Aabb, ParticleFlags, Phase, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use world::ext::rio::TrechoVivo;
@@ -288,6 +288,8 @@ pub(super) struct Fora {
     avisadas: usize,
     tabela: Option<(u64, Arc<Tabela>)>,
     aguas: Option<(ChaveDasAguas, Vec<Arc<SurfaceMesh>>)>,
+    /// [`lagos_cobertos`], conferidos a cada [`CONFERE_LAGOS`] passos e quando muda o número de regiões reduzidas.
+    cobertos: Option<((u64, usize), BTreeSet<String>)>,
     /// Águas de cenário: entidade e superfície.
     aguas_cenario: Option<((u64, u64), Vec<(String, Arc<SurfaceMesh>)>)>,
     /// Aparência das peças ao sair do `Sim`.
@@ -299,8 +301,8 @@ pub(super) struct Fora {
     ligada: bool,
 }
 
-/// Entidades, o que está fora do `Sim` e os trechos de rio com água simulada.
-type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>);
+/// Entidades, o que está fora do `Sim`, os trechos de rio com água simulada e as águas que aparecem por ela.
+type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>, BTreeSet<String>);
 
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
 pub(super) struct Tabela {
@@ -1045,9 +1047,20 @@ impl Fora {
     /// `so_cenario`: o que saiu do `Sim` pela distância fica de fora.
     pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>, so_cenario: bool) {
         let q = c.q;
-        let revs = (q.entidades.revisao, q.fora.revisao, q.rios.clone());
+        let agora = (q.passo / CONFERE_LAGOS, q.reduzidas.len());
+        if !so_cenario && self.cobertos.as_ref().is_none_or(|(v, _)| *v != agora) {
+            self.cobertos = Some((agora, lagos_cobertos(q)));
+        }
+        let mut presentes = (self.cobertos.as_ref()).map_or_else(BTreeSet::new, |(_, v)| v.clone());
+        presentes.extend(
+            (q.entidades.lista.iter().zip(&q.estados))
+                .filter(|(e, x)| !x.particulas.vazia() && e_agua(e))
+                .map(|(e, _)| e.id.clone()),
+        );
+        let (entidades, fora) = (q.entidades.revisao, q.fora.revisao);
+        let revs = (entidades, fora, q.rios.clone(), presentes);
         if self.aguas.as_ref().is_none_or(|(r, _)| *r != revs) {
-            let v = aguas_adormecidas(q, s.cena.liquid_style);
+            let v = aguas_adormecidas(q, s.cena.liquid_style, &revs.3);
             self.aguas = Some((revs, v.into_iter().map(Arc::new).collect()));
         }
         if let Some((_, v)) = self.aguas.as_ref().filter(|_| !so_cenario) {
@@ -1554,14 +1567,96 @@ fn aguas_de_cenario(c: &Ctx<'_>, agua: SurfaceStyle) -> Vec<(String, Arc<Surface
         .collect()
 }
 
-/// Superfícies de água das entidades `agua` sem partículas vivas (adormecidas, em regiões
+fn e_agua(e: &EntidadeQuadro) -> bool {
+    (e.def.as_deref())
+        .is_some_and(|d| matches!(&d.kind, EntityKind::Gerador { tipo, .. } if tipo == "agua"))
+}
+
+/// De quantos em quantos passos se confere que lagos têm a água de volta.
+const CONFERE_LAGOS: u64 = 30;
+
+/// Lagos de até [`LAGO_PEQUENO`] cuja água, de volta de longe como partículas soltas, sem dono, cobre quase todo o
+/// contorno: aparecem por ela. Com a folha plana da definição por cima, a beira do contorno seria um degrau no meio d'água.
+fn lagos_cobertos(q: &QuadroMundo) -> BTreeSet<String> {
+    /// Lado da caixa, m, que o maior deles ocupa.
+    const LAGO_PEQUENO: f32 = 60.0;
+    const COBERTO: f32 = 0.7;
+    let mut out = BTreeSet::new();
+    for (e, estado) in q.entidades.lista.iter().zip(&q.estados) {
+        let Some(def) = e.def.as_deref().filter(|_| estado.particulas.vazia()) else {
+            continue;
+        };
+        let EntityKind::Gerador { tipo, params } = &def.kind else {
+            continue;
+        };
+        if tipo != "agua" || params.get_str("tipo", "lago") != "lago" {
+            continue;
+        }
+        let t = def.transform.translation;
+        let Some(lista) = params.get("contorno").and_then(world::Value::as_list) else {
+            continue;
+        };
+        let pts: Vec<glam::Vec2> = (lista.iter().filter_map(world::Value::as_vec3))
+            .map(|p| glam::Vec2::new(t.x + p.x, t.z + p.z))
+            .collect();
+        let (a, b) = pts.iter().fold(
+            (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY),
+            |(a, b), p| (a.min(*p), b.max(*p)),
+        );
+        let n = (b - a).ceil();
+        if pts.len() < 3 || n.max_element() > LAGO_PEQUENO {
+            continue;
+        }
+        // quadrados de um metro, com ou sem água
+        let (nx, nz) = (n.x.max(1.0) as usize, n.y.max(1.0) as usize);
+        let mut com = vec![false; nx * nz];
+        for p in std::iter::once(&q.particulas).chain(q.reduzidas.iter().map(|r| &*r.particulas)) {
+            for ((p, fase), sinais) in p.pos.iter().zip(&p.fase).zip(&p.sinais) {
+                let d = glam::Vec2::new(p.x, p.z) - a;
+                let dentro = d.min_element() >= 0.0 && d.x < nx as f32 && d.y < nz as f32;
+                let viva = *fase == Phase::Liquid && !sinais.contains(ParticleFlags::DEAD);
+                if viva && dentro && (p.y - t.y).abs() < 1.0 {
+                    com[d.y as usize * nx + d.x as usize] = true;
+                }
+            }
+        }
+        let no_contorno = |p: glam::Vec2| {
+            let mut dentro = false;
+            for (k, a) in pts.iter().enumerate() {
+                let b = pts[(k + 1) % pts.len()];
+                if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+                {
+                    dentro = !dentro;
+                }
+            }
+            dentro
+        };
+        let (mut cabem, mut cobertos) = (0, 0);
+        for (i, com) in com.iter().enumerate() {
+            if no_contorno(a + glam::Vec2::new((i % nx) as f32 + 0.5, (i / nx) as f32 + 0.5)) {
+                cabem += 1;
+                cobertos += usize::from(*com);
+            }
+        }
+        if cabem > 0 && cobertos as f32 >= COBERTO * cabem as f32 {
+            out.insert(e.id.clone());
+        }
+    }
+    out
+}
+
+/// Superfícies de água das entidades `agua` que não aparecem pelas partículas (adormecidas, em regiões
 /// agregadas ou em disco), no estilo `estilo`.
-fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> {
+fn aguas_adormecidas(
+    q: &QuadroMundo,
+    estilo: SurfaceStyle,
+    presentes: &BTreeSet<String>,
+) -> Vec<SurfaceMesh> {
     use crate::scene::SurfaceVertex;
     let mut vs: Vec<SurfaceVertex> = Vec::new();
     let mut is: Vec<u32> = Vec::new();
     let cima = [0.0, 1.0, 0.0];
-    for (e, estado) in q.entidades.lista.iter().zip(&q.estados) {
+    for e in &q.entidades.lista {
         let Some(def) = e.def.as_deref() else {
             continue;
         };
@@ -1571,7 +1666,7 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
         if tipo != "agua" {
             continue;
         }
-        if !estado.particulas.vazia() {
+        if presentes.contains(&e.id) {
             continue;
         }
         let t = def.transform.translation;

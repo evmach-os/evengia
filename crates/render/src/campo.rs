@@ -873,6 +873,69 @@ pub(crate) const ESPALHA: f32 = 6.0;
 /// Quanto, em raios da gota, o chão pode tapar do caminho até ela antes de ela deixar de contar.
 const SOME: f32 = 0.6;
 
+/// Fundura, em raios, a partir da qual a água dá o nível para a margem, e em que ele vale por inteiro.
+const FUNDURA: (f32, f32) = (2.4, 3.2);
+
+/// Distâncias, em raios, em que a margem procura o nível.
+const LONGES: [f32; 3] = [5.0, 4.0, 3.0];
+
+/// Quanto o piso de normal `n` é barranco, de 0 (até 3 graus) a 1 (de 11 graus em diante).
+fn inclinado(n: Vec3) -> f32 {
+    degrau(0.05, 0.2, n.x.hypot(n.z) / n.y.max(1e-3))
+}
+
+/// O nível da água funda que se alcança de uma coluna de piso `chao`, e quanto ele vale. `ate` = até onde se vai em
+/// cada direção sem cruzar sólido, em partes de [`ESPALHA`] raios. `ler` dá o topo, a fundura, em raios, e a
+/// confiança, de 0 a 1, da coluna a tantas colunas de distância.
+fn nivel_da_margem(
+    ate: &[f32],
+    chao: f32,
+    raio: f32,
+    cell: f32,
+    ler: impl Fn(i32, i32) -> Option<(f32, f32, f32)>,
+) -> Option<(f32, f32)> {
+    let (mut p, mut m, mut m2) = (0.0, 0.0, 0.0);
+    let n = ate.len() as f32;
+    for (k, ate) in ate.iter().enumerate() {
+        let (a, b) = (k as f32 / n * std::f32::consts::TAU).sin_cos();
+        for longe in LONGES {
+            // o último raio antes de um sólido entra aos poucos
+            let livre = (ate * ESPALHA - longe).clamp(0.0, 1.0);
+            if livre <= 0.0 {
+                continue;
+            }
+            let l = longe * raio / cell;
+            let Some((t, funda, vale)) = ler((b * l).round() as i32, (a * l).round() as i32) else {
+                continue;
+            };
+            if t <= chao {
+                continue;
+            }
+            let y = t - chao;
+            let acima = (y / (0.3 * raio)).min(1.0);
+            let w = livre * vale * acima * (1.0 - (longe / 7.5).powi(2));
+            let w = w * degrau(FUNDURA.0, FUNDURA.1, funda);
+            (p, m, m2) = (p + w, m + w * y, m2 + w * y * y);
+        }
+    }
+    if p <= 0.0 {
+        return None;
+    }
+    // água que desce o barranco não tem nível: as alturas em volta discordam
+    let (m, m2) = (m / p, m2 / p);
+    let desvio = (m2 - m * m).max(0.0).sqrt() / raio;
+    Some((
+        chao + m,
+        degrau(0.0, 0.5, p) * (1.0 - degrau(0.5, 1.0, desvio)),
+    ))
+}
+
+/// Quanto a película de altura `alvo` e espessura `espessura` sobe até o `nivel`. Contra a margem faltam uns três raios, ou
+/// três espessuras; onde a água acaba longe dela falta mais, e a superfície desce ao chão com o que resta.
+fn subir(alvo: f32, nivel: f32, espessura: f32, raio: f32) -> f32 {
+    (nivel - alvo).min(3.2 * raio).min(3.0 * espessura)
+}
+
 /// Partícula de água perto do piso.
 struct Pousada {
     p: Vec3,
@@ -1047,6 +1110,46 @@ fn espalhar(
         }
     }
     const RAIOS: usize = 16;
+    let maior = pousadas.iter().map(|q| q.r).fold(0.0, f32::max);
+    // a soma das gotas passa por parede fina: a altura perto dela é também a da água do outro lado
+    let finas: Vec<&Perto<'_>> = (solidos.iter())
+        .filter(|s| (s.max - s.min).with_y(f32::MAX).min_element() < 2.5 * g.cell)
+        .collect();
+    // topo, fundura em raios e confiança de cada coluna de água, para a margem inclinada tirar dela o nível
+    // só onde uma película em barranco pode olhar
+    let mut perguntam = vec![false; nx * nz];
+    for q in pousadas.iter().filter(|q| q.rala && inclinado(q.n) > 0.0) {
+        let p = ((q.p - g.origem) / g.cell).round();
+        perguntam[(p.z as usize).min(nz - 1) * nx + (p.x as usize).min(nx - 1)] = true;
+    }
+    let longe = ((ESPALHA + LONGES[0]) * maior / g.cell).ceil() as usize + 1;
+    let perguntam = if perguntam.contains(&true) {
+        crescer(&perguntam, nx, nz, longe)
+    } else {
+        perguntam
+    };
+    let fundas: Vec<Option<(f32, f32, f32)>> = (trechos.par_iter().enumerate())
+        .with_min_len(nx)
+        .map(|(i, trecho)| {
+            let (b, t) = trecho.filter(|(_, t)| perguntam[i] && g.no_meio(i) && *t <= fim.y)?;
+            let c = g.ponto(i % nx, 0, i / nx).with_y(t);
+            if dist(c, g.cell).0 < 0.0 {
+                return None;
+            }
+            // com tanta água embaixo o piso não importa: o material do campo só passa dele por um núcleo
+            let funda = if t - b > (FUNDURA.1 + 4.0) * maior {
+                FUNDURA.1
+            } else {
+                piso(c, FUNDURA.1 * maior).map_or(FUNDURA.1, |(y, _)| (t - y) / maior)
+            };
+            let c = c - Vec3::Y * maior;
+            let longe = (finas.iter())
+                .filter(|s| !s.longe(c, 3.0 * maior))
+                .map(|s| s.signed_distance(c).0)
+                .fold(f32::MAX, f32::min);
+            Some((t, funda, degrau(2.0, 3.0, longe / maior)))
+        })
+        .collect();
     // o filme de uma coluna, [topo, fundo, quanto vale], e até onde ele manda
     let coluna = |i: usize, mut s: Soma| -> Option<([f32; 3], f32)> {
         let (x, z) = (i % nx, i / nx);
@@ -1065,6 +1168,7 @@ fn espalhar(
         // que a parede tapa não rouba altura
         let alcance = ESPALHA * raio;
         let em_pe = c.with_y(chao + 0.5 * raio);
+        let mut livres = [1.0; RAIOS];
         // o próprio piso não tapa nada, e marchar rente a ele daria passos miúdos
         let paredes: Vec<&Perto<'_>> = (solidos.iter())
             .filter(|s| !s.longe(em_pe, alcance))
@@ -1149,6 +1253,7 @@ fn espalhar(
                     rumo(k, RAIOS)
                 }
             });
+            livres = ate.map(|t| t / alcance);
             let menor = ate.iter().copied().fold(f32::MAX, f32::min);
             let volta = ate
                 .iter()
@@ -1219,10 +1324,23 @@ fn espalhar(
             return None;
         }
         // onde quase não há água o chão aparece, com recorte irregular
+        let n_piso = n;
         let n = |lado: f32| manchas(c.x / (lado * raio), c.z / (lado * raio));
         let fina = 1.0 - degrau(0.5, 1.4, s.esp / raio);
         let falha = 0.9 * fina * (0.6 * n(4.0) + 0.4 * n(1.9));
-        let alvo = chao + s.esp * (1.0 - falha) - 0.03 * raio;
+        let mut alvo = chao + s.esp * (1.0 - falha) - 0.03 * raio;
+        // no barranco a espessura não dá o nível: ela é menor de um lado e maior do outro
+        let ladeira = inclinado(n_piso);
+        if ladeira > 0.0 {
+            let ler = |dx: i32, dz: i32| {
+                let (x, z) = (x as i32 + dx, z as i32 + dz);
+                let dentro = x >= 0 && z >= 0 && x < nx as i32 && z < nz as i32;
+                dentro.then(|| fundas[z as usize * nx + x as usize])?
+            };
+            if let Some((y, vale)) = nivel_da_margem(&livres, chao, raio, g.cell, ler) {
+                alvo += ladeira * vale * subir(alvo, y, s.esp, raio);
+            }
+        }
         let teto = match (pousado, trecho) {
             (Some((_, t)), _) => t.max(alvo) + 2.0 * g.cell,
             // o que passa por cima fica
@@ -2696,6 +2814,241 @@ mod tests {
                     (face - longe) * 1000.0
                 );
             }
+        }
+    }
+
+    fn gota(p: Vec3) -> Amostra {
+        Amostra {
+            p,
+            r: R,
+            fio: Vec3::ZERO,
+            seca: false,
+            rala: true,
+        }
+    }
+
+    /// Barranco que sobe para +x com água parada em y = 0, de x = -34 r até a beira; `ve` escolhe as gotas.
+    fn barranco(graus: f32, ve: impl Fn(Vec3) -> bool) -> (Vec<Amostra>, StaticCollider) {
+        let giro = Quat::from_rotation_z(graus.to_radians());
+        let mut rampa = caixa(giro * Vec3::Y * -0.4, Vec3::new(6.0, 0.4, 4.0));
+        if let Collider::Box { rotation, .. } = &mut rampa.shape {
+            *rotation = giro;
+        }
+        let mut p = Vec::new();
+        for (z, x) in (-7..=7).flat_map(|z| (-17..=0).map(move |x| (z, x))) {
+            for y in 0..22 {
+                let q = Vec3::new(2.0 * x as f32, -1.0 - 2.0 * y as f32, 2.0 * z as f32) * R;
+                // só o que está em cima do barranco
+                let acima = (giro * Vec3::Y).dot(q) > 0.0;
+                if acima && rampa.shape.signed_distance(q).0 >= 0.95 * R && ve(q) {
+                    p.push(gota(q));
+                }
+            }
+        }
+        (p, rampa)
+    }
+
+    /// Água parada contra um barranco: a superfície segue no nível das gotas até a última, sem vala.
+    #[test]
+    fn margem_inclinada_segue_o_nivel_ate_a_beira() {
+        let mut ruins = Vec::new();
+        for graus in [15.0f32, 30.0, 50.0] {
+            let (p, rampa) = barranco(graus, |_| true);
+            let (a, b) = (Vec3::new(-1.9, -2.4, -0.9), Vec3::new(0.7, 0.4, 0.9));
+            let (v, _) = malha_da_caixa(&p, &params(), a, b, &[rampa]);
+            // a última coluna de gotas com o topo no nível
+            let beira = (p.iter())
+                .filter(|a| a.p.y > -1.5 * R)
+                .map(|a| a.p.x / R)
+                .fold(f32::MIN, f32::max);
+            let perfil: Vec<f32> = (-20..=beira as i32)
+                .map(|x| {
+                    v.iter()
+                        .map(|v| Vec3::from_array(v.position) / R)
+                        .filter(|p| p.z.abs() < 4.0 && (p.x - x as f32).abs() <= 0.6)
+                        .map(|p| p.y)
+                        .fold(f32::MIN, f32::max)
+                })
+                .collect();
+            println!("{graus} graus, de -20 r a {beira:.0} r: {perfil:.2?}");
+            let pior = perfil.iter().map(|y| y.abs()).fold(0.0, f32::max);
+            if pior > 0.5 {
+                ruins.push(format!("{graus} graus: {pior:.2} r fora do nível"));
+            }
+        }
+        assert!(ruins.is_empty(), "{ruins:?}");
+    }
+
+    /// Uma parede que corta o barranco, fina ou grossa, segura a água: do outro lado a superfície é a mesma que a
+    /// água de lá teria sozinha, e nenhuma se lá é seco.
+    #[test]
+    fn margem_inclinada_nao_atravessa_parede() {
+        let mut ruins = Vec::new();
+        for (graus, grossa) in [15.0f32, 30.0, 50.0]
+            .into_iter()
+            .flat_map(|g| [(g, 0.004), (g, 0.5 * R)])
+        {
+            for outra in [false, true] {
+                // do lado de lá, seco ou com a água 6 r mais baixa
+                let ve = |q: Vec3| q.z < -0.5 * R || (outra && q.z > 1.5 * R && q.y < -6.5 * R);
+                let (p, rampa) = barranco(graus, ve);
+                let parede = caixa(Vec3::new(0.0, 0.0, 0.1 * R), Vec3::new(6.0, 3.0, grossa));
+                let (a, b) = (Vec3::new(-1.9, -2.4, -0.9), Vec3::new(0.7, 0.4, 0.9));
+                let s = [rampa, parede];
+                // só a face de cima da margem, a que se vê: o casco do fundo do lago fica debaixo d'água ou do chão, e na
+                // água funda a soma das gotas já passa pela parede fina. Quem compara olha um pouco além do corte, para
+                // o corte não contar como diferença
+                let de_la = |p: &[Amostra], corte: f32| -> Vec<Vec3> {
+                    let (v, _) = malha_da_caixa(p, &params(), a, b, &s);
+                    v.iter()
+                        .map(|v| Vec3::from_array(v.position) / R)
+                        .filter(|p| p.y > corte - 10.0)
+                        .filter(|p| {
+                            let alto = p.y - p.x * graus.to_radians().tan();
+                            alto > corte - 1.8 && alto < 6.5 - corte
+                        })
+                        .filter(|p| p.z > corte && p.x.abs() < 34.0 && p.x < 9.5 - corte)
+                        .collect()
+                };
+                let sozinha: Vec<Amostra> =
+                    (p.iter().filter(|a| a.p.z > 0.0).map(|a| gota(a.p))).collect();
+                let (com, sem) = (de_la(&p, 1.5), de_la(&sozinha, 0.5));
+                let pior = (com.iter())
+                    .map(|p| sem.iter().map(|q| p.distance(*q)).fold(f32::MAX, f32::min))
+                    .fold(0.0, f32::max);
+                println!(
+                    "{graus} graus, meia {grossa} m, água lá {outra}: {} e {} pontos, {pior:.3} r",
+                    com.len(),
+                    sem.len()
+                );
+                assert_eq!(outra, !com.is_empty(), "{graus} graus, meia {grossa} m");
+                if pior >= 0.1 {
+                    ruins.push(format!("{graus} graus, meia {grossa} m: {pior:.2} r"));
+                }
+            }
+        }
+        assert!(ruins.is_empty(), "{ruins:?}");
+    }
+
+    /// O mesmo barranco nas colunas, a superfície que a placa também faz: no nível até a beira, e nada do outro lado
+    /// de uma parede.
+    #[test]
+    fn margem_inclinada_nas_colunas() {
+        use colunas::{Colunas, GotaDeColuna};
+        let mut ruins = Vec::new();
+        for (graus, com_parede) in [15.0f32, 30.0, 50.0]
+            .into_iter()
+            .flat_map(|g| [(g, false), (g, true)])
+        {
+            let ve = |q: Vec3| !com_parede || q.z < -2.5 * R || (q.z > 2.5 * R && q.y < -6.5 * R);
+            let (p, rampa) = barranco(graus, ve);
+            // a fina, nas colunas, é do campo 3D
+            let parede = caixa(Vec3::ZERO, Vec3::new(6.0, 3.0, 1.5 * R));
+            let mut solidos = vec![rampa];
+            solidos.extend(com_parede.then_some(parede));
+            let sozinha: Vec<Amostra> =
+                (p.iter().filter(|a| a.p.z > 0.0).map(|a| gota(a.p))).collect();
+            let alturas = |p: &[Amostra]| -> Vec<(i32, i32, f32)> {
+                let gotas: Vec<GotaDeColuna> = (p.iter())
+                    .map(|a| GotaDeColuna {
+                        p: a.p,
+                        r: a.r,
+                        rala: true,
+                        tinta: [0.0; 4],
+                        densidade: 0.0,
+                        espuma: 0.0,
+                    })
+                    .collect();
+                let mut c = Colunas::default();
+                c.montar(&gotas, &params(), &solidos, Vec3::ZERO);
+                let n = (34.0 * R / params().cell_size) as i32;
+                (-n..n)
+                    .flat_map(|x| (-9..=9).map(move |z| (x, z)))
+                    .filter_map(|(x, z)| Some((x, z, c.altura(x, z)?)))
+                    .collect()
+            };
+            let cell = params().cell_size / R;
+            let v = alturas(&p);
+            if com_parede {
+                let sem = alturas(&sozinha);
+                let la = |v: &[(i32, i32, f32)]| -> Vec<(i32, i32, f32)> {
+                    let (de, ate) = ((1.6 / cell).ceil() as i32, (8.0 / cell) as i32);
+                    (v.iter().copied())
+                        .filter(|(_, z, _)| (de..=ate).contains(z))
+                        .collect()
+                };
+                let (com, sem) = (la(&v), la(&sem));
+                assert!(!sem.is_empty());
+                if com.len() != sem.len() {
+                    ruins.push(format!(
+                        "{graus} graus: {} e {} colunas",
+                        com.len(),
+                        sem.len()
+                    ));
+                }
+                let pior = (com.iter().zip(&sem))
+                    .map(|(a, b)| (a.2 - b.2).abs() / R)
+                    .fold(0.0, f32::max);
+                println!("{graus} graus, com parede: {pior:.3} r do outro lado");
+                if pior > 0.1 {
+                    ruins.push(format!(
+                        "{graus} graus: {pior:.2} r do outro lado da parede"
+                    ));
+                }
+                continue;
+            }
+            let beira = (p.iter())
+                .filter(|a| a.p.y > -1.5 * R)
+                .map(|a| a.p.x / R)
+                .fold(f32::MIN, f32::max);
+            let perfil: Vec<f32> = (v.iter())
+                .filter(|(x, z, _)| {
+                    let x = *x as f32 * cell;
+                    *z == 0 && x > -20.0 && x <= beira
+                })
+                .map(|(.., y)| y / R)
+                .collect();
+            println!("{graus} graus, colunas até {beira:.0} r: {perfil:.2?}");
+            let pior = perfil.iter().map(|y| y.abs()).fold(0.0, f32::max);
+            if pior > 0.5 || perfil.len() < 10 {
+                ruins.push(format!("{graus} graus: {pior:.2} r fora do nível"));
+            }
+        }
+        assert!(ruins.is_empty(), "{ruins:?}");
+    }
+
+    /// Água que acaba antes da margem, no meio do barranco: a superfície desce ao chão aos poucos, sem parede.
+    #[test]
+    fn agua_que_acaba_longe_da_margem_desce_aos_poucos() {
+        use colunas::{Colunas, GotaDeColuna};
+        for (graus, fim) in [(15.0f32, -15.0f32), (15.0, -20.0), (30.0, -12.0)] {
+            let (p, rampa) = barranco(graus, |q| q.x < fim * R);
+            let gotas: Vec<GotaDeColuna> = (p.iter())
+                .map(|a| GotaDeColuna {
+                    p: a.p,
+                    r: a.r,
+                    rala: true,
+                    tinta: [0.0; 4],
+                    densidade: 0.0,
+                    espuma: 0.0,
+                })
+                .collect();
+            let mut c = Colunas::default();
+            c.montar(&gotas, &params(), &[rampa], Vec3::ZERO);
+            let cell = params().cell_size / R;
+            let perfil: Vec<f32> = ((-26.0 / cell) as i32..0)
+                .map(|x| {
+                    let chao = x as f32 * cell * graus.to_radians().tan();
+                    c.altura(x, 0).map_or(chao, |y| (y / R).max(chao))
+                })
+                .collect();
+            let queda = (perfil.windows(2)).fold(0.0f32, |q, w| q.max(w[0] - w[1]));
+            println!("{graus} graus, água até {fim} r: maior queda {queda:.2} r em {perfil:.2?}");
+            // pela espessura sozinha, sem o nível, a maior destas é de 1,9: com ele a frente fica pouco mais alta
+            assert!(
+                queda < 2.5,
+                "{graus} graus, até {fim} r: queda de {queda:.2} r"
+            );
         }
     }
 

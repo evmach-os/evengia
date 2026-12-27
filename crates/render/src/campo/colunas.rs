@@ -69,6 +69,9 @@ struct Cru {
     campo: bool,
     livre: f32,
     volta: f32,
+    /// Quanto o piso é barranco, e até onde se vai em volta ([`dobrar`]).
+    ladeira: f32,
+    vista: u32,
     cor: [f32; 7],
 }
 
@@ -81,6 +84,8 @@ const NADA: Cru = Cru {
     campo: false,
     livre: 1.0,
     volta: 1.0,
+    ladeira: 0.0,
+    vista: 0,
     cor: [0.0; 7],
 };
 
@@ -145,10 +150,27 @@ pub(crate) struct Mapa {
     pub de: [i32; 2],
     pub n: [u32; 2],
     pub params: SurfaceParams,
-    /// Chão, parte livre do núcleo, parte livre da volta e altura que a CPU achou, por coluna da janela.
-    pub fixo: Vec<[f32; 4]>,
+    /// Por coluna da janela: chão (bits de `f32`); parte livre do núcleo, parte livre da volta e quanto é barranco
+    /// ([`juntas`]); o que se alcança em volta; e a altura que a CPU achou (bits de `f32`).
+    pub fixo: Vec<[u32; 4]>,
     /// Canto, na janela, de cada ladrilho a refazer.
     pub ladrilhos: Vec<[u32; 2]>,
+}
+
+/// Direções em que a margem procura o nível nas colunas.
+const RUMOS: usize = 8;
+
+/// Até onde se vai em cada direção, de 0 a 1, em quatro bits por direção e sem passar da conta.
+fn dobrar(ate: impl Fn(usize) -> f32) -> u32 {
+    (0..RUMOS).fold(0, |v, k| {
+        v | ((ate(k).clamp(0.0, 1.0) * 15.0 + 0.01) as u32) << (4 * k)
+    })
+}
+
+/// Três partes de 0 a 1 num número só, com 11, 11 e 10 bits.
+fn juntas(livre: f32, volta: f32, ladeira: f32) -> u32 {
+    let em = |v: f32, n: f32| (v.clamp(0.0, 1.0) * n).round() as u32;
+    em(livre, 2047.0) | em(volta, 2047.0) << 11 | em(ladeira, 1023.0) << 22
 }
 
 pub(crate) type MalhaPlana = ((i32, i32), Vec<VerticeAgua>, Vec<u32>);
@@ -312,6 +334,11 @@ impl Colunas {
             .map_or(VAZIA, |i| {
                 self.feitas[*i][(z.rem_euclid(T) * T + x.rem_euclid(T)) as usize]
             })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn altura(&self, x: i32, z: i32) -> Option<f32> {
+        Some(self.coluna(x, z).topo).filter(|t| !t.is_nan())
     }
 
     /// Põe no campo 3D as colunas baratas, na altura exata delas, e diz que células são dele.
@@ -543,7 +570,11 @@ impl Colunas {
             self.memorias.insert(*c, mem);
         }
         // ---- nivela a água funda, junta com o filme, entra uma coluna na parede
-        for _ in 0..PASSADAS {
+        for k in 0..PASSADAS {
+            // na mesma altura em que a placa faz esta conta
+            if k + 1 == PASSADAS {
+                nivelar_margens(&chaves, &onde, &mut cruas, cell);
+            }
             cruas = passada(&chaves, &onde, &cruas, NADA, |m, i, _, _| {
                 let mut c = m[i];
                 if c.t.is_nan() {
@@ -794,6 +825,59 @@ impl Colunas {
     }
 }
 
+/// A película no barranco segue o nível da água funda que se alcança dali: pela espessura, ela afundaria de um lado
+/// e subiria do outro.
+fn nivelar_margens(
+    chaves: &[(i32, i32)],
+    onde: &HashMap<(i32, i32), usize>,
+    cruas: &mut [Vec<Cru>],
+    cell: f32,
+) {
+    let de_ca = &*cruas;
+    let novos: Vec<Vec<(usize, f32)>> = (chaves.par_iter().enumerate())
+        .map(|(k, c)| {
+            let mut v = Vec::new();
+            // o ladrilho e os oito em volta: a margem nunca olha além deles
+            let perto: [Option<&Vec<Cru>>; 9] = std::array::from_fn(|n| {
+                let c = (c.0 + n as i32 % 3 - 1, c.1 + n as i32 / 3 - 1);
+                onde.get(&c).map(|l| &de_ca[*l])
+            });
+            for (i, u) in de_ca[k].iter().enumerate() {
+                if u.ladeira <= 0.0 || u.quanto <= 0.0 {
+                    continue;
+                }
+                let r = u.raio.max(1e-5);
+                let ler = |dx: i32, dz: i32| {
+                    // contados do ladrilho anterior
+                    let x = usize::try_from((i % TU) as i32 + T + dx).ok()?;
+                    let z = usize::try_from((i / TU) as i32 + T + dz).ok()?;
+                    let l = (*perto.get(z / TU * 3 + x / TU).filter(|_| x < 3 * TU)?)?;
+                    let v = &l[z % TU * TU + x % TU];
+                    // sem chão achado é funda
+                    let funda = (v.t - v.chao) / r;
+                    (!v.t.is_nan()).then_some((
+                        v.t,
+                        if funda.is_nan() { f32::MAX } else { funda },
+                        1.0,
+                    ))
+                };
+                let ate: [f32; RUMOS] =
+                    std::array::from_fn(|k| (u.vista >> (4 * k) & 15) as f32 / 15.0);
+                if let Some((y, vale)) = nivel_da_margem(&ate, u.chao, r, cell, ler) {
+                    let sobe = subir(u.alvo, y, u.alvo - u.chao + 0.03 * r, r);
+                    v.push((i, u.alvo + u.ladeira * vale * sobe));
+                }
+            }
+            v
+        })
+        .collect();
+    for (l, v) in cruas.iter_mut().zip(novos) {
+        for (i, y) in v {
+            l[i].alvo = y;
+        }
+    }
+}
+
 /// Área máxima da poça que fica inteira no campo 3D, m².
 const AREA_POCA: f32 = 40.0;
 /// E a fundura, em raios de gota: onde o filme acaba.
@@ -964,7 +1048,7 @@ impl Colunas {
         let onde: HashMap<(i32, i32), usize> =
             chaves.iter().enumerate().map(|(k, c)| (*c, k)).collect();
         let usados_aqui = &usados;
-        let partes: Vec<((i32, i32), Vec<[f32; 4]>)> = (self.memorias.par_iter_mut())
+        let partes: Vec<((i32, i32), Vec<[u32; 4]>)> = (self.memorias.par_iter_mut())
             .filter(|(c, _)| usados_aqui.contains(c))
             .filter_map(|(c, mem)| {
                 let k = *onde.get(c)?;
@@ -997,13 +1081,19 @@ impl Colunas {
                             u.chao
                         };
                         let ou_nada = |v: f32| if v.is_nan() { SEM_ALTURA } else { v };
-                        [ou_nada(chao), u.livre, u.volta, ou_nada(topo)]
+                        [
+                            ou_nada(chao).to_bits(),
+                            juntas(u.livre, u.volta, u.ladeira),
+                            u.vista,
+                            ou_nada(topo).to_bits(),
+                        ]
                     })
                     .collect();
                 Some((*c, v))
             })
             .collect();
-        let mut fixo = vec![[SEM_ALTURA, 1.0, 1.0, SEM_ALTURA]; (n[0] * n[1]) as usize];
+        let nada = SEM_ALTURA.to_bits();
+        let mut fixo = vec![[nada, juntas(1.0, 1.0, 0.0), 0, nada]; (n[0] * n[1]) as usize];
         for (c, l) in partes {
             let o = ((c.1 * T - de[1]) as u32 * n[0]) as usize + (c.0 * T - de[0]) as usize;
             for (z, l) in l.as_chunks::<TU>().0.iter().enumerate() {
@@ -1420,6 +1510,7 @@ impl Ladrilho<'_> {
             return;
         }
         let alcance = ESPALHA * raio;
+        (cru.ladeira, cru.vista) = (inclinado(n), u32::MAX);
         let em_pe = c.with_y(chao + 0.5 * raio);
         let paredes: Vec<&Perto<'_>> = (self.solidos.iter())
             .filter(|s| !s.longe(em_pe, alcance))
@@ -1491,6 +1582,7 @@ impl Ladrilho<'_> {
                 vista.ate[k]
             };
             let ate: [f32; RAIOS] = std::array::from_fn(|k| fino(k * (FINOS / RAIOS)));
+            cru.vista = dobrar(|k| ate[k * (RAIOS / RUMOS)] / alcance);
             let menor = ate.iter().copied().fold(f32::MAX, f32::min);
             let volta = ate
                 .iter()

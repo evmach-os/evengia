@@ -18,12 +18,17 @@ const A: u32 = 240;
 const AZUL: [f32; 4] = [0.010, 0.084, 0.571, 1.0];
 
 fn cena(particulas: Vec<RenderParticle>) -> RenderScene {
+    cena_no(particulas, |_| 0.0)
+}
+
+/// `chao` dá a altura do terreno em cada `x`.
+fn cena_no(particulas: Vec<RenderParticle>, chao: impl Fn(f32) -> f32) -> RenderScene {
     let h = Heightfield {
         origin: Vec3::new(-20.0, 0.0, -20.0),
         cell: 1.0,
         nx: 41,
         nz: 41,
-        heights: vec![0.0; 41 * 41],
+        heights: (0..41 * 41).map(|i| chao((i % 41) as f32 - 20.0)).collect(),
     };
     let chao = TerrainLayer {
         color: [0.30, 0.24, 0.16, 1.0],
@@ -254,6 +259,42 @@ fn alturas_na_placa_dao_a_mesma_agua_e_nao_esperam_a_malha() {
     let s = r.last_stats();
     assert!(s.surface_cached, "a malha não podia estar pronta");
     assert_eq!(s.surface_heights, 2);
+}
+
+/// Água parada contra um barranco: a margem que a placa refaz é a da malha da CPU, no mesmo lugar.
+#[test]
+#[ignore = "precisa de placa de vídeo"]
+fn margem_na_placa_e_a_da_malha() {
+    let mut r = Renderer::new_headless().expect("placa de vídeo");
+    let cam = CameraPose::look_at(
+        Vec3::new(1.2, 1.3, 2.6),
+        Vec3::new(-0.6, 0.0, 0.0),
+        Vec3::Y,
+        Projection::default(),
+    );
+    for graus in [15.0f32, 30.0] {
+        let sobe = graus.to_radians().tan();
+        let mut v = Vec::new();
+        for (x, z) in (-30..5).flat_map(|x| (-25..25).map(move |z| (x, z))) {
+            for y in 0..12 {
+                let p = Vec3::new(x as f32, -(y as f32), z as f32) * 0.1 - Vec3::Y * 0.05;
+                if (p.y - p.x * sobe) * graus.to_radians().cos() > 0.048 {
+                    v.push(agua(p, 0.05, Vec3::ZERO));
+                }
+            }
+        }
+        let c = cena_no(v, |x| x * sobe);
+        r.set_agua_na_placa(false);
+        let cpu = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        r.set_agua_na_placa(true);
+        let antes = r.last_stats().surface_heights;
+        let placa = r.render_to_rgba(&c, &cam, L, A).expect("print");
+        assert_eq!(r.last_stats().surface_heights, antes + 1);
+        let n = diferentes(&cpu, &placa);
+        println!("{graus} graus: {n} pixels diferentes");
+        // o mesmo limite do lago de fundo plano
+        assert!(n < (L * A) as usize * 3 / 100, "{graus} graus: {n} pixels");
+    }
 }
 
 fn alvo(r: &Renderer) -> wgpu::Texture {

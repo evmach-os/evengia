@@ -277,6 +277,54 @@ fn casa_perto_nunca_perde_detalhe_e_o_que_quebrou_fica_quebrado() {
     );
 }
 
+/// De longe, sem água nenhuma, o lago é a folha plana da definição. A água que volta já não tem dono: ele aparece por
+/// ela, sem a folha por cima.
+#[test]
+fn lago_que_volta_nao_fica_com_a_folha_por_cima() {
+    let pasta = Pasta(std::env::temp_dir().join(format!("evengia-lago-{}", std::process::id())));
+    let ponto = |x: f32, z: f32| Value::Vec3(Vec3::new(x, 0.0, z));
+    let contorno = [(-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)];
+    let p = vec![
+        ("tipo", "lago".into()),
+        (
+            "contorno",
+            Value::List(contorno.map(|(x, z)| ponto(x, z)).to_vec()),
+        ),
+        ("espacamento", Value::Float(0.3)),
+    ];
+    // uma cova de um metro de fundo no chão
+    let lado = 21i32;
+    let alturas = (0..lado * lado).map(|k| {
+        let fora = (k % lado - 10).abs().max((k / lado - 10).abs());
+        Value::Float(f64::from((fora as f32 - 4.0).clamp(-1.0, 0.0)))
+    });
+    let chao = vec![
+        ("material", "terra".into()),
+        ("nx", Value::Int(lado.into())),
+        ("nz", Value::Int(lado.into())),
+        ("celula", Value::Float(1.0)),
+        ("alturas", Value::List(alturas.collect())),
+    ];
+    let chao = gerador("chao", "mapa_alturas", chao).at(Vec3::new(-10.0, 0.0, -10.0));
+    let lago = gerador("lago", "agua", p).at(Vec3::new(0.0, -0.2, 0.0));
+    let mut t = Cena::com(&pasta, vec![chao, lago]);
+    for _ in 0..30 {
+        t.quadro(0.0);
+        assert!(t.cena.surfaces.is_empty(), "a água está ali");
+    }
+    for _ in 0..200 {
+        t.quadro(150.0);
+    }
+    assert!(!t.cena.surfaces.is_empty(), "de longe, o lago some");
+    for _ in 0..300 {
+        t.quadro(0.0);
+    }
+    assert!(t.w.sim.particles.alive_count() > 300, "a água não voltou");
+    let sem_dono = t.w.entities["lago"].particulas.is_empty();
+    assert!(sem_dono, "a água voltou com dono: o teste não prova nada");
+    assert!(t.cena.surfaces.is_empty(), "folha por cima da água");
+}
+
 /// Fora do lugar por uns centímetros, como no vento, a árvore vai para longe e volta com as partículas em outra ordem:
 /// cada folha continua com cor de folha, sem pegar a da madeira ao lado.
 #[test]
