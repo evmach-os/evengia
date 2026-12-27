@@ -495,6 +495,12 @@ Ao fim de cada passo a simulação publica um `Arc<QuadroMundo>` (`world::quadro
 
 - `render::extract_quadro(&QuadroPar, &ExtractOptions, &mut ExtractCache) -> RenderScene`.
   `extract_scene(&World)` é atalho para ferramentas sem janela.
+- Chamas: `ParticulasQuadro::chamas` traz quem arde e o calor que solta (W), medido pelo combustível gasto desde o
+  quadro anterior. `ExtractOptions::chamas` (`ModoChamas`: desligadas, simples ou completas) liga o desenho:
+  `render::extract::chamas` junta os focos vizinhos em até 24 volumes (`RenderScene::chamas`) e acrescenta até 8
+  luzes. Os fogos próximos têm o ar em volta resolvido na placa (`ar_do_fogo`), numa grade para cada um, só para os
+  mais importantes (`flame_air`), e a troca com a forma parada é gradual. Placa lenta, pelo tempo que o próprio ar
+  leva nela, usa menos passos. É só desenho: nada volta para a simulação.
 - Placa: a mais potente, ou a que contém o nome dado (`EVENGIA_PLACA`, `--placa`, opções do jogador).
 - Qualidades `baixa`, `media` (padrão), `alta`, `ultra` e `auto` (começa em `alta` e ajusta a escala de
   resolução). Os nomes antigos (`baixo`, `medio`, `alto`) são aceitos.

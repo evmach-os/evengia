@@ -115,6 +115,13 @@ RuleSet(
             then: [Replenish(target: 0.6, rate: 0.02)],
         ),
         (
+            name: "madeira_umida_fumega",
+            description: "Madeira com mais de 8% de umidade solta em fumaça branca a água que o calor tira dela; a seca, não.",
+            materials: ["madeira", "carvalho", "pinho", "cerne"],
+            when: [TemperatureAbove(100.0), MoistureAbove(0.08)],
+            then: [DryByHeat(boiling: 100.0, emit: Some("fumaca_branca"), particle_mass: 0.002)],
+        ),
+        (
             name: "seca_no_calor",
             description: "Acima de 100 °C a água contida evapora antes de a temperatura subir: madeira molhada demora a acender.",
             materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "grama", "tecido", "corda", "brasa", "terra", "areia", "argila", "lama", "cinza"],
@@ -281,7 +288,7 @@ RuleSet(
         (
             name: "fumaca_dissipa",
             description: "Fumaça some no ar depois de 6 s.",
-            materials: ["fumaca"],
+            materials: ["fumaca", "fumaca_branca", "fumaca_preta"],
             hold_s: 6.0,
             then: [Dissipate],
         ),

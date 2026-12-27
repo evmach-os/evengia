@@ -870,6 +870,11 @@ Níveis: `baixa`, `media` (padrão), `alta`, `ultra` e `auto`, que começa em `a
 resolução (e, no limite, o nível) para manter o tempo por quadro. No jogo: menu de opções, F6 ou
 `--qualidade`.
 
+**Chamas** (menu de opções): `Completas`, `Simples` (os fogos próximos também usam a forma parada, mais barata) ou
+`Desligadas` (o que queima só brilha). A cor e a fumaça de cada combustível ficam no arquivo do material
+([FORMATOS §8](FORMATOS.md#8-materiais-compostos-e-regras-de-transição)). Fogo de enfeite, sem simulação: um `Emissor` com a etiqueta
+`chama:madeira:40` (material e kW).
+
 A placa padrão é a mais potente. Para escolher outra, use o menu de opções, `--placa 1660` (parte do
 nome) ou a variável `EVENGIA_PLACA`, que também vale para o editor.
 

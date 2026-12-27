@@ -107,7 +107,7 @@
         (id: "fornalha", nome: "Fornalha", transform: (translation: (0.7, 0.5, -28.0)), kind: Modelo((caminho: "assets/cenario/concreto_100x100x100.glb", material: "pedra", fisica: Some((tipo: Estatico, forma: Caixa((0.5, 0.5, 0.5))))))),
         (id: "pilha_lenha", nome: "Pilha de lenha", transform: (translation: (-3.0, 0.3, -25.0)), kind: Modelo((caminho: "assets/cenario/madeira_100x60x70.glb", material: "madeira", fisica: Some((tipo: Estatico, forma: Caixa((0.5, 0.3, 0.35))))))),
         (id: "altar_3", nome: "Altar da sala 3", transform: (translation: (-3.5, 0.4, -31.0)), tags: ["altar"], kind: Modelo((caminho: "assets/cenario/altar_60x80x60.glb", material: "pedra", fisica: Some((tipo: Estatico, forma: Caixa((0.3, 0.4, 0.3))))))),
-        (id: "fogo_fornalha", transform: (translation: (0.7, 1.0, -28.0)), kind: Emissor((taxa: 60.0, vida: (0.4, 0.9), velocidade: (0.8, 1.6), cone: 18.0, raio: 0.3, tamanho: (0.28, 0.04), cor_inicio: (1.0, 0.65, 0.2, 0.9), cor_fim: (0.9, 0.15, 0.05, 0.0), gravidade: -0.1, aditivo: true, desligado: true))),
+        (id: "fogo_fornalha", transform: (translation: (0.7, 1.0, -28.0)), tags: ["chama:madeira:45"], kind: Emissor((taxa: 60.0, vida: (0.4, 0.9), velocidade: (0.8, 1.6), cone: 18.0, raio: 0.3, tamanho: (0.28, 0.04), cor_inicio: (1.0, 0.65, 0.2, 0.9), cor_fim: (0.9, 0.15, 0.05, 0.0), gravidade: -0.1, aditivo: true, desligado: true))),
         (id: "luz_saida", transform: (translation: (0.0, 2.6, -36.0)), kind: Luz((tipo: Ponto, cor: (0.6, 0.85, 1.0), intensidade: 80.0, alcance: 9.0, angulo_deg: 45.0, sombras: false, acompanha_sol: false))),
 
         // ---- zelador ----

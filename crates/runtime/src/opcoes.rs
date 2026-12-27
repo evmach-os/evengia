@@ -18,6 +18,8 @@ pub const ARQUIVO_OPCOES: &str = "opcoes.ron";
 pub const PREF_STATS: &str = "stats_nivel";
 /// Preferência: canto do painel de desempenho.
 pub const PREF_STATS_CANTO: &str = "stats_canto";
+/// Preferência: como as chamas aparecem ([`render::ModoChamas`]).
+pub const PREF_CHAMAS: &str = "chamas";
 /// Nomes dos níveis do painel no menu, do desligado ao completo.
 pub const NIVEIS_DO_PAINEL: [&str; 4] = [
     "Desligado",
@@ -64,6 +66,10 @@ impl Default for Opcoes {
         preferencias.insert(
             crate::combate::OPCAO_RESPINGOS.into(),
             Value::Text(crate::combate::RESPINGOS_PADRAO.into()),
+        );
+        preferencias.insert(
+            PREF_CHAMAS.into(),
+            Value::Text(render::ModoChamas::default().nome().into()),
         );
         preferencias.insert(PREF_STATS.into(), Value::Text(NIVEIS_DO_PAINEL[0].into()));
         let canto = runtime::stats::Canto::default().nome();
@@ -203,6 +209,30 @@ mod testes {
         let (o, aviso) = ler("(version: 1,");
         assert_eq!(o, Opcoes::default());
         assert!(aviso.is_some());
+    }
+
+    #[test]
+    fn os_menus_oferecem_os_modos_de_chama_que_existem() {
+        use render::ModoChamas::{Completas, Desligadas, Simples};
+        let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let mut menus = vec![raiz.join("projeto/ui/opcoes.ui.ron")];
+        for d in std::fs::read_dir(raiz.join("jogos")).expect("modelos") {
+            menus.push(d.expect("pasta").path().join("ui/opcoes.ui.ron"));
+        }
+        menus.retain(|m| m.is_file());
+        assert!(menus.len() >= 6, "só {} menus", menus.len());
+        let nomes = [Completas, Simples, Desligadas].map(render::ModoChamas::nome);
+        for m in [Completas, Simples, Desligadas] {
+            assert_eq!(render::ModoChamas::por_nome(Some(m.nome())), m);
+        }
+        for m in menus {
+            let texto = std::fs::read_to_string(&m).expect("menu");
+            let linha = (texto.lines())
+                .find(|l| l.contains(&format!("Opcao(\"{PREF_CHAMAS}\")")))
+                .unwrap_or_else(|| panic!("{}: sem a opção", m.display()));
+            let opcoes = format!("opcoes: {nomes:?}");
+            assert!(linha.contains(&opcoes), "{}: {linha}", m.display());
+        }
     }
 
     #[test]

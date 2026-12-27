@@ -81,6 +81,9 @@ impl QualityPreset {
                 surface_cell_factor: 1.3,
                 surface_kernel_factor: 3.0,
                 gas_noise_octaves: 1,
+                flame_steps: 10,
+                flame_air: 0,
+                flame_pressure: 0,
                 gas_soft: false,
                 cloud_octaves: 3,
                 rain_streaks: 3000,
@@ -102,6 +105,9 @@ impl QualityPreset {
                 surface_cell_factor: 0.9,
                 surface_kernel_factor: 3.6,
                 gas_noise_octaves: 2,
+                flame_steps: 14,
+                flame_air: 1,
+                flame_pressure: 12,
                 gas_soft: true,
                 cloud_octaves: 4,
                 rain_streaks: 8000,
@@ -123,6 +129,9 @@ impl QualityPreset {
                 surface_cell_factor: 0.75,
                 surface_kernel_factor: 3.8,
                 gas_noise_octaves: 3,
+                flame_steps: 18,
+                flame_air: 3,
+                flame_pressure: 16,
                 gas_soft: true,
                 cloud_octaves: 5,
                 rain_streaks: 12000,
@@ -144,6 +153,9 @@ impl QualityPreset {
                 surface_cell_factor: 0.6,
                 surface_kernel_factor: 4.0,
                 gas_noise_octaves: 4,
+                flame_steps: 30,
+                flame_air: 4,
+                flame_pressure: 24,
                 gas_soft: true,
                 cloud_octaves: 6,
                 rain_streaks: 16000,
@@ -187,6 +199,12 @@ pub struct QualitySettings {
     pub surface_kernel_factor: f32,
     /// Oitavas de ruído nos sprites de gás.
     pub gas_noise_octaves: u32,
+    /// Passos por dentro de cada volume de chama, no máximo.
+    pub flame_steps: u32,
+    /// Fogos próximos com o ar em volta resolvido, no máximo.
+    pub flame_air: u32,
+    /// Iterações da pressão desse ar.
+    pub flame_pressure: u32,
     /// Sprites de gás suaves contra a geometria (lê a profundidade da cena).
     pub gas_soft: bool,
     /// Oitavas de ruído das nuvens.

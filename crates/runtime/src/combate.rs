@@ -32,6 +32,8 @@ pub struct PedidoCombate {
     pub sangue: Sangue,
     /// Respingos ligados nas opções.
     pub respingos: bool,
+    /// Chamas escolhidas nas opções.
+    pub chamas: render::ModoChamas,
 }
 
 /// Sangue pelo nome no menu. Sem escolha, ou com nome desconhecido, o padrão.

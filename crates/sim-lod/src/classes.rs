@@ -47,7 +47,7 @@ impl Default for MaterialClasses {
             growth_material: "grama".to_string(),
             ash: "cinza".to_string(),
             soil: "terra".to_string(),
-            gases: ["ar", "fumaca", "vapor"]
+            gases: ["ar", "fumaca", "fumaca_branca", "fumaca_preta", "vapor"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),

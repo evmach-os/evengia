@@ -482,6 +482,7 @@ impl MaterialLibrary {
         }
         self.composites = comps;
         // regras
+        rules.fumaca_dos_materiais(mats.values());
         if rules != self.rules {
             self.rules = rules;
             self.rules_revision += 1;

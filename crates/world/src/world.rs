@@ -498,6 +498,7 @@ fn repor_marcas(
     } else {
         r.completar_marcas(biblioteca);
     }
+    r.completar_chama(biblioteca);
     r.completar_queima(biblioteca);
     r.completar_respingo(biblioteca);
     Ok(())

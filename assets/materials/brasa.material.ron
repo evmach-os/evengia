@@ -44,4 +44,14 @@ Material(
         suja: Some((canal: Fuligem, cor: (0.248, 0.221, 0.221), adere: 0.4)),
         seca_em_s: 300.0,
     ),
+    // o carvão quase não tem chama: um azul baixo, do monóxido de carbono
+    chama: (
+        miolo: (0.50, 0.58, 1.00),
+        borda: (0.22, 0.34, 1.00),
+        base: (0.22, 0.34, 1.00),
+        pe: 1.0, // sem fuligem
+        brilho: 0.12, // em relação à madeira
+        altura: 0.6,
+        fagulhas: 0.3,
+    ),
 )

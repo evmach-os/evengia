@@ -21,7 +21,7 @@
 //! (engano de digitação), o arquivo é recusado. A versão 0 (formato antigo, campos
 //! físicos soltos e temperaturas em kelvin) é migrada automaticamente por [`migrate_v0`].
 
-use crate::def::{DeformacaoDef, MaterialDef, QueimaDef, SuperficieDef, VisualDef};
+use crate::def::{ChamaDef, DeformacaoDef, MaterialDef, QueimaDef, SuperficieDef, VisualDef};
 use crate::diag::{
     Diagnostic, Severity, from_ron_error, has_errors, locate_any, position_of, probe_version,
 };
@@ -221,6 +221,9 @@ pub struct MaterialFileV1 {
     /// Sujeira e água por contato.
     #[serde(default, skip_serializing_if = "superficie_padrao")]
     pub superficie: SuperficieDef,
+    /// Aparência da chama e fumaça da queima.
+    #[serde(default, skip_serializing_if = "chama_padrao")]
+    pub chama: ChamaDef,
     /// Ritmo da queima e área que recebe calor de chama.
     #[serde(default, skip_serializing_if = "queima_padrao")]
     pub queima: QueimaDef,
@@ -242,6 +245,10 @@ fn respingo_padrao(d: &RespingoDef) -> bool {
 
 fn superficie_padrao(d: &SuperficieDef) -> bool {
     *d == SuperficieDef::default()
+}
+
+fn chama_padrao(d: &ChamaDef) -> bool {
+    *d == ChamaDef::default()
 }
 
 fn queima_padrao(d: &QueimaDef) -> bool {
@@ -269,6 +276,7 @@ impl From<MaterialFileV1> for MaterialDef {
             visual: f.visual.into(),
             deformacao: f.deformacao,
             superficie: f.superficie,
+            chama: f.chama,
             queima: f.queima,
             respingo: f.respingo,
         }
@@ -286,6 +294,7 @@ impl From<&MaterialDef> for MaterialFileV1 {
             visual: d.visual.clone().into(),
             deformacao: d.deformacao,
             superficie: d.superficie,
+            chama: d.chama.clone(),
             queima: d.queima,
             respingo: d.respingo,
             ligante: None,
@@ -403,6 +412,7 @@ pub fn migrate_v0(v0: MaterialFileV0) -> MaterialFileV1 {
         visual,
         deformacao: DeformacaoDef::default(),
         superficie: SuperficieDef::default(),
+        chama: ChamaDef::default(),
         queima: QueimaDef::default(),
         respingo: RespingoDef::default(),
         ligante: None,
@@ -598,6 +608,36 @@ pub fn check_material(d: &MaterialDef, text: &str, path: &Path, out: &mut Vec<Di
         let (l, c) = at(names, after);
         out.push(Diagnostic::new(path, l, c, sev, msg));
     };
+    let ch = &d.chama;
+    let cores = |c: [f32; 3]| c.iter().all(|v| (0.0..=1.0).contains(v));
+    for (campo, ok, faixa) in [
+        ("miolo", cores(ch.miolo), "com valores entre 0 e 1"),
+        ("borda", cores(ch.borda), "com valores entre 0 e 1"),
+        ("base", cores(ch.base), "com valores entre 0 e 1"),
+        ("pe", (0.0..=1.0).contains(&ch.pe), "entre 0 e 1"),
+        ("brilho", (0.0..=20.0).contains(&ch.brilho), "entre 0 e 20"),
+        ("altura", (0.0..=10.0).contains(&ch.altura), "entre 0 e 10"),
+        (
+            "fagulhas",
+            (0.0..=20.0).contains(&ch.fagulhas),
+            "entre 0 e 20",
+        ),
+        ("carvao", (0.0..=1.0).contains(&ch.carvao), "entre 0 e 1"),
+        (
+            "quanta",
+            (ch.fumaca.as_ref()).is_none_or(|f| (0.0..=1.0).contains(&f.quanta)),
+            "entre 0 e 1",
+        ),
+    ] {
+        if !ok {
+            push(
+                &[campo],
+                Some("chama"),
+                Severity::Error,
+                format!("`{campo}`, na seção `chama`, deve estar {faixa}"),
+            );
+        }
+    }
     let q = d.queima;
     for (campo, v, ok, faixa) in [
         (

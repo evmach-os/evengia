@@ -1174,6 +1174,64 @@ Material(
     ),
 )
 "##,
+r##"// Brasa: Carvão em brasa: o que sobra da madeira queimada, brilha e ainda queima devagar.
+Material(
+    version: 1,
+    name: "brasa",
+    display_name: "Brasa",
+    sound: "madeira",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.3, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.3, // W/(m·K)
+        specific_heat: 1000.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 350.0, // °C (inf = não queima)
+        heat_value: 29000000.0, // J/kg de combustível
+        water_absorption: 0.3, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.01, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.95, 0.35, 0.08),
+        wet_color: (0.20, 0.15, 0.12),
+        burnt_color: (0.10, 0.08, 0.07),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.9,
+        emissive: 0.9,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 2.0e6, // Pa; 0 = nunca marca
+        ductilidade: 0.05, // 0 quebra .. 1 amassa
+        rigidez: 1.0e9, // Pa
+        espessura: 0.03, // m
+        esmagamento_max: 0.1, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Fuligem, cor: (0.248, 0.221, 0.221), adere: 0.4)),
+        seca_em_s: 300.0,
+    ),
+    // o carvão quase não tem chama: um azul baixo, do monóxido de carbono
+    chama: (
+        miolo: (0.50, 0.58, 1.00),
+        borda: (0.22, 0.34, 1.00),
+        base: (0.22, 0.34, 1.00),
+        pe: 1.0, // sem fuligem
+        brilho: 0.12, // em relação à madeira
+        altura: 0.6,
+        fagulhas: 0.3,
+    ),
+)
+"##,
     ],
     "carne": [
 r##"// Carne: Carne genérica (mistura de músculo e gordura).
@@ -1464,6 +1522,75 @@ Material(
     ),
 )
 "##,
+r##"// Carvalho: Madeira de carvalho: densa, queima devagar e quente.
+Material(
+    version: 1,
+    name: "carvalho",
+    display_name: "Carvalho",
+    sound: "madeira",
+    physics: (
+        density: 750.0, // kg/m³
+        stiffness: 0.85, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.17, // W/(m·K)
+        specific_heat: 2000.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 300.0, // °C (inf = não queima)
+        heat_value: 16000000.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.03, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.25, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.55, 0.40, 0.24),
+        wet_color: (0.40, 0.28, 0.16),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Fibra (materials::ligante): o que mantém uma peça de madeira inteira. Não solta com o calor
+    // em si; a peça parte onde a madeira queimou por `queima_da_peca_s` (carbonizou).
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 5000000.0, // resistência da fibra à tração (perpendicular), Pa
+        compressao: 30000000.0, // resistência à compressão, Pa
+        cisalhamento: 6000000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.5, // deformação de ruptura (impactos fortes partem a peça)
+        amolece_c: inf, // °C (a madeira não amolece: carboniza)
+        perde_c: inf, // °C
+        queima_da_peca_s: 20.0, // s queimando até a peça partir naquele ponto
+        umidade_residual: 0.7, // fração da resistência com a madeira encharcada
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.5e7, // Pa; 0 = nunca marca
+        ductilidade: 0.35, // 0 quebra .. 1 amassa
+        rigidez: 1.2e10, // Pa
+        espessura: 0.02, // m
+        esmagamento_max: 0.12, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.6, // 0 escorre .. 1 encharca
+        seca_em_s: 600.0,
+    ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
+    ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
+)
+"##,
     ],
     "casca": [
 r##"// Casca de árvore: Casca de árvore: camada externa do tronco, fibrosa e inflamável.
@@ -1595,6 +1722,62 @@ Material(
     superficie: (
         segura: 0.8, // 0 escorre .. 1 encharca
         seca_em_s: 900.0,
+    ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
+)
+"##,
+r##"// Casca de árvore: Casca de árvore: camada externa do tronco, fibrosa e inflamável.
+Material(
+    version: 1,
+    name: "casca",
+    display_name: "Casca de árvore",
+    sound: "madeira",
+    physics: (
+        density: 450.0, // kg/m³
+        stiffness: 0.6, // 0 mole .. 1 rígido
+        friction: 0.7, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1600.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 280.0, // °C (inf = não queima)
+        heat_value: 15000000.0, // J/kg de combustível
+        water_absorption: 0.5, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.05, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.15, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.33, 0.25, 0.18),
+        wet_color: (0.23, 0.17, 0.12),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 8.0e6, // Pa; 0 = nunca marca
+        ductilidade: 0.4, // 0 quebra .. 1 amassa
+        rigidez: 1.0e9, // Pa
+        espessura: 0.01, // m
+        esmagamento_max: 0.3, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.8, // 0 escorre .. 1 encharca
+        seca_em_s: 900.0,
+    ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
     ),
     queima: (
         carboniza: true, // escurece ao queimar
@@ -1842,6 +2025,62 @@ Material(
     superficie: (
         segura: 0.6, // 0 escorre .. 1 encharca
         seca_em_s: 600.0,
+    ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
+)
+"##,
+r##"// Cerne: Cerne: miolo do tronco, duro e mais resistente ao fogo.
+Material(
+    version: 1,
+    name: "cerne",
+    display_name: "Cerne",
+    sound: "madeira",
+    physics: (
+        density: 750.0, // kg/m³
+        stiffness: 0.9, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.16, // W/(m·K)
+        specific_heat: 1800.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 320.0, // °C (inf = não queima)
+        heat_value: 17000000.0, // J/kg de combustível
+        water_absorption: 0.5, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.025, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.25, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.48, 0.30, 0.18),
+        wet_color: (0.35, 0.21, 0.12),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.3, // 0 quebra .. 1 amassa
+        rigidez: 1.2e10, // Pa
+        espessura: 0.03, // m
+        esmagamento_max: 0.12, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.6, // 0 escorre .. 1 encharca
+        seca_em_s: 600.0,
+    ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
     ),
     queima: (
         carboniza: true, // escurece ao queimar
@@ -2677,6 +2916,67 @@ Material(
     ),
 )
 "##,
+r##"// Corda: Corda de fibra natural: aguenta tração, queima.
+Material(
+    version: 1,
+    name: "corda",
+    display_name: "Corda",
+    sound: "tecido",
+    physics: (
+        density: 600.0, // kg/m³
+        stiffness: 0.3, // 0 mole .. 1 rígido
+        friction: 0.7, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1500.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 270.0, // °C (inf = não queima)
+        heat_value: 16000000.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.3, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.72, 0.62, 0.42),
+        wet_color: (0.49, 0.42, 0.29),
+        burnt_color: (0.10, 0.09, 0.08),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.9,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Propriedades de ligação (materials::ligante): amarração de corda de fibra natural.
+    ligante: Some((
+        tipo: Amarracao, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 2000.0, // resistência à tração, N por amarração
+        compressao: 2000.0, // resistência à compressão (esmagamento), N por amarração
+        cisalhamento: 700.0, // resistência ao cisalhamento (atrito das voltas), N por amarração
+        deformacao_ruptura: 0.2, // deformação relativa da ligação ao romper por tração
+        amolece_c: 180.0, // °C em que começa a perder resistência (inf = nunca)
+        perde_c: 300.0, // °C em que a ligação se perde de vez (a corda queima)
+        queima_da_peca_s: 30.0, // s de queima da peça em volta até soltar (inf = não depende)
+        umidade_residual: 0.85, // fração da resistência com as peças encharcadas
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 3.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.9, // 0 quebra .. 1 amassa
+        rigidez: 1.0e9, // Pa
+        espessura: 0.01, // m
+        esmagamento_max: 0.3, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 1.0, // 0 escorre .. 1 encharca
+        seca_em_s: 900.0,
+    ),
+    chama: (fagulhas: 0.3),
+)
+"##,
     ],
     "desconhecido": [
 r##"// Desconhecido: Nome de material sem tabela correspondente: aparece em rosa no editor para chamar atenção.
@@ -2989,6 +3289,67 @@ Material(
     ),
 )
 "##,
+r##"// Folha: Folhas: finas, leves e muito inflamáveis quando secas.
+Material(
+    version: 1,
+    name: "folha",
+    display_name: "Folha",
+    sound: "folha",
+    physics: (
+        density: 400.0, // kg/m³
+        stiffness: 0.2, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1800.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 14000000.0, // J/kg de combustível
+        water_absorption: 0.7, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.1, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.25, 0.55, 0.18),
+        wet_color: (0.18, 0.40, 0.13),
+        burnt_color: (0.12, 0.10, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.0e5, // Pa; 0 = nunca marca
+        ductilidade: 0.6, // 0 quebra .. 1 amassa
+        rigidez: 5.0e7, // Pa
+        espessura: 0.0005, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.35, // 0 escorre .. 1 encharca
+        seca_em_s: 200.0,
+    ),
+    // chama clara e rápida
+    chama: (
+        miolo: (1.0, 0.87, 0.50),
+        borda: (1.0, 0.47, 0.09),
+        altura: 1.8, // folha solta queima inteira no ar
+        fagulhas: 0.5,
+    ),
+    // a partícula é um tufo: recebe o calor da chama pela área das folhas
+    queima: (
+        area_por_kg: 40.0, // m² das duas faces por kg
+        massa_do_tufo: 0.1, // kg de folhagem por partícula, seja qual for o espaçamento
+        altura_da_chama: 7.8, // da folhagem solta: a correlação de Heskestad inteira
+    ),
+)
+"##,
     ],
     "folha_seca": [
 r##"// Folha seca: a da árvore morta ou da seca. Sem seiva: continua seca, molha na chuva e volta a secar.
@@ -3119,6 +3480,88 @@ Material(
     ),
     superficie: (
         suja: Some((canal: Fuligem, cor: (0.19, 0.19, 0.19), adere: 0.15)),
+    ),
+)
+"##,
+    ],
+    "fumaca_branca": [
+r##"// Fumaça branca: vapor e fumaça da madeira úmida.
+Material(
+    version: 1,
+    name: "fumaca_branca",
+    display_name: "Fumaça branca",
+    sound: "ar",
+    physics: (
+        density: 0.9, // kg/m³
+        stiffness: 0.0, // 0 mole .. 1 rígido
+        friction: 0.0, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.03, // W/(m·K)
+        specific_heat: 1050.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Gas, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.80, 0.80, 0.79),
+        wet_color: (0.70, 0.70, 0.70),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.0,
+        emissive: 0.0,
+        opacity: 0.65,
+    ),
+    superficie: (
+        suja: Some((canal: Fuligem, cor: (0.19, 0.19, 0.19), adere: 0.02)),
+    ),
+)
+"##,
+    ],
+    "fumaca_preta": [
+r##"// Fumaça preta: fuligem de óleo, gordura e borracha.
+Material(
+    version: 1,
+    name: "fumaca_preta",
+    display_name: "Fumaça preta",
+    sound: "ar",
+    physics: (
+        density: 0.9, // kg/m³
+        stiffness: 0.0, // 0 mole .. 1 rígido
+        friction: 0.0, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.03, // W/(m·K)
+        specific_heat: 1050.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.0, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Gas, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.045, 0.042, 0.040),
+        wet_color: (0.03, 0.03, 0.03),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.0,
+        emissive: 0.0,
+        opacity: 0.75,
+    ),
+    superficie: (
+        suja: Some((canal: Fuligem, cor: (0.05, 0.05, 0.05), adere: 0.4)),
     ),
 )
 "##,
@@ -3334,6 +3777,54 @@ Material(
     ),
 )
 "##,
+r##"// Gordura: Gordura: derrete acima de 40 °C e queima muito quente.
+Material(
+    version: 1,
+    name: "gordura",
+    display_name: "Gordura",
+    sound: "carne",
+    physics: (
+        density: 920.0, // kg/m³
+        stiffness: 0.2, // 0 mole .. 1 rígido
+        friction: 0.3, // coeficiente de atrito
+        cohesion: 0.3, // coesão seca 0..1
+        wet_cohesion: 0.3, // coesão encharcado 0..1
+        viscosity: 0.6, // 0..1 (líquidos)
+        thermal_conductivity: 0.2, // W/(m·K)
+        specific_heat: 2300.0, // J/(kg·K)
+        melting_point: 40.0, // °C
+        boiling_point: 350.0, // °C
+        ignition_point: 380.0, // °C (inf = não queima)
+        heat_value: 37000000.0, // J/kg de combustível
+        water_absorption: 0.1, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.2, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.95, 0.88, 0.65),
+        wet_color: (0.65, 0.60, 0.44),
+        burnt_color: (0.25, 0.18, 0.10),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.5,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    superficie: (
+        segura: 0.5, // 0 escorre .. 1 encharca
+        seca_em_s: 300.0,
+    ),
+    // óleo e gordura: amarelo forte e fumaça preta
+    chama: (
+        miolo: (1.0, 0.90, 0.48),
+        borda: (1.0, 0.58, 0.10),
+        pe: 0.05,
+        brilho: 1.4,
+        fumaca: Some((quanta: 0.6, material: "fumaca_preta")),
+    ),
+)
+"##,
     ],
     "grama": [
 r##"// Grama: Grama e capim: combustível fino do chão.
@@ -3418,6 +3909,62 @@ Material(
         suja: Some((canal: Extra, cor: (0.41, 0.547, 0.272), adere: 0.08)),
         segura: 0.35, // 0 escorre .. 1 encharca
         seca_em_s: 200.0,
+    ),
+)
+"##,
+r##"// Grama: Grama e capim: combustível fino do chão.
+Material(
+    version: 1,
+    name: "grama",
+    display_name: "Grama",
+    sound: "folha",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.1, // 0 mole .. 1 rígido
+        friction: 0.7, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1800.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 14000000.0, // J/kg de combustível
+        water_absorption: 0.7, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.15, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.30, 0.62, 0.20),
+        wet_color: (0.21, 0.45, 0.14),
+        burnt_color: (0.12, 0.10, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 3.0e5, // Pa; 0 = nunca marca
+        ductilidade: 0.8, // 0 quebra .. 1 amassa
+        rigidez: 2.0e7, // Pa
+        espessura: 0.001, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        suja: Some((canal: Extra, cor: (0.41, 0.547, 0.272), adere: 0.08)),
+        segura: 0.35, // 0 escorre .. 1 encharca
+        seca_em_s: 200.0,
+    ),
+    // chama clara e rápida
+    chama: (
+        miolo: (1.0, 0.87, 0.50),
+        borda: (1.0, 0.47, 0.09),
+        altura: 1.2, // folha solta queima inteira no ar
+        fagulhas: 0.5,
     ),
 )
 "##,
@@ -4116,6 +4663,75 @@ Material(
     superficie: (
         segura: 0.6, // 0 escorre .. 1 encharca
         seca_em_s: 600.0,
+    ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
+)
+"##,
+r##"// Madeira: Madeira genérica (tábuas, galhos).
+Material(
+    version: 1,
+    name: "madeira",
+    display_name: "Madeira",
+    sound: "madeira",
+    physics: (
+        density: 600.0, // kg/m³
+        stiffness: 0.8, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.14, // W/(m·K)
+        specific_heat: 1700.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 300.0, // °C (inf = não queima)
+        heat_value: 16000000.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.03, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.25, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.62, 0.46, 0.28),
+        wet_color: (0.45, 0.33, 0.19),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Fibra (materials::ligante): o que mantém uma peça de madeira inteira. Não solta com o calor
+    // em si; a peça parte onde a madeira queimou por `queima_da_peca_s` (carbonizou).
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 4000000.0, // resistência da fibra à tração (perpendicular), Pa
+        compressao: 30000000.0, // resistência à compressão, Pa
+        cisalhamento: 6000000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.5, // deformação de ruptura (impactos fortes partem a peça)
+        amolece_c: inf, // °C (a madeira não amolece: carboniza)
+        perde_c: inf, // °C
+        queima_da_peca_s: 20.0, // s queimando até a peça partir naquele ponto
+        umidade_residual: 0.7, // fração da resistência com a madeira encharcada
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 4.0e7, // Pa; 0 = nunca marca
+        ductilidade: 0.35, // 0 quebra .. 1 amassa
+        rigidez: 1.0e10, // Pa
+        espessura: 0.02, // m
+        esmagamento_max: 0.15, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.6, // 0 escorre .. 1 encharca
+        seca_em_s: 600.0,
+    ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
     ),
     queima: (
         carboniza: true, // escurece ao queimar
@@ -5004,6 +5620,75 @@ Material(
     ),
 )
 "##,
+r##"// Pinho: Madeira de pinho: leve e resinosa, acende mais fácil.
+Material(
+    version: 1,
+    name: "pinho",
+    display_name: "Pinho",
+    sound: "madeira",
+    physics: (
+        density: 500.0, // kg/m³
+        stiffness: 0.75, // 0 mole .. 1 rígido
+        friction: 0.5, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.12, // W/(m·K)
+        specific_heat: 1900.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 280.0, // °C (inf = não queima)
+        heat_value: 17500000.0, // J/kg de combustível
+        water_absorption: 0.6, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.03, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.25, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.78, 0.62, 0.40),
+        wet_color: (0.58, 0.45, 0.28),
+        burnt_color: (0.09, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // Fibra (materials::ligante): o que mantém uma peça de madeira inteira. Não solta com o calor
+    // em si; a peça parte onde a madeira queimou por `queima_da_peca_s` (carbonizou).
+    ligante: Some((
+        tipo: Junta, // Junta (pela área), Pontual (por ponto) ou Amarracao
+        tracao: 3000000.0, // resistência da fibra à tração (perpendicular), Pa
+        compressao: 30000000.0, // resistência à compressão, Pa
+        cisalhamento: 6000000.0, // resistência ao cisalhamento, Pa
+        deformacao_ruptura: 0.5, // deformação de ruptura (impactos fortes partem a peça)
+        amolece_c: inf, // °C (a madeira não amolece: carboniza)
+        perde_c: inf, // °C
+        queima_da_peca_s: 20.0, // s queimando até a peça partir naquele ponto
+        umidade_residual: 0.7, // fração da resistência com a madeira encharcada
+    )),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 3.5e7, // Pa; 0 = nunca marca
+        ductilidade: 0.35, // 0 quebra .. 1 amassa
+        rigidez: 9.0e9, // Pa
+        espessura: 0.02, // m
+        esmagamento_max: 0.18, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.6, // 0 escorre .. 1 encharca
+        seca_em_s: 600.0,
+    ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
+    ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
+)
+"##,
     ],
     "plastico": [
 r##"// Plástico: carcaça, balde e para-choque. Amassa pouco e racha.
@@ -5327,6 +6012,55 @@ Material(
         segura: 1.0, // 0 escorre .. 1 encharca
         seca_em_s: 900.0,
     ),
+)
+"##,
+r##"// Tecido: Tecido (algodão): leve, rasga, encharca e pega fogo fácil.
+Material(
+    version: 1,
+    name: "tecido",
+    display_name: "Tecido",
+    sound: "tecido",
+    physics: (
+        density: 300.0, // kg/m³
+        stiffness: 0.1, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.05, // W/(m·K)
+        specific_heat: 1300.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 17000000.0, // J/kg de combustível
+        water_absorption: 0.8, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.6, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.0, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.80, 0.78, 0.70),
+        wet_color: (0.54, 0.53, 0.48),
+        burnt_color: (0.10, 0.09, 0.08),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.95,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 1.0e4, // Pa; 0 = nunca marca
+        ductilidade: 1.0, // 0 quebra .. 1 amassa
+        rigidez: 1.0e6, // Pa
+        espessura: 0.002, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 1.0, // 0 escorre .. 1 encharca
+        seca_em_s: 900.0,
+    ),
+    chama: (fagulhas: 0.3),
 )
 "##,
     ],

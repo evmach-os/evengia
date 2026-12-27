@@ -19,6 +19,7 @@ pub(crate) enum Tipo {
     Modelo,
     Sprite,
     Emissor,
+    Chama,
 }
 
 /// Item transparente do quadro.

@@ -57,6 +57,11 @@ Material(
         segura: 0.6, // 0 escorre .. 1 encharca
         seca_em_s: 600.0,
     ),
+    // chama amarela de fuligem, com fagulhas
+    chama: (
+        fagulhas: 1.0,
+        carvao: 0.35, // com menos que esta parte do calor, sobra só a brasa
+    ),
     queima: (
         carboniza: true, // escurece ao queimar
     ),

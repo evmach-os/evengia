@@ -2,7 +2,9 @@
 //! transparente ordenada, contorno, camada de depuração, bloom e composição.
 
 mod alturas;
+mod ar_do_fogo;
 pub(crate) mod arvores;
+mod chamas;
 mod efeitos;
 mod luzes;
 mod malhas;
@@ -71,6 +73,8 @@ pub struct FrameStats {
     pub opaque_particles: usize,
     /// Sprites de gás desenhados.
     pub gas_particles: usize,
+    /// Volumes de chama desenhados.
+    pub flames: usize,
     /// Partículas líquidas entregues à superfície.
     pub liquid_particles: usize,
     /// Triângulos de superfície líquida desenhados.
@@ -254,6 +258,7 @@ pub struct Renderer {
     opaque_buf: BufferDiferencial,
     gas_buf: GrowBuffer,
     marca_buf: GrowBuffer,
+    chamas: Option<chamas::ChamasGpu>,
     contorno_buf: GrowBuffer,
     line_buf: GrowBuffer,
     icone_buf: GrowBuffer,
@@ -469,6 +474,7 @@ impl Renderer {
             opaque_buf: BufferDiferencial::new(&device, "render: partículas", vb),
             gas_buf: GrowBuffer::new(&device, "render: gás", vb),
             marca_buf: GrowBuffer::new(&device, "render: marcas", vb),
+            chamas: None,
             contorno_buf: GrowBuffer::new(&device, "render: contorno", vb),
             line_buf: GrowBuffer::new(&device, "render: linhas", vb),
             icone_buf: GrowBuffer::new(&device, "render: ícones", vb),
@@ -833,6 +839,7 @@ impl Renderer {
             self.stats.etapas = t.ultimo();
             self.stats.gpu_ms = t.ultimo().map(|e| e.total());
         }
+        self.chamas_medidas();
         if self.quality == QualityPreset::Auto {
             // sem carimbos da GPU, o tempo de CPU é a única pista
             let medido = match &self.tempo_gpu {
@@ -924,10 +931,19 @@ impl Renderer {
         if let Some(t) = &mut self.tempo_gpu {
             t.depois_do_envio(&self.device);
         }
+        self.chamas_medidas();
         let img = img?;
         self.stats.readback_ms = t_read.elapsed().as_secs_f64() * 1000.0;
         self.stats.total_ms = t0.elapsed().as_secs_f64() * 1000.0;
         Ok(img)
+    }
+
+    /// O ar do fogo mede a placa: numa lenta, as chamas gastam menos.
+    fn chamas_medidas(&mut self) {
+        let medida = self.tempo_gpu.as_ref().and_then(|t| t.recem_chegado());
+        if let (Some(e), Some(c)) = (medida, &mut self.chamas) {
+            c.medido(e.fogo as f32);
+        }
     }
 
     /// Como [`Renderer::render_to_rgba`], já codificado em PNG.

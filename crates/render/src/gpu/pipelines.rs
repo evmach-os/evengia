@@ -30,6 +30,8 @@ const MODELO: &str = concat!(
 const SPRITE: &str = include_str!("../shaders/sprite.wgsl");
 const EMISSOR: &str = include_str!("../shaders/emissor.wgsl");
 const ARVORE: &str = include_str!("../shaders/arvore.wgsl");
+const CHAMA: &str = include_str!("../shaders/chama.wgsl");
+const AR_DO_FOGO: &str = include_str!("../shaders/ar_do_fogo.wgsl");
 const ICONES: &str = include_str!("../shaders/icones.wgsl");
 
 /// Fonte completa de cada shader, como vai para a GPU (com e sem MSAA).
@@ -58,6 +60,10 @@ fn fontes(ms: bool) -> Vec<(&'static str, String)> {
             cena(&MARCAS.replace("SCENE_DEPTH_TYPE", tipo)),
         ),
         ("render_arvore.wgsl", cena(ARVORE)),
+        (
+            "render_chama.wgsl",
+            cena(&CHAMA.replace("SCENE_DEPTH_TYPE", tipo)),
+        ),
         ("render_bloom.wgsl", BLOOM.to_string()),
         ("render_composite.wgsl", COMPOSITE.to_string()),
         (
@@ -65,6 +71,11 @@ fn fontes(ms: bool) -> Vec<(&'static str, String)> {
             TEMPORAL.replace("SCENE_DEPTH_TYPE", tipo),
         ),
     ]
+}
+
+/// Shader do ar dos fogos próximos.
+pub(super) fn ar_do_fogo() -> String {
+    AR_DO_FOGO.to_string()
 }
 
 /// Módulos dos shaders de cena.
@@ -80,6 +91,7 @@ struct Modulos {
     icones: wgpu::ShaderModule,
     marcas: wgpu::ShaderModule,
     arvore: wgpu::ShaderModule,
+    chama: wgpu::ShaderModule,
 }
 
 impl Modulos {
@@ -100,6 +112,7 @@ impl Modulos {
             icones: prox(),
             marcas: prox(),
             arvore: prox(),
+            chama: prox(),
         }
     }
 }
@@ -115,6 +128,7 @@ pub(crate) struct Layouts {
     pub arvore: wgpu::BindGroupLayout,
     /// Alturas da água, para os vértices dela.
     pub alturas: wgpu::BindGroupLayout,
+    pub chamas: wgpu::BindGroupLayout,
     pub main_pl: wgpu::PipelineLayout,
     pub material_pl: wgpu::PipelineLayout,
     pub imagem_pl: wgpu::PipelineLayout,
@@ -379,6 +393,7 @@ impl Layouts {
         );
         Self {
             alturas,
+            chamas: super::chamas::layout(device),
             frame,
             bloom,
             composite,
@@ -434,6 +449,8 @@ pub(crate) struct Pipelines {
     pub marcas: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub gas: wgpu::RenderPipeline,
+    pub chama: wgpu::RenderPipeline,
+    pub fagulha: wgpu::RenderPipeline,
     pub rain: wgpu::RenderPipeline,
     pub sprite: wgpu::RenderPipeline,
     pub emissor: wgpu::RenderPipeline,
@@ -488,7 +505,12 @@ struct Desc<'a> {
 fn pipeline(device: &wgpu::Device, d: Desc<'_>) -> wgpu::RenderPipeline {
     let solto = matches!(
         d.label,
-        "render: gás" | "render: chuva" | "render: sprites" | "render: emissores"
+        "render: gás"
+            | "render: chuva"
+            | "render: sprites"
+            | "render: emissores"
+            | "render: chamas"
+            | "render: fagulhas"
     );
     let targets = [d.format.map(|format| wgpu::ColorTargetState {
         format,
@@ -708,6 +730,15 @@ impl Pipelines {
                 Some(&layouts.frame),
                 Some(&scene_depth),
                 Some(&layouts.alturas),
+            ],
+            immediate_size: 0,
+        });
+        let chama_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("render: chamas"),
+            bind_group_layouts: &[
+                Some(&layouts.frame),
+                Some(&scene_depth),
+                Some(&layouts.chamas),
             ],
             immediate_size: 0,
         });
@@ -971,6 +1002,33 @@ impl Pipelines {
                 "vs_gas",
                 "fs_gas",
                 &part_buf[..],
+                None,
+            ),
+            chama: pipeline(
+                device,
+                Desc {
+                    label: "render: chamas",
+                    layout: &chama_pl,
+                    module: &m.chama,
+                    vs: "vs_chama",
+                    fs: Some("fs_chama"),
+                    buffers: &[],
+                    format: Some(HDR_FORMAT),
+                    blend: premul,
+                    // as faces de trás, sem teste: vale com a câmera dentro do fogo
+                    depth: Some(depth_state(false, wgpu::CompareFunction::Always)),
+                    samples,
+                    alpha_to_coverage: false,
+                    cull: Some(wgpu::Face::Front),
+                },
+            ),
+            fagulha: transp(
+                "render: fagulhas",
+                &chama_pl,
+                &m.chama,
+                "vs_fagulha",
+                "fs_fagulha",
+                &[],
                 None,
             ),
             rain: transp(

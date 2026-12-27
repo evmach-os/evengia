@@ -675,6 +675,9 @@ impl App {
             correndo: segura("correr"),
             sangue: sangue_por_nome(self.opcoes.texto(OPCAO_SANGUE).as_deref()),
             respingos: respingos_por_nome(self.opcoes.texto(OPCAO_RESPINGOS).as_deref()),
+            chamas: render::ModoChamas::por_nome(
+                self.opcoes.texto(crate::opcoes::PREF_CHAMAS).as_deref(),
+            ),
         };
         let tapado = self.cobertura.as_ref().is_some_and(|c| c.tapa());
         let i = self

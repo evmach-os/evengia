@@ -21,6 +21,7 @@ struct Quadro {
     linhas: u32,
     icones: u32,
     chuva: u32,
+    tem_chama: bool,
     bloom: bool,
     dimensao3: bool,
     /// História que recebe a cena acumulada (`None` = sem acúmulo no tempo).
@@ -35,6 +36,7 @@ enum Transparente {
     Sprites(usize, Range<u32>),
     /// Imagem, lote e faixa na ordem de desenho.
     Emissor(usize, u32, Range<u32>),
+    Chama(u32),
 }
 
 #[derive(Default)]
@@ -543,12 +545,25 @@ impl Renderer {
         }
         stats.gas_particles = r.particulas.gas.len();
 
+        for (k, c) in scene.chamas.iter().enumerate() {
+            if heat || !dim3 || !malhas::visivel(&c.caixa, &tronco, olho, alcance) {
+                continue;
+            }
+            r.itens.push(Item {
+                camada: 0,
+                fundo: ((c.caixa.min + c.caixa.max) * 0.5 - olho).dot(frente),
+                tipo: Tipo::Chama,
+                indice: k as u32,
+            });
+        }
+
         etapas.fim("emissores e gás");
         // ------------------------------------------------------------ ordem dos transparentes
         efeitos::ordenar(&mut r.itens, !dim3);
         r.gas.clear();
         r.sprites.clear();
         let mut transparentes = Vec::new();
+        let mut chamas = Vec::new();
         let imagem_de = |i: u32| chave(&scene.sprites[i as usize].textura);
         for l in efeitos::lotes(&r.itens, |a, b| imagem_de(a) == imagem_de(b)) {
             let itens = &r.itens[l.itens];
@@ -592,7 +607,33 @@ impl Renderer {
                     );
                     Transparente::Emissor(*imagem, i, ini..ini + n)
                 }
+                Tipo::Chama => {
+                    chamas.push(i);
+                    Transparente::Chama(chamas.len() as u32 - 1)
+                }
             });
+        }
+
+        stats.flames = chamas.len();
+        if !chamas.is_empty() {
+            let exposicao = if scene.post.auto_exposure {
+                sky.exposure
+            } else {
+                1.0
+            };
+            let (device, fila) = (&self.device, &self.queue);
+            self.chamas
+                .get_or_insert_with(|| chamas::ChamasGpu::new(device, fila, &self.layouts.chamas))
+                .enviar(
+                    fila,
+                    &scene.chamas,
+                    &chamas,
+                    olho,
+                    settings,
+                    exposicao,
+                    scene.environment.time_s,
+                    (device, &self.layouts.chamas),
+                );
         }
 
         etapas.fim("ordem dos transparentes");
@@ -947,6 +988,7 @@ impl Renderer {
             linhas: lines.len() as u32,
             icones: icones.len() as u32,
             chuva,
+            tem_chama: stats.flames > 0,
             bloom: !heat && scene.post.bloom_intensity > 0.0,
             dimensao3: dim3 && !heat,
             // o print é um quadro só; o mapa de calor precisa das cores exatas
@@ -1376,6 +1418,10 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
         self.carimbar(encoder, 3);
+        if let Some(c) = (self.chamas.as_ref()).filter(|_| q.tem_chama) {
+            c.gravar_ar(encoder);
+        }
+        self.carimbar(encoder, 4);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("render: cena transparente"),
@@ -1440,6 +1486,20 @@ impl Renderer {
                             pass.draw(0..6, faixa.clone());
                         }
                     }
+                    Transparente::Chama(k) => {
+                        if let Some(c) = &self.chamas {
+                            pass.set_pipeline(&pl.chama);
+                            pass.set_bind_group(1, &tg.scene_depth, &[]);
+                            pass.set_bind_group(2, c.grupo(), &[]);
+                            pass.draw(0..36, *k..*k + 1);
+                            let n = c.fagulhas.get(*k as usize).copied().unwrap_or(0);
+                            if n > 0 {
+                                pass.set_pipeline(&pl.fagulha);
+                                let ini = *k * chamas::FAGULHAS;
+                                pass.draw(0..6, ini..ini + n);
+                            }
+                        }
+                    }
                 }
             }
             if q.chuva > 0 {
@@ -1448,7 +1508,7 @@ impl Renderer {
                 pass.draw(0..6, 0..q.chuva);
             }
         }
-        self.carimbar(encoder, 4);
+        self.carimbar(encoder, 5);
     }
 
     /// Grava contorno, camadas, bloom e composição.
@@ -1466,7 +1526,7 @@ impl Renderer {
         if let Some(lado) = q.temporal {
             tg.acumular(encoder, &pl.temporal, lado);
         }
-        self.carimbar(encoder, 5);
+        self.carimbar(encoder, 6);
         if let Some(c) = &q.contorno {
             self.gravar_contorno(encoder, &tg.mascara, c);
         }
@@ -1504,9 +1564,9 @@ impl Renderer {
                 pass.draw(0..6, 0..q.icones);
             }
         }
-        self.carimbar(encoder, 6);
-        self.gravar_bloom(encoder, tg, q.bloom);
         self.carimbar(encoder, 7);
+        self.gravar_bloom(encoder, tg, q.bloom);
+        self.carimbar(encoder, 8);
         fullscreen_pass(
             encoder,
             "render: composição",
@@ -1515,7 +1575,7 @@ impl Renderer {
             &tg.composite,
             true,
         );
-        self.carimbar(encoder, 8);
+        self.carimbar(encoder, 9);
     }
 
     fn gravar_contorno(

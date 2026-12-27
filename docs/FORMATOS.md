@@ -276,6 +276,8 @@ Etiquetas com efeito na engine: `jogador`/`player` (entidade do jogador e foco d
 detalhe), `no_chao` (assenta a entidade sobre o que estiver embaixo ao montar o mundo),
 `da_passagem` (personagem parado e sem ordem sai da frente de quem encosta nele, em 3D, se houver piso
 seguro ao lado; quem segue alguém com `andar_ate` dá passagem sempre),
+`chama:material` ou `chama:material:kW` num `Emissor` (enquanto ele está ligado, é desenhado como a chama desse
+combustível, com a potência dada ou 30 kW, no lugar das partículas dele: `chama:madeira:40`),
 `importante` (identidade preservada nos níveis de detalhe), `sempre_ativo` (o corpo rígido não é
 suspenso longe do jogador), `passagem` (construção por onde se passa: dormindo longe do jogador, continua
 servindo de chão; a de `montagem` `ponte` já conta). Só em prefabs: `quando` e `chance`
@@ -976,6 +978,32 @@ Sem `rheology`, vale o comportamento clássico: coesão de `cohesion` (seco) a `
 fica sempre no primeiro ponto (uma curva de um ponto só fixa o comportamento, como na `lava`).
 A validação recusa saturações fora de ordem e valores fora de 0..1, e avisa curva em material
 que não absorve água.
+
+**Chama (`chama`, opcional).** Como a chama deste combustível aparece, e quanta fumaça ele faz. Altura, largura,
+inclinação e luz saem do calor que cada partícula solta na simulação e do vento; aqui ficam as cores e o jeito.
+Só `fumaca` chega à simulação. A seção não vai no save: vale a do projeto aberto, pelo nome do material.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `miolo` | `(1.0, 0.78, 0.36)` | cor (sRGB) do miolo, onde a fuligem é mais quente |
+| `borda` | `(1.0, 0.42, 0.07)` | cor da borda e das pontas |
+| `base` | `(0.25, 0.38, 1.0)` | cor do pé, onde o gás ainda queima sem fuligem |
+| `pe` | 0,08 | parte da altura com a cor do pé; 1 = chama toda sem fuligem (álcool, gás) |
+| `brilho` | 1 | luz em relação à chama de madeira; abaixo de 1 ela também deixa ver o que está atrás |
+| `altura` | 1 | altura em relação à que o calor dá |
+| `fagulhas` | 0 | fagulhas em relação às de madeira |
+| `carvao` | 0 | parte do maior calor que a partícula já soltou, 0 a 1, abaixo da qual a chama dá lugar à do material `brasa` (0 = nunca) |
+| `fumaca` | `None` | `Some((quanta: 0.6, material: "fumaca_preta"))` troca a fumaça da regra `Burn` só para este material: `quanta` é a fração da massa queimada que vira fumaça (0 = não faz). Há `fumaca`, `fumaca_preta` e `fumaca_branca`. `None` = a da regra |
+
+```ron
+chama: (miolo: (1.0, 0.92, 0.62), borda: (1.0, 0.68, 0.22), base: (0.18, 0.32, 1.0), pe: 0.22), // cera
+chama: (miolo: (0.45, 0.60, 1.0), borda: (0.16, 0.30, 1.0), base: (0.16, 0.30, 1.0), pe: 1.0,
+        brilho: 0.1, fumaca: Some((quanta: 0.0))), // álcool: azul, quase invisível de dia, sem fumaça
+chama: (miolo: (0.55, 1.0, 0.62), borda: (0.05, 0.85, 0.28), base: (0.10, 0.45, 0.95), pe: 0.15,
+        brilho: 0.6), // sal de cobre: verde
+```
+
+O material também precisa de `ignition_point`, de `heat_value` e de estar nas regras que acendem e queimam (§8.3).
 
 **Queima (`queima`, opcional).** Como o fogo anda neste material; o resto da combustão está nas regras (§8.3).
 

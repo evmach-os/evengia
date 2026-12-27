@@ -589,7 +589,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
     }
     let mut m: [Vec<f64>; 8] = Default::default();
     let mut malhas: [Vec<f64>; 6] = Default::default();
-    let mut gpu: [Vec<f64>; 9] = Default::default();
+    let mut gpu: [Vec<f64>; 10] = Default::default();
     let mut primeiro = 0.0;
     let mut relogio = world::RelogioExibicao::default();
     let ini = Instant::now();
@@ -680,6 +680,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
                     agua,
                     sombras,
                     opaca,
+                    fogo,
                     transparente,
                     temporal,
                     camadas,
@@ -690,6 +691,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
                     agua,
                     sombras,
                     opaca,
+                    fogo,
                     transparente,
                     temporal,
                     camadas,
@@ -775,6 +777,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         "GPU alturas da água",
         "GPU sombras",
         "GPU opaca",
+        "GPU ar do fogo",
         "GPU transparente",
         "GPU temporal",
         "GPU camadas",

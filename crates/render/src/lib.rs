@@ -57,10 +57,12 @@ pub use debug::{
     WindVector,
 };
 pub use error::RenderError;
+pub use extract::ar_do_fogo::ArCena;
+pub use extract::chamas::{ChamaCena, PerfilChama};
 pub use extract::malhas::MeshStats;
 pub use extract::{
     ClimateSampling, ClipeNaMao, ExtractCache, ExtractOptions, ExtractStats, HeadPoseSource,
-    LodRegionsSource, NaMao, QuadroCameraView, Sangue, WindGrid, WorldCameraView,
+    LodRegionsSource, ModoChamas, NaMao, QuadroCameraView, Sangue, WindGrid, WorldCameraView,
     active_camera_pose, active_camera_pose_quadro, active_camera_pose_with,
     camera_em_terceira_pessoa, depuracao_para, entidade_em_primeira_pessoa, extract_into,
     extract_quadro, extract_quadro_into, extract_scene, overview_pose, overview_pose_quadro,

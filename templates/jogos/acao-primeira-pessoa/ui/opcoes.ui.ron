@@ -37,6 +37,7 @@
                             Seletor((id: "qualidade", rotulo: "Qualidade", ligacao: Qualidade)),
                             Seletor((id: "sangue", rotulo: "Sangue", ligacao: Opcao("sangue"), opcoes: ["Reduzido", "Normal", "Desligado"])),
                             Seletor((id: "respingos", rotulo: "Respingos", ligacao: Opcao("respingos"), opcoes: ["Ligado", "Desligado"])),
+                            Seletor((id: "chamas", rotulo: "Chamas", ligacao: Opcao("chamas"), opcoes: ["Completas", "Simples", "Desligadas"])),
                             Slider((id: "escala", rotulo: "Escala da resolução", ligacao: EscalaResolucao, minimo: 0.5, maximo: 1.0, passo: 0.05)),
                             Alternador((id: "tela_cheia", rotulo: "Tela cheia", ligacao: TelaCheia)),
                             Alternador((id: "sincronia", rotulo: "Sincronia vertical", ligacao: SincroniaVertical)),

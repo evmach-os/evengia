@@ -36,4 +36,12 @@ Material(
         segura: 0.5, // 0 escorre .. 1 encharca
         seca_em_s: 300.0,
     ),
+    // óleo e gordura: amarelo forte e fumaça preta
+    chama: (
+        miolo: (1.0, 0.90, 0.48),
+        borda: (1.0, 0.58, 0.10),
+        pe: 0.05,
+        brilho: 1.4,
+        fumaca: Some((quanta: 0.6, material: "fumaca_preta")),
+    ),
 )
