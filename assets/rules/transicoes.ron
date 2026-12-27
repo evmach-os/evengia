@@ -124,7 +124,7 @@ RuleSet(
         (
             name: "folha_seca_no_calor",
             description: "A folha viva tem o seu peso em água e a molhada de chuva, mais; aqui a umidade cheia é só 14% da massa. O calor para secar cresce com o quadrado da umidade: 2,6 MJ por kg de uma água que vai de 3% do peso da folha (umidade 0,1) a 1,2 vez (viva, 0,6) e 1,6 vez (encharcada, 0,7).",
-            materials: ["folha"],
+            materials: ["folha", "folha_seca"],
             when: [TemperatureAbove(100.0), MoistureAbove(0.0)],
             then: [DryByHeat(boiling: 100.0, latent_per_moisture: 87000000.0)],
         ),
@@ -135,9 +135,15 @@ RuleSet(
             then: [Absorb(from: ["agua"], radius: 0.01, rate: 0.05)],
         ),
         (
+            name: "folha_seca_apanha_chuva",
+            description: "O tufo de folha seca apanha a chuva pela área das folhas: as gotas que passam entre elas deixam água.",
+            materials: ["folha_seca"],
+            then: [Absorb(from: ["agua"], radius: 0.15, rate: 2.0)],
+        ),
+        (
             name: "acende_fino",
             description: "Capim e folha secos acima da ignição pegam fogo; só 95% da massa seca queima (o resto vira cinza), então a chama de material fino dura segundos. Sem teto de fluxo de chama: a partícula representa muitas lâminas finas.",
-            materials: ["folha", "grama"],
+            materials: ["folha", "folha_seca", "grama"],
             when: [Burning(false), AboveIgnition(0.0), MoistureBelow(0.15)],
             then: [Ignite(fuel_fraction: 0.95, cap_fuel: true, flame_flux_max: inf)],
         ),
@@ -151,14 +157,14 @@ RuleSet(
         (
             name: "apaga_molhado",
             description: "Fogo apaga quando a partícula encharca.",
-            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "folha_seca", "grama", "tecido", "corda", "gordura", "brasa"],
             when: [Burning(true), MoistureAbove(0.3)],
             then: [Extinguish],
         ),
         (
             name: "apaga_com_agua",
             description: "Fogo apaga com água encostada.",
-            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "tecido", "corda", "gordura", "brasa"],
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "folha_seca", "tecido", "corda", "gordura", "brasa"],
             when: [Burning(true), Near(materials: ["agua"], radius: 0.005, min_count: 2)],
             then: [Extinguish],
         ),
@@ -172,7 +178,7 @@ RuleSet(
         (
             name: "apaga_frio",
             description: "Fogo apaga se a partícula esfria bem abaixo da ignição.",
-            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "grama", "tecido", "corda", "gordura", "brasa"],
+            materials: ["madeira", "carvalho", "pinho", "casca", "cerne", "folha", "folha_seca", "grama", "tecido", "corda", "gordura", "brasa"],
             when: [Burning(true), BelowIgnition(-100.0)],
             hold_s: 1.0,
             then: [Extinguish],
@@ -180,7 +186,7 @@ RuleSet(
         (
             name: "queima_fino",
             description: "Combustão de capim e folha: rápida (95% da massa em ~25 s, o resto é cinza), chama a ~850 °C. Parte do calor vai para as vizinhas encostadas, parte é irradiada pela chama e parte sobe na coluna de gases quentes deitada pelo vento: é o que pré-aquece e seca o capim à frente (mais a favor do vento e morro acima) e a copa em cima.",
-            materials: ["folha", "grama"],
+            materials: ["folha", "folha_seca", "grama"],
             when: [Burning(true), FuelAbove(0.0)],
             then: [
                 Burn(
@@ -231,7 +237,7 @@ RuleSet(
         (
             name: "fino_vira_cinza",
             description: "Folha, grama, tecido e corda queimados viram cinza direto.",
-            materials: ["folha", "grama", "tecido", "corda"],
+            materials: ["folha", "folha_seca", "grama", "tecido", "corda"],
             when: [Burning(true), FuelBelow(0.000001)],
             then: [Become(material: "cinza")],
         ),

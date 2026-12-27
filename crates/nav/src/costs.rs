@@ -99,6 +99,7 @@ impl Default for TabelaCustos {
         put("cinza", CustoMaterial::mult(1.2));
         put("sangue", CustoMaterial::mult(1.3));
         put("folha", CustoMaterial::mult(1.1));
+        put("folha_seca", CustoMaterial::mult(1.1));
         put("grama", CustoMaterial::mult(1.0));
         put("terra", CustoMaterial::mult(1.0));
         put("pedra", CustoMaterial::mult(1.0));

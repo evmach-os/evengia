@@ -992,6 +992,14 @@ A seção não vai no save: vale a do projeto aberto, pelo nome do material.
 queima: (area_por_kg: 40.0, massa_do_tufo: 0.1, altura_da_chama: 7.8), // a folha padrão
 ```
 
+**Árvore morta ou na seca.** A `folha` é tecido vivo: a seiva a deixa verde em cerca de um minuto, mesmo que a cena peça
+`umidade` baixa. Para a copa continuar seca, escolha `folha_seca` no gerador da árvore: ela não tem seiva, molha na chuva,
+volta a secar e queima como a copa seca.
+
+```ron
+(tipo: "arvore", params: {"especie": "Carvalho", "umidade": 0.1, "material_folha": "folha_seca"})
+```
+
 Materiais vindos do Blender/MPFB com prefixo `mb:` perdem o prefixo; nome sem tabela vira
 `desconhecido` (id 0, rosa no editor).
 

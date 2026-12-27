@@ -16,6 +16,10 @@ struct Caso {
     vizinha: Option<f32>,
     /// Espaçamento das partículas da árvore, m: o peso de cada tufo sai dele.
     espacamento: f64,
+    /// Material das folhas.
+    folha: &'static str,
+    /// Por quanto tempo a cena anda antes do fogo, s.
+    espera: u32,
     /// Raio do ponto aceso, m.
     raio: f32,
     /// Por quanto tempo o ponto é mantido a 900 °C, como por uma tocha, s.
@@ -30,6 +34,8 @@ const SECA: Caso = Caso {
     chuva: false,
     vizinha: None,
     espacamento: 0.1,
+    folha: "folha",
+    espera: 0,
     raio: 0.8,
     tocha: 0.0,
 };
@@ -63,6 +69,7 @@ fn mundo(k: &Caso) -> World {
             ("espacamento", Value::Float(k.espacamento)),
             ("folhas_por_ponta", Value::Int(1)),
             ("umidade", Value::Float(k.umidade)),
+            ("material_folha", Value::from(k.folha)),
         ]);
         ger(id, "arvore", v).at(Vec3::X * x)
     };
@@ -120,10 +127,10 @@ impl Visto {
 /// Acende as folhas a menos de `raio` da folha mais perto do meio da copa e segue por `segundos`.
 fn queimar(k: &Caso, segundos: u32) -> Visto {
     let mut w = mundo(k);
-    for _ in 0..if k.chuva { 480 } else { 30 } {
+    for _ in 0..if k.chuva { 480 } else { 30 } + k.espera * 60 {
         w.step();
     }
-    let (folha, cinza) = (w.materiais.id("folha"), w.materiais.id("cinza"));
+    let (folha, cinza) = (w.materiais.id(k.folha), w.materiais.id("cinza"));
     let de = |w: &World, id: &str| -> Vec<Folha> {
         let p = &w.sim.particles;
         let Some(e) = w.entities.get(id) else {
@@ -400,4 +407,70 @@ fn fogo_da_copa_tem_fim() {
         println!("RESUMO;fim;{especie};ardendo {}", v.ardendo_no_fim);
         assert_eq!(v.ardendo_no_fim, 0, "{especie}");
     }
+}
+
+fn umidade_das_folhas(w: &World) -> f32 {
+    let folha = w.materiais.id("folha_seca");
+    let p = &w.sim.particles;
+    let u: Vec<f32> = (w.entities["arvore"].particulas.iter())
+        .filter(|&&i| p.is_alive(i) && p.material[i as usize] == folha)
+        .map(|&i| p.moisture[i as usize])
+        .collect();
+    u.iter().sum::<f32>() / u.len() as f32
+}
+
+/// A folha seca não tem seiva: cinco minutos depois ainda está seca, e queima como a copa seca.
+#[test]
+fn folha_seca_continua_seca_e_queima() {
+    let k = Caso {
+        nome: "folha seca",
+        folha: "folha_seca",
+        espera: 300,
+        ..SECA
+    };
+    let mut w = mundo(&k);
+    for _ in 0..300 * 60 {
+        w.step();
+    }
+    let u = umidade_das_folhas(&w);
+    println!("RESUMO;folha seca;umidade aos 5 min {u:.3}");
+    assert!(u < 0.15, "umidade {u}");
+    let v = queimar(&k, 90);
+    println!(
+        "RESUMO;folha seca;arderam {} de {}",
+        v.arderam(),
+        v.folhas.len()
+    );
+    assert!(v.arderam() as f32 >= 0.9 * v.folhas.len() as f32);
+}
+
+#[test]
+fn folha_seca_molha_na_chuva_e_volta_a_secar() {
+    let k = Caso {
+        folha: "folha_seca",
+        chuva: true,
+        ..SECA
+    };
+    let mut w = mundo(&k);
+    let antes = umidade_das_folhas(&w);
+    for _ in 0..60 * 60 {
+        w.step();
+    }
+    let molhada = umidade_das_folhas(&w);
+    w.despawn_entity("nuvem");
+    let mut seca = molhada;
+    let mut minutos = 0;
+    while seca > antes + 0.5 * (molhada - antes) && minutos < 15 {
+        for _ in 0..3600 {
+            w.step();
+        }
+        minutos += 1;
+        seca = umidade_das_folhas(&w);
+    }
+    println!("RESUMO;folha seca;{antes:.3} -> {molhada:.3} na chuva -> {seca:.3} em {minutos} min");
+    assert!(molhada > antes + 0.05, "não molhou: {antes} e {molhada}");
+    assert!(
+        seca < molhada - 0.4 * (molhada - antes),
+        "não secou: {seca}"
+    );
 }

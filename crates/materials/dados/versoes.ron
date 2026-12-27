@@ -2990,6 +2990,62 @@ Material(
 )
 "##,
     ],
+    "folha_seca": [
+r##"// Folha seca: a da árvore morta ou da seca. Sem seiva: continua seca, molha na chuva e volta a secar.
+Material(
+    version: 1,
+    name: "folha_seca",
+    display_name: "Folha seca",
+    sound: "folha",
+    physics: (
+        density: 400.0, // kg/m³
+        stiffness: 0.2, // 0 mole .. 1 rígido
+        friction: 0.6, // coeficiente de atrito
+        cohesion: 0.0, // coesão seca 0..1
+        wet_cohesion: 0.0, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.1, // W/(m·K)
+        specific_heat: 1800.0, // J/(kg·K)
+        melting_point: inf, // °C
+        boiling_point: inf, // °C
+        ignition_point: 250.0, // °C (inf = não queima)
+        heat_value: 14000000.0, // J/kg de combustível
+        water_absorption: 0.7, // umidade máxima (fração de água na massa)
+        tear_resistance: 0.1, // deformação relativa máxima (inf = não rasga)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: false, // atrito/coesão entre grãos, sem ligações
+    ),
+    visual: (
+        color: (0.50, 0.36, 0.17),
+        wet_color: (0.34, 0.24, 0.11),
+        burnt_color: (0.12, 0.10, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    // pancada (docs/CONTRATO-SUPERFICIES.md): ponto de partida, a conferir numa batida medida
+    deformacao: (
+        limite: 5.0e5, // Pa; 0 = nunca marca
+        ductilidade: 0.6, // 0 quebra .. 1 amassa
+        rigidez: 5.0e7, // Pa
+        espessura: 0.0005, // m
+        esmagamento_max: 0.8, // fração da medida do modelo
+    ),
+    superficie: (
+        segura: 0.35, // 0 escorre .. 1 encharca
+        seca_em_s: 200.0,
+    ),
+    // a partícula é um tufo: recebe o calor da chama pela área das folhas
+    queima: (
+        area_por_kg: 40.0, // m² das duas faces por kg
+        massa_do_tufo: 0.1, // kg de folhagem por partícula, seja qual for o espaçamento
+        altura_da_chama: 7.8, // da folhagem solta: a correlação de Heskestad inteira
+    ),
+)
+"##,
+    ],
     "fumaca": [
 r##"// Fumaça: Fumaça quente: sobe com o empuxo e se dissipa.
 Material(

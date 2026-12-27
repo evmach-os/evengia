@@ -33,6 +33,7 @@ pub const BUILTIN_SOURCES: &[(&str, &str)] = &[
     embed!("materials", "desconhecido.material.ron"),
     embed!("materials", "ferro.material.ron"),
     embed!("materials", "folha.material.ron"),
+    embed!("materials", "folha_seca.material.ron"),
     embed!("materials", "fumaca.material.ron"),
     embed!("materials", "gelo.material.ron"),
     embed!("materials", "gordura.material.ron"),

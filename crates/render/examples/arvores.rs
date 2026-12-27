@@ -5,7 +5,7 @@
 //! arvores --saida <pasta> [--idade 8] [--so perto|quinze|sessenta|adulta]
 //! arvores --medir [--quadros 600] [--sem-arvores] [--floresta]
 //!     [--vento 20 | --tombar | --jogo] [--espacamento 0.2] [--assentar 480]
-//! arvores --fogo <pasta> [--vento 3] [--espacamento 0.1]   copa seca acesa num ponto, no meio, aos 0, 5, 15, 30 e 60 s
+//! arvores --fogo <pasta> [--vento 3] [--espacamento 0.1] [--folha folha_seca]   copa seca acesa num ponto, no meio, aos 0, 5, 15, 30 e 60 s
 //! arvores --madeira <pasta> [--projeto <raiz>] [--tempos 0,30,60]   tora fina e grossa acesas numa ponta
 //! arvores --fardo <pasta> [--projeto <raiz>] [--feno grama]   fardo comprido aceso só na ponta esquerda
 //! arvores --fogueira <pasta>   seis toras acesas no pé, a cada 3 s
@@ -92,6 +92,9 @@ fn mundo_com(arvores: &[(TreeSpecies, f32, u64, Vec3)], espacamento: f32) -> Res
             && let Value::Map(m) = &mut v
         {
             m.insert("umidade".into(), Value::Float(0.1));
+            if let Some(folha) = arg("--folha") {
+                m.insert("material_folha".into(), Value::from(folha.as_str()));
+            }
         }
         c.entidades
             .push(gerador(&format!("arvore_{k}"), "arvore", v, p));
@@ -231,7 +234,7 @@ fn fogo(pasta: &Path) -> Result<(), Erro> {
         let espacamento = arg("--espacamento").map_or(Ok(0.1), |v| v.parse())?;
         let mut w = mundo_com(&[(e, 8.0, 21, Vec3::ZERO)], espacamento)?;
         w.step_n(30);
-        let folha = w.materiais.id("folha");
+        let folha = (w.materiais).id(arg("--folha").as_deref().unwrap_or("folha"));
         let p = &w.sim.particles;
         let mut f: Vec<usize> = (p.alive().map(|i| i as usize))
             .filter(|&i| p.material[i] == folha)
