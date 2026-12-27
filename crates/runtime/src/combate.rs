@@ -10,6 +10,10 @@ use world::quadro::QuadroMundo;
 
 /// Bloco do save com as marcas de tiro e de sangue: só aparência, com versão própria ([`render::combate`]).
 pub const BLOCO_MARCAS: &str = "marcas_na_tela";
+/// Opção do jogador: quanto do gramado de folhas ver (`simples` = os tufos de antes, o padrão).
+pub const OPCAO_VEGETACAO: &str = "vegetacao";
+/// O que vale para quem nunca escolheu.
+pub const VEGETACAO_PADRAO: &str = "Simples";
 /// Opção do jogador: quanto sangue ver.
 pub const OPCAO_SANGUE: &str = "sangue";
 /// O que vale para quem nunca escolheu.
@@ -34,6 +38,8 @@ pub struct PedidoCombate {
     pub respingos: bool,
     /// Chamas escolhidas nas opções.
     pub chamas: render::ModoChamas,
+    /// Gramado.
+    pub vegetacao: render::Vegetacao,
 }
 
 /// Sangue pelo nome no menu. Sem escolha, ou com nome desconhecido, o padrão.

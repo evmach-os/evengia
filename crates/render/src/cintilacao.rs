@@ -60,6 +60,13 @@ impl MedidorCintilacao {
         n as f64 / self.trocas.len().max(1) as f64
     }
 
+    /// Fração dos pixels que piscam aqui e não em `outro`, 0..1 (os dois com quadros do mesmo tamanho).
+    pub fn fracao_so_aqui(&self, outro: &Self) -> f64 {
+        let pares = self.trocas.iter().zip(&outro.trocas);
+        let n = pares.filter(|(a, b)| **a >= VEZES && **b < VEZES).count();
+        n as f64 / self.trocas.len().max(1) as f64
+    }
+
     /// Mapa de calor sobre o último quadro escurecido: amarelo e vermelho onde pisca.
     pub fn mapa(&self) -> RgbaImage {
         let mut m = RgbaImage::new(self.largura, self.altura);

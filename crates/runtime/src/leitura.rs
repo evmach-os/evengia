@@ -253,6 +253,7 @@ impl Extrator {
             luzes_extras: self.combate.luzes(),
             sangue: self.combate.sangue(pedido.sangue),
             chamas: pedido.chamas,
+            vegetacao: pedido.vegetacao,
             ..ExtractOptions::default()
         }
         .with_camera(&pose)

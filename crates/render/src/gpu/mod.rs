@@ -6,6 +6,7 @@ mod ar_do_fogo;
 pub(crate) mod arvores;
 mod chamas;
 mod efeitos;
+mod gramado;
 mod luzes;
 mod malhas;
 mod marcadas;
@@ -276,6 +277,7 @@ pub struct Renderer {
     imagens: CacheImagens,
     arvores: arvores::ArvoresGpu,
     memoria: memoria::MemoriaGpu,
+    gramado: gramado::GramadoGpu,
     agua_gpu: CacheAgua,
     agua: AguaBlocos,
     /// Alturas da água na placa; `None` = a água sai só da malha da CPU.
@@ -438,6 +440,7 @@ impl Renderer {
             BufferDiferencial::new(&device, "render: poses", wgpu::BufferUsages::STORAGE);
         let shadow_vazio = ShadowMap::new(&device, 1, 1);
         let memoria = memoria::MemoriaGpu::new(&device);
+        let gramado = gramado::GramadoGpu::new(&device);
         let camera = {
             let buf = uniform_buffer(&device, "render: frame", size_of::<FrameUniform>());
             let grupo = frame_bind_group(
@@ -517,6 +520,7 @@ impl Renderer {
             imagens: CacheImagens::default(),
             arvores: arvores::ArvoresGpu::default(),
             memoria,
+            gramado,
             agua: AguaBlocos::com_envio(agua_gpu.envio(&device)),
             faltam: Assentar::default(),
             agua_gpu,

@@ -24,6 +24,7 @@ mod clima;
 mod coplanares;
 mod estatico;
 mod geometria;
+pub(crate) mod gramado;
 mod hibridas;
 pub mod interpolacao;
 pub mod malhas;
@@ -38,6 +39,7 @@ pub use camera_view::{
     entidade_em_primeira_pessoa, overview_pose, overview_pose_quadro,
 };
 
+use self::gramado::Vegetacao;
 use crate::debug::{
     ColorMap, ConstraintLine, DebugView, LineSegment, LodRegion, ScalarOverlay, WindVector,
     srgb_to_linear,
@@ -183,6 +185,8 @@ pub struct ExtractOptions<'a> {
     pub grama: f32,
     /// Alcance da grama, m.
     pub grama_alcance: f32,
+    /// Quanto do gramado de folhas desenhar ([`Vegetacao::Simples`] = os tufos de antes, com `grama`).
+    pub vegetacao: Vegetacao,
     /// Ícones de marcadores, luzes, câmeras e emissores (editor).
     pub icones: bool,
     /// Quanto sangue desenhar: já é o menor entre o que o projeto permite e o que o jogador escolheu.
@@ -266,6 +270,7 @@ impl Default for ExtractOptions<'_> {
             horizonte: true,
             grama: 14.0,
             grama_alcance: 32.0,
+            vegetacao: Vegetacao::default(),
             icones: false,
             sangue: Sangue::default(),
             na_mao: &[],
@@ -387,6 +392,7 @@ pub struct ExtractCache {
     planicie_chave: Option<(Option<u64>, u64)>,
     planicie_medidas: Option<paisagem::MedidasPlanicie>,
     grama: paisagem::Grama,
+    gramado: gramado::Gramado,
     oficina_terreno: malhas::oficina::Oficina<(TerrainMesh, Option<TerrainMesh>)>,
     indices: Vec<u32>,
     destaque: Vec<u8>,
@@ -436,7 +442,8 @@ impl ExtractCache {
         let [modelos, imagens] = self.acervo.pendentes();
         p.mais(modelos.0, modelos.1, OQueFalta::Modelos);
         p.mais(imagens.0, imagens.1, OQueFalta::Texturas);
-        let grama = self.grama.pendentes();
+        let (a, b) = (self.grama.pendentes(), self.gramado.pendentes());
+        let grama = (a.0 + b.0, a.1 + b.1);
         p.mais(grama.0, grama.1, OQueFalta::Grama);
         self.faltam.quadro(p, QUADROS_QUIETOS);
     }
@@ -459,6 +466,11 @@ impl ExtractCache {
     /// Marcas vivas.
     pub(crate) fn marcas(&self) -> &crate::marcas::Marcas {
         &self.marcas
+    }
+
+    /// O gramado de folhas está sendo desenhado.
+    pub(crate) fn tem_folhas(&self) -> bool {
+        self.gramado.pendentes().1 > 0
     }
 
     /// Marcas em superfícies: registre as novas aqui; a extração as mantém.
@@ -1060,24 +1072,32 @@ pub fn extract_quadro_into(
         // cada casa que chega refaz a grama em volta: toda de uma vez, só quando o resto já chegou
         let antes = cache.faltam.agora;
         let toda = opts.tapado && antes.total > 0 && antes.o_que >= OQueFalta::Grama;
-        cache.grama.extrair(
-            q,
-            chave,
-            |i| {
-                q.terreno.get(i).map_or((0.0, [0.0; 4]), |c| {
-                    (
-                        paisagem::cobertura_do_material(mats.name(c.material)),
-                        estatico::camada(visuais, c.material).color,
-                    )
-                })
-            },
-            camera,
-            opts.grama,
-            opts.grama_alcance,
-            opts.esperar,
-            toda,
-            cena,
-        );
+        let chao_de = |i: usize| {
+            q.terreno.get(i).map_or((0.0, [0.0; 4]), |c| {
+                (
+                    paisagem::cobertura_do_material(mats.name(c.material)),
+                    estatico::camada(visuais, c.material).color,
+                )
+            })
+        };
+        if opts.vegetacao == Vegetacao::Simples {
+            cache.grama.extrair(
+                q,
+                chave,
+                chao_de,
+                camera,
+                opts.grama,
+                opts.grama_alcance,
+                opts.esperar,
+                toda,
+                cena,
+            );
+        } else {
+            let pressa = (opts.esperar, toda);
+            // esta chave também muda com as pinturas
+            let chave = cache.static_key.unwrap_or(chave);
+            (cache.gramado).extrair(q, chave, chao_de, camera, opts.vegetacao, pressa, cena);
+        }
     }
     stats.total_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if !opts.esperar && stats.total_ms > 25.0 {

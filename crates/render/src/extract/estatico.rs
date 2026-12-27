@@ -37,7 +37,9 @@ impl Mistura {
 }
 
 /// Pinturas de material ativas: (região, transformação, material novo, só este material).
-fn pinturas(q: &QuadroMundo) -> Vec<(&Region, &Transform, MaterialId, Option<MaterialId>)> {
+pub(super) fn pinturas(
+    q: &QuadroMundo,
+) -> Vec<(&Region, &Transform, MaterialId, Option<MaterialId>)> {
     q.entidades
         .lista
         .iter()

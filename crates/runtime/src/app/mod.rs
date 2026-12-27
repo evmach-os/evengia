@@ -21,7 +21,8 @@ use crate::atendimento::{Atendimento, EntradaQuadro};
 use crate::camera_salva::CameraSalva;
 use crate::carregamento::Arte;
 use crate::combate::{
-    OPCAO_RESPINGOS, OPCAO_SANGUE, PedidoCombate, respingos_por_nome, sangue_por_nome,
+    OPCAO_RESPINGOS, OPCAO_SANGUE, OPCAO_VEGETACAO, PedidoCombate, respingos_por_nome,
+    sangue_por_nome,
 };
 use crate::controles::{Controles, ResultadoCaptura};
 use crate::dados::{CacheImagens, DadosUi, EstadoJogo, Fixos, Vitrines};
@@ -678,6 +679,9 @@ impl App {
             chamas: render::ModoChamas::por_nome(
                 self.opcoes.texto(crate::opcoes::PREF_CHAMAS).as_deref(),
             ),
+            vegetacao: (self.opcoes.texto(OPCAO_VEGETACAO))
+                .and_then(|n| render::Vegetacao::por_nome(&n))
+                .unwrap_or_default(),
         };
         let tapado = self.cobertura.as_ref().is_some_and(|c| c.tapa());
         let i = self

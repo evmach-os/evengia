@@ -811,6 +811,8 @@ pub struct RenderScene {
     pub horizonte: Option<Arc<TerrainMesh>>,
     /// O que o chão do mundo lembra.
     pub memoria: Arc<world::ext::memoria::Memoria>,
+    /// Folhas do gramado em volta da câmera.
+    pub gramado: Option<crate::extract::gramado::GramadoCena>,
     /// Sobreposições de depuração.
     pub overlays: DebugOverlays,
     /// Ambiente (hora, clima).
@@ -869,6 +871,7 @@ impl Default for RenderScene {
             terrain: None,
             horizonte: None,
             memoria: Arc::default(),
+            gramado: None,
             overlays: DebugOverlays::default(),
             environment: Environment::default(),
             molhado: None,

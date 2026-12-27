@@ -8,6 +8,7 @@ struct Quadro {
     terreno: Vec<Range<u32>>,
     horizonte: Vec<Range<u32>>,
     objetos: Vec<Chamada>,
+    gramado: Vec<super::gramado::Moita>,
     modelos: Vec<ChamadaModelo>,
     sombras_sol: Vec<ListaSombra>,
     /// Vista de cima a refazer (`None` = a que está no mapa vale).
@@ -974,13 +975,21 @@ impl Renderer {
             .map(|t| t.visiveis(&tronco))
             .unwrap_or_default();
         if dim3 {
+            let folhas = (scene.gramado.as_ref()).map_or([0.0; 2], |g| [g.alcance, g.cheio]);
             self.memoria
-                .enviar(&self.queue, &scene.memoria, [0.0; 2], olho);
+                .enviar(&self.queue, &scene.memoria, folhas, olho);
         }
+        let gramado = self.gramado.preparar(
+            &self.device,
+            scene.gramado.as_ref().filter(|_| dim3 && !heat),
+            olho,
+            &tronco,
+        );
         Quadro {
             terreno,
             horizonte,
             objetos: chamadas_opacas,
+            gramado,
             modelos,
             sombras_sol,
             teto: lista_teto,
@@ -1408,6 +1417,10 @@ impl Renderer {
                 pass.set_pipeline(&pl.particles);
                 pass.set_vertex_buffer(0, self.opaque_buf.gpu.buffer.slice(..));
                 pass.draw(0..6, q.particulas.clone());
+            }
+            if !q.gramado.is_empty() {
+                pass.set_pipeline(&pl.gramado);
+                self.gramado.desenhar(&mut pass, &q.gramado);
             }
             // o terreno costuma ficar atrás do resto: por último, o teste de profundidade poupa
             if let Some(t) = &self.terrain {

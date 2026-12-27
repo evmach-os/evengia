@@ -716,6 +716,8 @@ pub struct QuadroMundo {
     pub chao: u64,
     /// Matas plantadas.
     pub matas: Arc<Vec<Arc<Plantio>>>,
+    /// Gramado escolhido na cena.
+    pub grama_da_cena: Option<crate::scene::GramaDef>,
     /// O que o chão lembra: onde pisaram, onde algo passou.
     pub memoria: Arc<Memoria>,
     /// Grupos rígidos: partículas, repouso e corpo.
@@ -1689,6 +1691,7 @@ impl Publicador {
         q.latitude = w.scene.ambiente.latitude;
         q.horizonte = w.scene.ambiente.horizonte;
         q.beira_do_ceu = w.scene.ambiente.beira_do_ceu;
+        q.grama_da_cena.clone_from(&w.scene.ambiente.grama);
         q.clima.copiar(&w.climate);
         q.cameras.ativa.clone_from(&w.cameras.ativa);
         q.cameras.transicao = w.cameras.transicao;

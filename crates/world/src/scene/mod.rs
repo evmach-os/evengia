@@ -456,6 +456,49 @@ impl Horizonte {
     }
 }
 
+/// Espécie do gramado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EspecieGrama {
+    /// Campo com manchas de capim alto; mais seco no clima seco.
+    #[default]
+    Automatica,
+    /// Baixa e fechada.
+    Gramado,
+    /// Capim de campo, na altura da canela.
+    Campo,
+    /// Capim alto, em touceiras.
+    Alto,
+    /// Palha.
+    Seco,
+}
+
+/// Gramado da cena. Nasce onde o material do terreno cria grama; aqui se diz qual.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GramaDef {
+    /// Espécie.
+    pub especie: EspecieGrama,
+    /// Altura média, m. Ausente = a da espécie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub altura: Option<f32>,
+    /// Multiplica a quantidade de folhas (0 = sem folhas, só a cor do chão).
+    pub densidade: f32,
+    /// Cor das folhas vivas, linear. Ausente = a da espécie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cor: Option<[f32; 3]>,
+}
+
+impl Default for GramaDef {
+    fn default() -> Self {
+        Self {
+            especie: EspecieGrama::default(),
+            altura: None,
+            densidade: 1.0,
+            cor: None,
+        }
+    }
+}
+
 /// Ambiente da cena: hora e estação iniciais, clima base, vento e grade do clima.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -489,6 +532,9 @@ pub struct Ambiente {
     /// grande. Só o desenho lê.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beira_do_ceu: Option<f32>,
+    /// Gramado. Ausente = automático.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grama: Option<GramaDef>,
     /// Grade grossa do clima (omitida no arquivo quando é a padrão).
     #[serde(skip_serializing_if = "is_default_climate")]
     pub grade_clima: ClimateConfig,
@@ -528,6 +574,7 @@ impl Ambiente {
             aceleracao_tempo: 1.0,
             horizonte: Horizonte::default(),
             beira_do_ceu: None,
+            grama: None,
             grade_clima: ClimateConfig::default(),
         }
     }

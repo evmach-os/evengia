@@ -252,7 +252,26 @@ articulados ganham os subpassos extras sozinhos, sem subir os da cena.
 | `vento` | `(direcao: (1.0, 0.0, 0.0), velocidade: 2.0, rajada: 1.0)` | vento predominante |
 | `aceleracao_tempo` | 1.0 | relógio do mundo (60 = um minuto por segundo simulado) |
 | `beira_do_ceu` | nenhuma | a que distância da chuva o céu começa a se fechar, m; ausente = 45 m, ou um quarto do lado da região que chove quando isso dá mais, até 150 m; só o desenho lê |
+| `grama` | nenhum | gramado da cena (abaixo); ausente = automático |
 | `grade_clima` | ver abaixo | grade grossa do clima (omitida quando é a padrão) |
+
+**Gramado (`grama`, opcional).** A grama nasce sozinha onde o material do terreno cria grama (terra, solo, húmus, campo,
+grama) e o clima deixa; nunca em pedra, piso, casa ou rio. Este campo diz qual ela é.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `especie` | `Automatica` | `Gramado` (baixa e fechada), `Campo` (altura da canela), `Alto` (touceiras de meio metro), `Seco` (palha) ou `Automatica` (campo com manchas de capim alto, mais seco no clima seco) |
+| `altura` | nenhuma | altura média das folhas, m, até 1,2; ausente = a da espécie |
+| `densidade` | 1 | multiplica a quantidade de folhas; 0 = só a cor do chão |
+| `cor` | nenhuma | cor linear das folhas vivas; ausente = a da espécie |
+
+```ron
+ambiente: (clima: Temperado, grama: Some((especie: Gramado, densidade: 1.2))),
+```
+
+Quem passa deita a grama no rumo do movimento. A pisada leve levanta em segundos; a pesada, em minutos; o lugar muito
+pisado vira trilha. Isso é estado do mundo e vai no save. O jogador escolhe quanto ver em `Opcao("vegetacao")`: `Simples`
+(os tufos de antes, o padrão), `Baixa`, `Média`, `Alta` ou `Ultra`.
 
 `grade_clima` (`world::ClimateConfig`): `celula` (16 m), `area` (`None` = limites da simulação),
 `passo` (1 s), `material_agua` (`"agua"`), `raio_gota` (0.05 m), `velocidade_gota` (6 m/s),

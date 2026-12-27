@@ -14,6 +14,11 @@
 //! mesma conta é feita na diferença para o quadro desenhado três vezes maior, e sobra só o defeito do desenho.
 //! As línguas de fogo ficam de fora, porque mudam de forma de propósito; `--com-chamas` as inclui. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
 //!
+//! Nos prints, `--anda x,z` faz o jogador andar desde o passo 40, `--para N` o faz parar, e `--filme N` grava N quadros
+//! seguidos no lugar das visões.
+//!
+//! `--vegetacao baixa|media|alta|ultra` desenha o gramado de folhas (padrão: `simples`, os tufos).
+//!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
 
@@ -155,6 +160,9 @@ impl Banca {
             primeira_pessoa: dentro,
             na_mao: &self.mao,
             sangue: render::Sangue::Normal,
+            vegetacao: arg("--vegetacao")
+                .and_then(|v| render::Vegetacao::por_nome(&v))
+                .unwrap_or_default(),
             ..ExtractOptions::default()
         }
         .with_camera(pose);
@@ -325,6 +333,7 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
     for (caso, anda) in [("parada", false), ("lenta", true)] {
         let mut m = MedidorCintilacao::default();
         let mut serrilha = MedidorCintilacao::default();
+        let mut perfeita = MedidorCintilacao::default();
         for k in 0..60usize {
             // dois quadros por passo, como o jogo a 60 Hz com passo de 30
             if k.is_multiple_of(2) && !tem("--congelado") {
@@ -350,6 +359,7 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
             if let Some(r) = &mut b.fino {
                 let grande = r.render_to_rgba(&cena, &pose, 1280 * FINO, 720 * FINO)?;
                 let certo = image::imageops::thumbnail(&grande, 1280, 720);
+                perfeita.quadro(&certo);
                 let mut resto = img.clone();
                 for (p, c) in resto.pixels_mut().zip(certo.pixels()) {
                     for k in 0..3 {
@@ -374,7 +384,12 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
         );
         m.mapa().save(pasta.join(format!("{nome}-{caso}.png")))?;
         if b.fino.is_some() {
-            println!("  {:.4}% por serrilhado", serrilha.fracao() * 100.0);
+            println!(
+                "  {:.4}% por serrilhado; a imagem perfeita pisca {:.4}%; {:.4}% piscam só aqui",
+                serrilha.fracao() * 100.0,
+                perfeita.fracao() * 100.0,
+                m.fracao_so_aqui(&perfeita) * 100.0
+            );
             serrilha
                 .mapa()
                 .save(pasta.join(format!("{nome}-{caso}-serrilhado.png")))?;
@@ -457,18 +472,39 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
     let passos: usize = arg("--passos").and_then(|v| v.parse().ok()).unwrap_or(90);
     let mut eng = Engine::open(cfg).map_err(|e| e.to_string())?;
     let jogador = eng.scene().game.jogador.clone();
-    if let (Some(id), Some([x, y, z])) = (jogador, numeros("--jogador")) {
+    if let (Some(id), Some([x, y, z])) = (&jogador, numeros("--jogador")) {
         let t = sim_core::Transform {
             translation: Vec3::new(x, y, z),
             ..Default::default()
         };
-        eng.apply_input(api::ext::comando_mover(&id, &t))
+        eng.apply_input(api::ext::comando_mover(id, &t))
             .map_err(|e| e.to_string())?;
     }
     let mut publicador = world::quadro::Publicador::new();
     // `--acelera 0.45`: o carro do jogador anda pela cena (sem scripts, ninguém mais o dirige)
     let acelera: Option<f32> = arg("--acelera").and_then(|v| v.parse().ok());
+    let anda = numeros::<2>("--anda");
+    let mover = |eng: &mut Engine, [x, z]: [f32; 2]| {
+        let Some(id) = &jogador else {
+            return Ok(());
+        };
+        eng.apply_input(world::InputEvent::Acao {
+            entidade: id.clone(),
+            acao: "mover".into(),
+            valor: 1.0,
+            eixo: glam::Vec2::new(x, z),
+            params: Default::default(),
+        })
+        .map_err(|e| e.to_string())
+    };
     for k in 0..passos {
+        // assentado no chão, começa a andar; `--para 200` o faz parar nesse passo
+        if let Some(a) = anda.filter(|_| k == 40) {
+            mover(&mut eng, a)?;
+        }
+        if arg("--para").and_then(|v| v.parse().ok()) == Some(k) {
+            mover(&mut eng, [0.0; 2])?;
+        }
         if let Some(valor) = acelera.filter(|_| k == 60) {
             eng.apply_input(world::InputEvent::Acao {
                 entidade: "jogador".into(),
@@ -495,6 +531,56 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
     }
     let (na_partida, dentro) = Banca::da_partida(&par, alpha).unwrap_or((do_jogo, None));
     let (na_partida, dentro) = camera_fixa(&na_partida).map_or((na_partida, dentro), |c| (c, None));
+    // `--filme 300`: tantos quadros seguidos, dois passos por quadro (30 por segundo), numerados na pasta
+    if let Some(n) = arg("--filme").and_then(|v| v.parse::<usize>().ok()) {
+        let para: Option<usize> = arg("--para").and_then(|v| v.parse().ok());
+        let hora: Option<f32> = arg("--horas").and_then(|h| h.parse().ok());
+        // `--camera-anda 1.4,0`: a câmera anda (lado, frente), m/s, à mesma altura do chão, um passo por quadro a 60
+        if let Some([lado, frente]) = numeros::<2>("--camera-anda") {
+            let mut par = publicador.vitrine().par();
+            let altura = |par: &QuadroPar, p: Vec3| par.atual.chao_abaixo(p + Vec3::Y * 3.0, 40.0);
+            let olhos = na_partida.position.y
+                - altura(&par, na_partida.position).ok_or("sem chão debaixo da câmera")?;
+            drop(b.extrair(&par, 1.0, &na_partida, true, None));
+            b.renderer.set_sequencia(true);
+            let reto = na_partida.forward().with_y(0.0).normalize_or_zero();
+            for q in 0..n {
+                eng.step(1);
+                publicador.publicar(eng.world(), Default::default(), None);
+                par = publicador.vitrine().par();
+                let mut pose = na_partida;
+                pose.position += (pose.right() * lado + reto * frente) * (q as f32 / 60.0);
+                pose.position.y =
+                    altura(&par, pose.position).map_or(pose.position.y, |y| y + olhos);
+                let mut cena = b.extrair(&par, 1.0, &pose, true, None);
+                if let Some(h) = hora {
+                    cena.environment.time_of_day = h;
+                }
+                let img = b.renderer.render_to_rgba(&cena, &pose, LARGURA, ALTURA)?;
+                img.save(pasta.join(format!("q{q:04}.png")))?;
+                b.cache.recycle(cena);
+            }
+            return Ok(());
+        }
+        for q in 0..n {
+            if para.is_some_and(|p| p >= passos && (p - passos) / 2 == q) {
+                mover(&mut eng, [0.0; 2])?;
+            }
+            for _ in 0..2 {
+                eng.step(1);
+                publicador.publicar(eng.world(), Default::default(), None);
+            }
+            let par = publicador.vitrine().par();
+            let mut cena = b.extrair(&par, 1.0, &na_partida, true, None);
+            if let Some(h) = hora {
+                cena.environment.time_of_day = h;
+            }
+            let png = (b.renderer).render_to_png(&cena, &na_partida, LARGURA, ALTURA)?;
+            std::fs::write(pasta.join(format!("q{q:04}.png")), png)?;
+            b.cache.recycle(cena);
+        }
+        return Ok(());
+    }
     let visoes = arg("--visao").unwrap_or_else(|| "jogo,livre".into());
     let horas = arg("--horas").unwrap_or_default();
     for v in visoes.split(',') {
@@ -523,7 +609,7 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
             ));
             std::fs::write(&arq, png)?;
             println!(
-                "{}: {} partículas ({} gás, {} líquidas, solver {}), {} objetos (+{} fora), {} modelos, {} sprites, {} emissores, {} luzes, câmera {:.1}",
+                "{}: {} partículas ({} gás, {} líquidas, solver {}), {} objetos (+{} fora), {} modelos, {} sprites, {} emissores, {} luzes, câmera {:.1}, {} blocos com memória",
                 arq.display(),
                 st.opaque_particles,
                 st.gas_particles,
@@ -535,7 +621,8 @@ fn prints(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<(
                 st.sprites,
                 st.emitters,
                 st.lights,
-                pose.position
+                pose.position,
+                par.atual.memoria.blocos().len()
             );
             b.cache.recycle(cena);
         }
@@ -547,6 +634,9 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
     let segundos: f32 = arg("--segundos")
         .and_then(|v| v.parse().ok())
         .unwrap_or(12.0);
+    // `--aquece 12`: segundos do começo que não contam, até as montagens assentarem
+    let aquece: f32 =
+        (arg("--aquece").and_then(|v| v.parse().ok())).unwrap_or(2.0f32.min(segundos * 0.3));
     let mut cfg = cfg;
     cfg.tocando = Some(!tem("--parado"));
     let h = EngineHandle::open(cfg).map_err(|e| e.to_string())?;
@@ -647,7 +737,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
         let st = *b.renderer.last_stats();
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         n += 1;
-        if ini.elapsed().as_secs_f32() > 2.0f32.min(segundos * 0.3) {
+        if ini.elapsed().as_secs_f32() > aquece {
             desde.get_or_insert((Instant::now(), st.surface_heights));
             malhas_novas += usize::from(!st.surface_cached);
         }
@@ -655,7 +745,7 @@ fn tempos(mut b: Banca, cfg: EngineConfig) -> Result<(), Erro> {
             primeiro = ms(t_cpu);
         }
         // dois segundos para as montagens assentarem
-        if ini.elapsed().as_secs_f32() > 2.0f32.min(segundos * 0.3) {
+        if ini.elapsed().as_secs_f32() > aquece {
             let ms_quadro = b.cache.mesh_stats();
             let ex = *b.cache.stats();
             for (v, x) in m.iter_mut().zip([

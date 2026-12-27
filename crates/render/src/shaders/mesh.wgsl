@@ -286,6 +286,7 @@ fn fs_mesh(in: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     }
     var wet = in.params.z;
     var chovido = 0.0;
+    var relva = 0.0;
     if (terreno) {
         // onde dois materiais se encontram (terra e areia da margem) a malha só tem a cor nos
         // vértices, metros à parte: refaz a passagem com uma borda irregular de um palmo. Dentro do
@@ -312,7 +313,28 @@ fn fs_mesh(in: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
             let rocha = vec3<f32>(0.23, 0.205, 0.18) * (0.55 + 0.9 * fbm2(xz * 1.3 + in.world.y * 0.9, 3));
             base = mix(base, rocha, pedra);
             let verde = grama_no_chao(xz, inclinacao, cob);
+            let terra = base;
             base = mix(base, com_capim(base, grande, medio, fino), verde * 0.92);
+            if (verde > 0.01 && memoria[0] != 0u) {
+                let est = memoria_do_chao(xz);
+                // a trilha mostra a terra batida; a grama deitada brilha para quem a vê de costas
+                let trilha = smoothstep(0.12, 0.75, est.z + (medio - 0.5) * 0.12);
+                base = mix(base, terra * 0.92, trilha * 0.8);
+                let deita = dot(est.xy, normalize(in.world.xz - frame.camera_pos.xz + vec2<f32>(1e-4, 0.0)));
+                base = base * (1.0 + 0.22 * deita * (1.0 - trilha));
+                // debaixo das folhas chega menos luz
+                let folhas = 1.0 - smoothstep(1.5, 9.0, dist);
+                base = base * (1.0 - 0.38 * verde * folhas * (1.0 - 0.7 * trilha));
+                // palha e raízes entre as folhas: riscos finos em dois rumos, só onde cabem no pixel
+                // o chão entre as folhas, e além delas, recebe a mesma luz: sem isso o fim do alcance seria um anel
+                relva = verde * (1.0 - trilha) * (1.0 - folhas);
+                let risco = cabe(70.0, px) * verde * (1.0 - trilha) * folhas;
+                if (risco > 0.01) {
+                    let fios = noise2(vec2<f32>(xz.x + xz.y * 0.4, xz.y - xz.x * 0.4) * vec2<f32>(14.0, 70.0))
+                        + noise2(vec2<f32>(xz.x - xz.y * 0.7, xz.y + xz.x * 0.7) * vec2<f32>(60.0, 12.0));
+                    base = mix(base, base * vec3<f32>(1.25, 1.05, 0.8) * (0.25 + 0.8 * fios), risco * 0.8);
+                }
+            }
         }
         // chuva molha o que está virado para cima
         if (n.y > 0.3) {
@@ -356,6 +378,9 @@ fn fs_mesh(in: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     // folha recebe sol dos dois lados
     let sh = shadow_factor(in.world, ng) * select(sol_rasante(ng), 1.0, tipo == 10 || tipo == 15);
     var col = shade(m, n, v, in.world, sh, 1.0);
+    if (relva > 0.0) {
+        col = col + luz_na_folha(base, v) * sh * 0.45 * relva;
+    }
     if (translucido > 0.0) {
         // luz do sol atravessando por trás (folha) ou espalhada sob a pele
         let l = frame.light_dir.xyz;

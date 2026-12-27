@@ -157,6 +157,12 @@ fn memoria_em(p: vec2<f32>, camada: u32) -> vec2<f32> {
     return vec2<f32>(0.0);
 }
 
+// Luz do sol que atravessa as folhas para quem olha contra ele.
+fn luz_na_folha(cor: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    let contra = pow(max(dot(-v, frame.light_dir.xyz), 0.0), 3.0);
+    return vec3<f32>(1.15, 1.25, 0.42) * cor * frame.light_radiance.rgb * (0.12 + 1.5 * contra);
+}
+
 // Posição e raio de uma instância de partícula: prontos, ou lidos do solver (bit 6 do estado, com o
 // índice nos bits de x; o bit 31 dele = sem interpolar).
 fn posicao_da_instancia(pr: vec4<f32>, estado: u32) -> vec4<f32> {

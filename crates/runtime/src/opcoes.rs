@@ -71,6 +71,10 @@ impl Default for Opcoes {
             PREF_CHAMAS.into(),
             Value::Text(render::ModoChamas::default().nome().into()),
         );
+        preferencias.insert(
+            crate::combate::OPCAO_VEGETACAO.into(),
+            Value::Text(crate::combate::VEGETACAO_PADRAO.into()),
+        );
         preferencias.insert(PREF_STATS.into(), Value::Text(NIVEIS_DO_PAINEL[0].into()));
         let canto = runtime::stats::Canto::default().nome();
         preferencias.insert(PREF_STATS_CANTO.into(), Value::Text(canto.into()));
