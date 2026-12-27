@@ -325,6 +325,10 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   `corrente` conta como água no rio inteiro, e a ponte que dorme como chão (gerador `construcao` com `montagem`
   `ponte`, ou a etiqueta `passagem` em qualquer entidade de partículas). Quem tem personagem e não acha caminho a pé
   procura a nado.
+  As cabeceiras de uma ponte enterradas no terreno nascem presas a ele, como a fundação de uma casa. Limites: escavar em
+  volta não as solta, e a ponte de pedra cortada só no meio pode ficar com as duas metades em balanço (cortada dos dois
+  lados, o meio cai). Além de 256 m não há garantia de caminho: o grafo de regiões distantes usa os resumos dos níveis de
+  detalhe pela coordenada deles, que só coincide com a da navegação quando as duas grades têm o mesmo lado (a dela, 32 m).
   Corpo dinâmico e veículo são da física: a navegação nunca grava a pose deles, nenhuma ação os vira
   (`olhar` num veículo é da câmera), e `andar_ate` sem regra de movimento responde `nav.failed` com
   `motivo` `movida_pela_fisica`. Para levar um carro, mande `acelerar` e `virar`.

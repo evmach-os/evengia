@@ -1878,7 +1878,9 @@ pub fn load_materials(
 }
 
 /// Pinta material nas partículas sólidas dentro da região de uma entidade `PinturaMaterial`
-/// (inclusive o solo granular do terreno). Devolve quantas mudaram.
+/// (inclusive o solo granular do terreno). Sem `apenas`, pinta só material solto: a estrada e o leito do rio são do
+/// chão, e a casa, a ponte ou a árvore em cima deles continua do que é feita. Com `apenas`, quem autorou escolheu o
+/// que muda, e vale para tudo. Devolve quantas mudaram.
 pub fn apply_painting(
     sim: &mut Sim,
     reg: &MaterialRegistry,
@@ -1914,7 +1916,11 @@ pub fn apply_painting(
         if !caixa.contains(p) && sim.config.dim == Dim::D3 {
             continue;
         }
-        if filtro.is_some_and(|f| sim.particles.material[k] != f) {
+        let muda = match filtro {
+            Some(f) => sim.particles.material[k] == f,
+            None => !sim.particles.body[k].is_some(),
+        };
+        if !muda {
             continue;
         }
         let p_teste = if sim.config.dim == Dim::D2 {

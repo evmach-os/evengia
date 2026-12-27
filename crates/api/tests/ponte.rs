@@ -173,6 +173,8 @@ fn cortar(j: &mut Jogo, faixas: &[std::ops::Range<f32>]) {
         .filter(|&i| (faixas.iter()).any(|f| f.contains(&w.sim.particles.pos[i as usize].x)))
         .collect();
     assert!(ids.len() > 100, "nada a cortar: {}", ids.len());
+    // como no fogo: o que sai do sólido separa o que sobrou em pedaços
+    w.sim.soltar_particulas(&ids);
     w.sim.despawn_particles(&ids);
 }
 
@@ -209,8 +211,11 @@ fn ponte_cortada_deixa_de_ser_caminho() {
     let c = cena(-1.5, Some("pedra"), perto, MARGENS[0]);
     for dorme in [false, true] {
         let mut j = Jogo::novo(&c);
-        j.ir("viajante", Vec3::new(94.0, 0.6, 96.6), 60)
-            .expect("na ponte");
+        // vai até o meio, para ela acordar, e volta para a cabeceira
+        for x in [94.0, 90.0] {
+            j.ir("viajante", Vec3::new(x, 0.6, 96.6), 60)
+                .expect("na ponte");
+        }
         cortar(&mut j, std::slice::from_ref(&(93.0..99.0)));
         j.passos(120);
         if dorme {
@@ -223,6 +228,22 @@ fn ponte_cortada_deixa_de_ser_caminho() {
         println!("cortada, dorme {dorme}: {:.2}", menor_altura(&pes));
         assert!(menor_altura(&pes) < NIVEL, "passou por onde não há ponte");
     }
+}
+
+/// O centro da ponte cai na divisa de duas regiões. Com o jogador indo embora rio abaixo, uma desce de nível antes da
+/// outra, e os pedaços que se mexem um pouco passam a divisa.
+#[test]
+fn ponte_cortada_volta_a_dormir() {
+    let perto = MARGENS[0] + Vec3::new(4.0, 0.0, 14.0);
+    let mut j = Jogo::novo(&cena(-1.5, Some("pedra"), perto, MARGENS[0]));
+    j.ir("viajante", Vec3::new(94.0, 0.6, 96.6), 60)
+        .expect("na ponte");
+    cortar(&mut j, std::slice::from_ref(&(93.0..99.0)));
+    // sem a ponte embaixo dele, a correnteza o leva
+    j.passos(1500);
+    j.ir("viajante", Vec3::new(12.0, 0.3, 12.0), 120)
+        .expect("longe");
+    assert!(j.dormindo(), "a ponte continua no `Sim`");
 }
 
 #[test]

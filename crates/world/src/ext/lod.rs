@@ -937,6 +937,9 @@ fn split_resting(sim: &Sim, ids: &[u32], importantes: &[BodyId]) -> (Vec<u32>, V
         .partition(|&&i| parado.get(&p.body[i as usize]).copied().unwrap_or(false))
 }
 
+/// Corpo deixado para trás só volta a ser guardado quando todas as partículas dele estão abaixo disto, m/s.
+const DEIXADO_MS: f32 = 0.1;
+
 /// Todas as partículas do `Sim` dormem (ou não há nenhuma).
 fn em_repouso(sim: &Sim) -> bool {
     use sim_core::ParticleFlags as F;
@@ -1713,6 +1716,36 @@ impl Estado {
             }
         }
         by
+    }
+
+    /// Objetos parados no `Sim` cujo centro está numa região que não é ativa. Um corpo desce de nível com a região do
+    /// centro dele: o que passa a divisa um fio de cabelo depois de a outra ter descido ficaria acordado para sempre.
+    fn deixados(&self, sim: &Sim) -> BTreeMap<BodyId, (RegionCoord, Vec<u32>)> {
+        if self.levels.values().all(|l| *l == LodLevel::Ativo) {
+            return BTreeMap::new();
+        }
+        let p = &sim.particles;
+        let mut corpos: BTreeMap<BodyId, (bool, Vec<u32>)> = BTreeMap::new();
+        for i in p.alive() {
+            let k = i as usize;
+            if !p.body[k].is_some() {
+                continue;
+            }
+            let c = corpos.entry(p.body[k]).or_insert((true, Vec::new()));
+            c.0 &= !p.flags[k].contains(ParticleFlags::MANTIDA) && p.vel[k].length() < DEIXADO_MS;
+            c.1.push(i);
+        }
+        corpos
+            .into_iter()
+            .filter(|(_, (parado, _))| *parado)
+            .filter_map(|(b, (_, ids))| {
+                let soma: Vec3 = ids.iter().map(|&i| p.pos[i as usize]).sum();
+                let c = self.grid.coord_of(soma / ids.len() as f32);
+                let fora = self.levels.get(&c).is_some_and(|l| *l != LodLevel::Ativo);
+                let livre = self.amostra.as_ref().is_none_or(|a| a.coord != c);
+                (fora && livre).then_some((b, (c, ids)))
+            })
+            .collect()
     }
 
     /// Leva para as regiões não ativas as partículas achadas por [`Estado::scan_strays`].
@@ -2976,6 +3009,39 @@ impl LodExtension {
         (feitas, novos)
     }
 
+    /// Guarda na região em que estão os objetos achados por [`Estado::deixados`].
+    fn guardar_deixados<G: SceneGame>(&mut self, world: &mut World<G>) {
+        let Some(est) = self.estado.as_ref().filter(|e| !e.em_era) else {
+            return;
+        };
+        let achados = est.deixados(&world.sim);
+        if achados.is_empty() {
+            return;
+        }
+        let objetos: BTreeSet<BodyId> = important_bodies(world, &population_data(world).0)
+            .into_iter()
+            .collect();
+        // jogador e corpos articulados são de quem os move
+        let de_alguem = |b: BodyId| {
+            world.entities.values().any(|e| {
+                e.corpo == b
+                    && (e.tipo == "corpo"
+                        || e.tags.iter().any(|t| PLAYER_TAGS.contains(&t.as_str())))
+            })
+        };
+        let extras: Vec<OpExtra> = achados
+            .into_iter()
+            .filter(|(b, _)| objetos.contains(b) && !de_alguem(*b))
+            .map(|(_, (c, ids))| match est.level(c) {
+                LodLevel::Agregado => OpExtra::Estacionar(c, ids),
+                _ => OpExtra::Reduzir(c, ids),
+            })
+            .collect();
+        if !extras.is_empty() {
+            self.run_transitions(world, &[], &[], None, extras);
+        }
+    }
+
     /// Fila de construção ([`LodConfig::orcamento_construcao`]): constrói as entidades
     /// adormecidas de geradores e SDF das regiões agregadas a menos de
     /// `politica.reduced_radius + margem_construcao` dos focos, das mais perto para as mais
@@ -3771,7 +3837,8 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         let desde = est
             .step
             .saturating_sub(u64::from(est.policy.reduced_every.max(1)));
-        let soltas = if cada > 0 && est.passo_das_reduzidas() && est.step / cada > desde / cada {
+        let conferir = cada > 0 && est.passo_das_reduzidas() && est.step / cada > desde / cada;
+        let soltas = if conferir {
             Some(est.scan_strays(&world.sim)).filter(|b| !b.is_empty())
         } else {
             None
@@ -3782,6 +3849,9 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         } else {
             Saida::default()
         };
+        if conferir {
+            self.guardar_deixados(world);
+        }
         self.build_queue(world, &agora, false);
         let Some(est) = self.estado.as_mut() else {
             return;

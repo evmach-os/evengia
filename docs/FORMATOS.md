@@ -292,7 +292,7 @@ Tipos (`kind`, `world::EntityKind`):
 | `Prefab` | `Prefab(caminho: "prefabs/concha.prefab.ron", params: {...}, overrides: {...})` | instância de prefab (seção 7) |
 | `Camera` | `Camera((id, name, mode, fov_deg, near, far))` | câmera (4.7) |
 | `Fonte` | `Fonte(Nuvem(...))` | fonte ou condição de clima (4.8) |
-| `PinturaMaterial` | `PinturaMaterial(regiao: Caixa(min: ..., max: ...), material: "areia", apenas: Some("terra"))` | troca o material do terreno e das partículas sólidas na região (`Caixa`, `Esfera(centro, raio)`, `Poligono(pontos, y_min, y_max)`) |
+| `PinturaMaterial` | `PinturaMaterial(regiao: Caixa(min: ..., max: ...), material: "areia", apenas: Some("terra"))` | troca o material do terreno e do que está solto na região; com `apenas`, o de tudo o que é daquele material, objetos inclusive (`Caixa`, `Esfera(centro, raio)`, `Poligono(pontos, y_min, y_max)`) |
 | `Modelo` | `Modelo((caminho: "assets/caixa.glb", material: "madeira", ...))` | malha com textura, que não vira partículas; pode ter física, personagem, veículo e animação (4.9) |
 | `Sprite` | `Sprite((imagem: "assets/heroi.png", ...))` | imagem num plano, inteira ou em folha de quadros (4.9) |
 | `Emissor` | `Emissor((taxa: 40.0, ...))` | efeito só visual (4.9) |
