@@ -134,9 +134,10 @@ pub(crate) struct EmissorUniform {
     pub tamanho: [f32; 4],
     pub cor_inicio: [f32; 4],
     pub cor_fim: [f32; 4],
-    /// Idade da mais nova, intervalo entre nascimentos (0 = rajada), idade mínima.
+    /// Idade da mais nova, intervalo entre nascimentos (0 = rajada), idade mínima, partículas de cada
+    /// rajada quando o lote junta várias seguidas, uma por ponto do rastro (0 = não junta).
     pub tempo: [f32; 4],
-    /// Semente da mais nova, pontos do rastro, quantidade.
+    /// Semente da mais nova, pontos do rastro, quantidade, dispensa ordem.
     pub conta: [u32; 4],
     /// Esticada (s), em anel, some no piso, forma: [`crate::hibridos::EstiloGota`].
     pub estilo: [f32; 4],

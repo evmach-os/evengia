@@ -140,11 +140,20 @@ impl Rastros {
     /// Lotes do emissor neste instante: a emissão contínua e uma por rajada viva.
     pub(crate) fn lotes(&mut self, e: &EmissorCena) -> Vec<EmissorUniform> {
         let d = &e.def;
-        let rastro = self.seguir(e);
+        let rastro = match &e.seguidas {
+            // cada rajada sai do lugar dela
+            Some(s) => std::array::from_fn(|k| {
+                let quais = &s.quais[..s.quais.len().min(RASTRO)];
+                let (t, p) = (quais.get(k).or(quais.last())).copied().unwrap_or_default();
+                p.extend((e.tempo - t) as f32).to_array()
+            }),
+            None => self.seguir(e),
+        };
         let (vida0, vida1) = (
             d.vida.0.min(d.vida.1).max(0.01),
             d.vida.0.max(d.vida.1).max(0.01),
         );
+        let solta = u32::from(!e.estilo.em_ordem());
         let base = EmissorUniform {
             rastro,
             rotacao: e.transform.rotation.normalize().to_array(),
@@ -164,7 +173,7 @@ impl Rastros {
             cor_inicio: d.cor_inicio,
             cor_fim: d.cor_fim,
             tempo: [0.0; 4],
-            conta: [0, RASTRO as u32, 0, 0],
+            conta: [0, RASTRO as u32, 0, solta],
             estilo: e.estilo.para_o_shader(),
         };
         let semente = (e.chave ^ (e.chave >> 32)) as u32;
@@ -189,12 +198,28 @@ impl Rastros {
                             semente.wrapping_add(ultima as u64 as u32),
                             RASTRO as u32,
                             n.min(LOTE_MAX),
-                            0,
+                            solta,
                         ],
                         ..base
                     });
                 }
             }
+        }
+        if let Some(s) = &e.seguidas {
+            let quantas = s.quais.len().min(RASTRO) as u32;
+            if d.rajada > 0 && quantas > 0 {
+                out.push(EmissorUniform {
+                    tempo: [0.0, 0.0, 0.0, d.rajada as f32],
+                    conta: [
+                        semente.wrapping_add(s.numero.wrapping_mul(d.rajada)),
+                        RASTRO as u32,
+                        (quantas * d.rajada).min(LOTE_MAX),
+                        solta,
+                    ],
+                    ..base
+                });
+            }
+            return out;
         }
         for t in &e.rajadas {
             let idade = e.tempo - t;
@@ -208,7 +233,7 @@ impl Rastros {
                     semente.wrapping_add(s.wrapping_mul(0x9e37_79b9)),
                     RASTRO as u32,
                     d.rajada.min(LOTE_MAX),
-                    0,
+                    solta,
                 ],
                 ..base
             });
@@ -232,13 +257,19 @@ fn sorteio(v: u32) -> f32 {
 /// `vs_emissor`, só para a ordem de desenho.
 fn centro_da_particula(u: &EmissorUniform, k: u32, plano: bool) -> Option<Vec3> {
     let continua = u.tempo[1] > 0.0;
-    let idade = u.tempo[0] + k as f32 * u.tempo[1];
-    let s = if continua {
-        u.conta[0].wrapping_sub(k)
+    let cada = u.tempo[3] as u32;
+    let (idade, s) = if let Some(r) = k.checked_div(cada) {
+        let s = u.conta[0].wrapping_sub(r * cada).wrapping_add(k % cada);
+        (u.rastro[r as usize][3], s)
     } else {
-        u.conta[0].wrapping_add(k)
-    }
-    .wrapping_mul(8);
+        let s = if continua {
+            u.conta[0].wrapping_sub(k)
+        } else {
+            u.conta[0].wrapping_add(k)
+        };
+        (u.tempo[0] + k as f32 * u.tempo[1], s)
+    };
+    let s = s.wrapping_mul(8);
     let h = |n: u32| sorteio(s.wrapping_add(n));
     let misto = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let vida = misto(u.vida_vel[0], u.vida_vel[1], h(0));
@@ -303,7 +334,7 @@ fn centro_da_particula(u: &EmissorUniform, k: u32, plano: bool) -> Option<Vec3> 
 }
 
 /// Acrescenta a `out` as partículas vivas do lote na ordem de desenho e devolve quantas. O
-/// aditivo não depende da ordem; o resto vai da mais longe para a mais perto.
+/// aditivo e as soltas ([`crate::hibridos::EstiloGota::em_ordem`]) não dependem da ordem; o resto vai da mais longe para a mais perto.
 pub(crate) fn ordem_do_lote(
     u: &EmissorUniform,
     plano: bool,
@@ -313,7 +344,17 @@ pub(crate) fn ordem_do_lote(
     out: &mut Vec<u32>,
 ) -> u32 {
     let n = u.conta[2];
-    if u.tamanho[2] > 0.5 {
+    if u.conta[3] == 1 && u.tempo[3] > 0.0 {
+        // a mais velha nasceu mais longe ou mais perto que a mais nova: basta isso
+        let [novo, velho] = [0, RASTRO - 1].map(|i| Vec3::from_slice(&u.rastro[i]).dot(frente));
+        if velho > novo {
+            out.extend((0..n).rev());
+        } else {
+            out.extend(0..n);
+        }
+        return n;
+    }
+    if u.tamanho[2] > 0.5 || u.conta[3] == 1 {
         out.extend(0..n);
         return n;
     }
@@ -402,6 +443,7 @@ mod tests {
             ligado_em: Some(0.0),
             desligado_em: None,
             rajadas: Vec::new(),
+            seguidas: None,
             estilo: Default::default(),
         }
     }
@@ -499,6 +541,43 @@ mod tests {
         let (mut chaves, mut ordem) = (Vec::new(), vec![7]);
         let n = ordem_do_lote(&u, false, Vec3::ZERO, Vec3::X, &mut chaves, &mut ordem);
         assert_eq!(ordem, std::iter::once(7).chain(0..n).collect::<Vec<_>>());
+    }
+
+    /// As rajadas de uma roda saem num desenho só, cada uma do lugar e com a idade dela.
+    #[test]
+    fn seguidas_saem_cada_uma_do_seu_lugar() {
+        let mut e = emissor(10.0);
+        e.ligado_em = None;
+        e.def = Arc::new(EmissorDef {
+            rajada: 5,
+            vida: (2.0, 2.0),
+            velocidade: (0.0, 0.0),
+            raio: 0.1,
+            gravidade: 0.0,
+            ..Default::default()
+        });
+        e.estilo.uma_cor = true;
+        let quais: Vec<_> = (0..4)
+            .map(|k| (9.9 - 0.1 * f64::from(k), Vec3::X * -3.0 * k as f32))
+            .collect();
+        e.seguidas = Some(crate::hibridos::Seguidas { numero: 8, quais });
+        let l = Rastros::default().lotes(&e);
+        assert_eq!((l.len(), l[0].conta[2]), (1, 20));
+        for k in 0..20 {
+            let p = centro_da_particula(&l[0], k, false).expect("viva");
+            assert!(
+                p.distance(Vec3::X * -3.0 * (k / 5) as f32) < 0.11,
+                "{k}: {p}"
+            );
+        }
+        // a mais nova passa a segunda sem trocar as partículas dela
+        let antes = centro_da_particula(&l[0], 2, false);
+        if let Some(s) = &mut e.seguidas {
+            s.numero += 1;
+            s.quais.insert(0, (10.0, Vec3::X * 3.0));
+        }
+        let l = Rastros::default().lotes(&e);
+        assert_eq!(centro_da_particula(&l[0], 7, false), antes);
     }
 
     /// A coroa sai de um anel e abre por igual; a gota some ao voltar à água de onde saiu.

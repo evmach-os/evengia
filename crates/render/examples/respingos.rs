@@ -13,10 +13,10 @@ use glam::{Vec2, Vec3};
 use render::combate::{Acontecimento, Combate, SituacaoMaos};
 use render::{CameraPose, ExtractCache, ExtractOptions, QualityPreset, Renderer, Sangue};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Quadros seguidos com respingos, e depois sem, na medida.
-const BLOCO: usize = 40;
+const BLOCO: usize = 24;
 
 type Erro = Box<dyn std::error::Error>;
 
@@ -104,6 +104,8 @@ fn main() -> Result<(), Erro> {
     let mut combate = Combate::default();
     let ligado = !std::env::args().any(|a| a == "--desligado");
     combate.ligar_respingos(ligado);
+    // o mesmo combate sem respingos: o que ele gasta é o que se desconta na medida
+    let mut mudo = Combate::default();
     let mostrar = std::env::args().any(|a| a == "--eventos");
     let dt = eng.dt();
     let por_quadro = ((1.0 / 60.0) / dt).round().max(1.0) as u32;
@@ -138,13 +140,15 @@ fn main() -> Result<(), Erro> {
                     if mostrar {
                         println!("{:.2} {} {} {:?}", e.tempo_s, e.tipo, e.origem, e.dados);
                     }
-                    combate.receber(Acontecimento {
+                    let a = Acontecimento {
                         tipo: e.tipo.clone(),
                         tempo_s: e.tempo_s,
                         origem: e.origem.clone(),
                         alvo: e.alvo.clone(),
                         dados: e.dados.clone(),
-                    });
+                    };
+                    mudo.receber(a.clone());
+                    combate.receber(a);
                 }
             }
         }
@@ -152,10 +156,14 @@ fn main() -> Result<(), Erro> {
         let par = publicador.vitrine().par();
         let pose = camera(&par.atual).unwrap_or_default();
         let com = foto.is_some() || (n / BLOCO).is_multiple_of(2);
-        let t0 = Instant::now();
         let s = SituacaoMaos::default();
-        combate.preparar(&par, &pose, &s, Sangue::Reduzido, 1.0 / 60.0, &mut cache);
-        let mut cpu = t0.elapsed();
+        let mut tempos = [Duration::ZERO; 2];
+        for (k, x) in [&mut mudo, &mut combate].into_iter().enumerate() {
+            let t0 = Instant::now();
+            x.preparar(&par, &pose, &s, Sangue::Reduzido, 1.0 / 60.0, &mut cache);
+            tempos[k] = t0.elapsed();
+        }
+        let mut cpu = tempos[usize::from(com)];
         let opts = ExtractOptions {
             alpha: Some(1.0),
             projeto: Some(&projeto),
@@ -164,17 +172,16 @@ fn main() -> Result<(), Erro> {
         }
         .with_camera(&pose);
         let mut cena = render::extract_quadro(&par, &opts, &mut cache);
-        if com {
-            let t0 = Instant::now();
-            combate.completar(&pose, &cache, &mut cena);
-            cpu += t0.elapsed();
-        }
+        let t0 = Instant::now();
+        let x = if com { &mut combate } else { &mut mudo };
+        x.completar(&pose, &cache, &mut cena);
+        cpu += t0.elapsed();
         na_tela = na_tela.max(cena.emissores.len());
         for e in cena.emissores.iter().filter(|_| mostrar) {
             println!(
                 "{t:.2} {:?} idade {:.2} {:?} {:?}",
                 e.transform.translation,
-                t - e.rajadas[0],
+                t - e.rajadas.first().copied().unwrap_or(t),
                 e.def.rajada,
                 e.def.cor_inicio
             );

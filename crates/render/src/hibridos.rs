@@ -244,9 +244,25 @@ pub struct EstiloGota {
     pub coroa: bool,
     /// Some ao voltar ao plano de onde saiu (a água).
     pub piso: bool,
+    /// A névoa não muda de cor: a ordem entre as partículas dela não aparece, e ninguém gasta com isso.
+    pub uma_cor: bool,
+}
+
+/// Rajadas de um emissor que anda, num desenho só.
+#[derive(Clone, Debug, Default)]
+pub struct Seguidas {
+    /// Número da mais nova, desde a primeira.
+    pub numero: u32,
+    /// Instante e lugar de cada uma, da mais nova para a mais velha; só as 16 primeiras saem.
+    pub quais: Vec<(f64, Vec3)>,
 }
 
 impl EstiloGota {
+    /// As partículas precisam ir da mais longe para a mais perto. As de forma nítida cobrem o que está atrás.
+    pub(crate) fn em_ordem(self) -> bool {
+        self.forma == FormaGota::Nevoa && !self.uma_cor
+    }
+
     pub(crate) fn para_o_shader(self) -> [f32; 4] {
         let sim = |b: bool| if b { 1.0 } else { 0.0 };
         let forma = match self.forma {
@@ -279,6 +295,8 @@ pub struct EmissorCena {
     pub desligado_em: Option<f64>,
     /// Instantes das rajadas recentes.
     pub rajadas: Vec<f64>,
+    /// Em vez de `rajadas`, várias com o mesmo jeito, cada uma no lugar dela.
+    pub seguidas: Option<Seguidas>,
     /// Jeito das partículas.
     pub estilo: EstiloGota,
 }

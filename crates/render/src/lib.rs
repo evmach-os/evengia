@@ -69,7 +69,7 @@ pub use gpu::arvores::preparar as preparar_arvores;
 pub use gpu::{FrameStats, Renderer, RgbaImage, TempoEtapas, encode_png, scene_bounds};
 pub use hibridos::{
     EmissorCena, EstiloGota, FormaGota, FormaIcone, FormaLuz, IconeCena, LuzCena, MaterialTrocado,
-    ModeloCena, SolCena, SpriteCena, Superficie, globais_dos_nos,
+    ModeloCena, Seguidas, SolCena, SpriteCena, Superficie, globais_dos_nos,
 };
 pub use marcas::{Marca, MarcaCena, Marcas, TipoMarca};
 pub use pendencias::{OQueFalta, Pendencias};

@@ -516,9 +516,15 @@ impl Renderer {
                     if !tronco.ve_esfera(c, raio) || c.distance(olho) - raio > alcance {
                         continue;
                     }
+                    // o jato da roda se estende por onde ela passou
+                    let meio = if l.tempo[3] > 0.0 {
+                        (c + Vec3::from_slice(&l.rastro[types::RASTRO - 1])) * 0.5
+                    } else {
+                        c
+                    };
                     r.itens.push(Item {
                         camada: 0,
-                        fundo: (c - olho).dot(frente),
+                        fundo: (meio - olho).dot(frente),
                         tipo: Tipo::Emissor,
                         indice: r.lotes_emissor.len() as u32,
                     });

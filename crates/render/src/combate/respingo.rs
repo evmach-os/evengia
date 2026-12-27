@@ -6,7 +6,7 @@
 use super::efeitos::{ha_teto, sorteio};
 use super::{Acontecimento, Momento};
 use crate::extract::{ExtractCache, capim_em, margens_das_aguas};
-use crate::hibridos::{EmissorCena, EstiloGota, FormaGota};
+use crate::hibridos::{EmissorCena, EstiloGota, FormaGota, Seguidas};
 use crate::scene::RenderScene;
 use glam::{Quat, Vec3, Vec4};
 use materials::{MaterialDef, TipoRespingo as T};
@@ -22,6 +22,13 @@ const RAJADAS: usize = 96;
 /// Além desta distância da câmera não se vê, m; a partir de `RALO` sai metade.
 const LONGE: f32 = 45.0;
 const RALO: f32 = 16.0;
+/// Jatos de roda de um carro e da cena (os mais perto da câmera), e o intervalo entre avisos da roda, s.
+const JATOS_DO_CARRO: usize = 24;
+const JATOS: usize = 48;
+const AVISO: f64 = 0.1;
+/// O jato segue o mesmo enquanto a força não muda mais que esta razão nem o rumo passa deste cosseno.
+const MESMA_FORCA: f32 = 1.25;
+const MESMO_RUMO: f32 = 0.93;
 /// Golpes mais perto que isto no lugar e no tempo contam como um só, m e s.
 const JUNTO: (f32, f64) = (0.35, 0.09);
 /// Quanto a pisada espera, no máximo, o pé desenhado chegar ao chão, s: correndo, o corpo na tela pisa um pouco
@@ -64,6 +71,14 @@ struct Golpe {
     solto: bool,
     /// Bateu de face: o que salta sai em volta dela, e não de um ponto.
     em_volta: bool,
+    /// Roda que gira: as rajadas dela saem juntas num [`Jato`].
+    roda: Option<Roda>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Roda {
+    carro: u64,
+    qual: i64,
 }
 
 /// Uma rajada a desenhar.
@@ -79,6 +94,32 @@ struct Rajada {
     gira: Quat,
     nasceu: f64,
     chave: u64,
+}
+
+/// O que uma roda solta enquanto anda no mesmo chão: um emissor que vai com ela.
+struct Jato {
+    def: Arc<EmissorDef>,
+    estilo: EstiloGota,
+    carro: u64,
+    qual: i64,
+    tipo: T,
+    camada: usize,
+    ralo: bool,
+    forca: f32,
+    dir: Vec3,
+    gira: Quat,
+    /// Instante e lugar de cada rajada, da mais nova para a mais velha, e o número da mais nova.
+    rajadas: VecDeque<(f64, Vec3)>,
+    numero: u32,
+    /// A roda saiu do chão, ou foi para outro.
+    parou: bool,
+    chave: u64,
+}
+
+impl Jato {
+    fn ultima(&self) -> (f64, Vec3) {
+        self.rajadas.front().copied().unwrap_or_default()
+    }
 }
 
 /// Águas que são só desenho: a do cenário e a dos rios com corrente.
@@ -128,6 +169,7 @@ pub(super) struct Respingos {
     /// Pisadas à espera do pé desenhado, e onde ele estava no quadro anterior.
     pisadas: Vec<(Acontecimento, Option<Vec3>)>,
     rajadas: VecDeque<Rajada>,
+    jatos: Vec<Jato>,
     /// Lugar, instante e jeito dos últimos golpes.
     recentes: VecDeque<(Vec3, f64, T)>,
     conta: u64,
@@ -137,12 +179,19 @@ impl std::fmt::Debug for Respingos {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Respingos")
             .field("rajadas", &self.rajadas.len())
+            .field("jatos", &self.jatos.len())
             .finish_non_exhaustive()
     }
 }
 
 fn linear(c: [f32; 3]) -> Vec3 {
     Vec3::from_array(c.map(crate::debug::srgb_to_linear))
+}
+
+fn numero_do_nome(nome: &str) -> u64 {
+    (nome.bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Um golpe de `v` m/s de um pé ou de quem cai em pé.
@@ -217,7 +266,10 @@ fn receitas(g: &Golpe, tipo: T, d: &MaterialDef, molhado: bool) -> Vec<Receita> 
             arrasto: 3.2,
             ..emissor(rajada, vida, vel, 62.0, tam, c, (a, 0.0))
         },
-        estilo: EstiloGota::default(),
+        estilo: EstiloGota {
+            uma_cor: true,
+            ..EstiloGota::default()
+        },
     };
     let com = |forma, alonga, def| Receita {
         def,
@@ -510,6 +562,7 @@ fn face(q: &QuadroMundo, id: &str, ponto: Vec3, normal: Vec3) -> Option<(Vec3, f
 impl Respingos {
     pub(super) fn limpar(&mut self) {
         self.rajadas.clear();
+        self.jatos.clear();
         self.pisadas.clear();
         self.recentes.clear();
     }
@@ -531,6 +584,13 @@ impl Respingos {
         let agora = m.agora;
         self.rajadas
             .retain(|r| agora - r.nasceu < f64::from(r.def.vida.1));
+        for j in &mut self.jatos {
+            j.parou |= agora - j.ultima().0 > 1.6 * AVISO;
+            let vida = f64::from(j.def.vida.1);
+            j.rajadas
+                .retain(|(t, _)| (0.0..vida).contains(&(agora - t)));
+        }
+        self.jatos.retain(|j| !j.rajadas.is_empty());
         self.recentes
             .retain(|(_, t, _)| (0.0..JUNTO.1).contains(&(agora - t)));
         let q = &*m.par.atual;
@@ -594,6 +654,7 @@ impl Respingos {
             raio: 0.045,
             solto: a.sim("solto"),
             em_volta: false,
+            roda: None,
         };
         self.no_chao(m, q, a, g, c);
     }
@@ -613,6 +674,10 @@ impl Respingos {
             raio: a.numero("largura").unwrap_or(0.1).clamp(0.02, 0.4),
             solto: a.sim("solto"),
             em_volta: false,
+            roda: Some(Roda {
+                carro: numero_do_nome(&a.origem),
+                qual: a.numero("roda").unwrap_or(0.0) as i64,
+            }),
         };
         self.no_chao(m, q, a, g, c);
     }
@@ -739,6 +804,7 @@ impl Respingos {
             raio,
             solto: false,
             em_volta,
+            roda: None,
         };
         let (tx, ty) = (x.tipo_do_respingo(), y.tipo_do_respingo());
         self.soltar(m, g, contra(ty, tx), y, false);
@@ -774,6 +840,7 @@ impl Respingos {
             raio: 0.10,
             solto: true,
             em_volta: false,
+            roda: None,
         };
         self.soltar(m, g, d.tipo_do_respingo(), d, false);
     }
@@ -806,6 +873,7 @@ impl Respingos {
             raio: 0.012,
             solto: false,
             em_volta: false,
+            roda: None,
         };
         self.soltar(m, g, t, d, false);
         true
@@ -830,6 +898,7 @@ impl Respingos {
             raio: 0.03,
             solto: false,
             em_volta: false,
+            roda: None,
         };
         let t = d.tipo_do_respingo();
         self.soltar(m, g, t, d, false);
@@ -845,6 +914,10 @@ impl Respingos {
     fn soltar(&mut self, m: &Momento<'_>, g: Golpe, tipo: T, d: &MaterialDef, molhado: bool) {
         let longe = g.ponto.distance(m.pose.position);
         if tipo == T::Nenhum || g.forca < FRACO || longe > LONGE {
+            return;
+        }
+        if let Some(roda) = g.roda {
+            self.jorrar(m.agora, roda, &g, tipo, d, molhado, longe > RALO);
             return;
         }
         // dois pés que caem juntos são dois; dez contatos da mesma peça, um
@@ -880,7 +953,98 @@ impl Respingos {
         }
     }
 
-    pub(super) fn desenhar(&self, agora: f64, cena: &mut RenderScene) {
+    /// Mais uma rajada nos jatos desta roda, ou jatos novos se o que ela solta mudou.
+    #[allow(clippy::too_many_arguments)]
+    fn jorrar(
+        &mut self,
+        agora: f64,
+        roda: Roda,
+        g: &Golpe,
+        tipo: T,
+        d: &MaterialDef,
+        molhado: bool,
+        ralo: bool,
+    ) {
+        let dir = (g.normal + g.rumo).normalize_or(Vec3::Y);
+        let lugar = g.ponto + g.normal * 0.01;
+        for (camada, r) in receitas(g, tipo, d, molhado).into_iter().enumerate() {
+            let cheio =
+                self.jatos.iter().filter(|j| j.carro == roda.carro).count() >= JATOS_DO_CARRO;
+            let atual = self.jatos.iter_mut().find(|j| {
+                !j.parou
+                    && (j.carro, j.qual, j.tipo, j.camada) == (roda.carro, roda.qual, tipo, camada)
+            });
+            if let Some(j) = atual {
+                let k = g.forca / j.forca;
+                let mesmo = j.ralo == ralo
+                    && (1.0 / MESMA_FORCA..MESMA_FORCA).contains(&k)
+                    && j.dir.dot(dir) > MESMO_RUMO;
+                if mesmo || cheio {
+                    j.rajadas.push_front((agora, lugar));
+                    j.numero += 1;
+                    continue;
+                }
+                j.parou = true;
+            }
+            if cheio {
+                // sai o que já não solta nada há mais tempo; sem nenhum desses, esta camada fica de fora
+                let parado = (self.jatos.iter()).position(|j| j.parou && j.carro == roda.carro);
+                let Some(k) = parado else {
+                    continue;
+                };
+                self.jatos.remove(k);
+            }
+            let mut def = r.def;
+            if ralo {
+                def.rajada = def.rajada.div_ceil(2);
+            }
+            self.conta += 1;
+            self.jatos.push(Jato {
+                def: Arc::new(def),
+                estilo: r.estilo,
+                carro: roda.carro,
+                qual: roda.qual,
+                tipo,
+                camada,
+                ralo,
+                forca: g.forca,
+                dir,
+                gira: Quat::from_rotation_arc(Vec3::Y, dir),
+                rajadas: [(agora, lugar)].into(),
+                numero: 0,
+                parou: false,
+                chave: 0x7e59_1460_0000_0000 + self.conta,
+            });
+        }
+    }
+
+    pub(super) fn desenhar(&self, agora: f64, olho: Vec3, cena: &mut RenderScene) {
+        let mut jatos: Vec<_> = self.jatos.iter().collect();
+        if jatos.len() > JATOS {
+            let longe = |j: &Jato| j.ultima().1.distance_squared(olho);
+            jatos.sort_by(|a, b| longe(a).total_cmp(&longe(b)));
+            jatos.truncate(JATOS);
+        }
+        cena.emissores
+            .extend(jatos.into_iter().map(|j| EmissorCena {
+                chave: j.chave,
+                def: j.def.clone(),
+                textura: None,
+                transform: sim_core::Transform {
+                    translation: j.ultima().1,
+                    rotation: j.gira,
+                    ..Default::default()
+                },
+                tempo: agora,
+                ligado_em: None,
+                desligado_em: None,
+                rajadas: Vec::new(),
+                seguidas: Some(Seguidas {
+                    numero: j.numero,
+                    quais: j.rajadas.iter().copied().collect(),
+                }),
+                estilo: j.estilo,
+            }));
         cena.emissores
             .extend(self.rajadas.iter().map(|r| EmissorCena {
                 chave: r.chave,
@@ -895,6 +1059,7 @@ impl Respingos {
                 ligado_em: None,
                 desligado_em: None,
                 rajadas: vec![r.nasceu],
+                seguidas: None,
                 estilo: r.estilo,
             }));
     }
@@ -914,6 +1079,7 @@ mod tests {
             raio: 0.05,
             solto: false,
             em_volta: false,
+            roda: None,
         }
     }
 
@@ -968,6 +1134,44 @@ mod tests {
         // no lugar, ou parado antes dele
         assert!(chegou(pe(0.97, 0.1), Some(pe(0.85, 0.12)), pos, &a));
         assert!(chegou(pe(0.8, 0.1), Some(pe(0.795, 0.1)), pos, &a));
+    }
+
+    /// A roda que segue no mesmo chão é um emissor só por camada, e o carro não passa do teto dele.
+    #[test]
+    fn a_roda_solta_de_um_emissor_que_anda() {
+        let lib = materials::MaterialRegistry::builtin();
+        let d = lib.get(lib.id("terra"));
+        let mut r = Respingos::default();
+        let aviso = |r: &mut Respingos, t: f64, qual, rumo: Vec3| {
+            let g = Golpe {
+                de: De::Roda,
+                ponto: rumo * 12.0 * t as f32,
+                rumo: rumo * -0.7,
+                ..golpe(3.0)
+            };
+            let roda = Roda { carro: 7, qual };
+            r.jorrar(t, roda, &g, T::Poeira, d, false, false);
+        };
+        for k in 0..20 {
+            aviso(&mut r, f64::from(k) * AVISO, 0, Vec3::X);
+        }
+        assert_eq!(r.jatos.len(), 2, "poeira e torrões");
+        assert_eq!((r.jatos[0].rajadas.len(), r.jatos[0].numero), (20, 19));
+        for k in 20..80 {
+            let a = k as f32;
+            for qual in 0..4 {
+                aviso(
+                    &mut r,
+                    f64::from(k) * AVISO,
+                    qual,
+                    Vec3::new(a.cos(), 0.0, a.sin()),
+                );
+            }
+        }
+        assert_eq!(r.jatos.len(), JATOS_DO_CARRO);
+        let mut cena = RenderScene::default();
+        r.desenhar(8.0, Vec3::ZERO, &mut cena);
+        assert_eq!(cena.emissores.len(), JATOS_DO_CARRO);
     }
 
     #[test]

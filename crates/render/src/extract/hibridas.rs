@@ -769,6 +769,7 @@ pub(super) fn extrair(
             ligado_em,
             desligado_em,
             rajadas,
+            seguidas: None,
             estilo: Default::default(),
         });
     }

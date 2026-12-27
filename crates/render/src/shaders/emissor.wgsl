@@ -56,9 +56,16 @@ fn origem(idade: f32) -> vec3<f32> {
 fn vs_emissor(@builtin(vertex_index) vi: u32, @location(0) k: u32) -> EOut {
     var out: EOut;
     out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-    let idade = em.tempo.x + f32(k) * em.tempo.y;
+    var idade = em.tempo.x + f32(k) * em.tempo.y;
     // numa rajada todas têm a mesma idade e a semente anda com o número
-    let s = (em.conta.x - select(0u, k, em.tempo.y > 0.0) + select(k, 0u, em.tempo.y > 0.0)) * 8u;
+    var s = (em.conta.x - select(0u, k, em.tempo.y > 0.0) + select(k, 0u, em.tempo.y > 0.0)) * 8u;
+    if (em.tempo.w > 0.5) {
+        // rajadas seguidas do mesmo emissor, da mais nova para a mais velha
+        let cada = u32(em.tempo.w);
+        let r = k / cada;
+        idade = em.rastro[r].w;
+        s = (em.conta.x - r * cada + k % cada) * 8u;
+    }
     let vida = mix(em.vida_vel.x, em.vida_vel.y, hash1u(s));
     if (idade < 0.0 || idade >= vida) {
         return out;

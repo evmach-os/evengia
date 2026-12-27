@@ -891,9 +891,10 @@ impl Efeitos {
             ligado_em: None,
             desligado_em: None,
             rajadas: vec![nasceu],
+            seguidas: None,
             estilo: Default::default(),
         };
-        self.respingos.desenhar(agora, cena);
+        self.respingos.desenhar(agora, pose.position, cena);
         cena.emissores.extend(
             self.rajadas
                 .iter()
