@@ -213,7 +213,7 @@ fn k_bounds(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgrou
     let i = lin_id(gid, nwg);
     if (i >= P.n || (P.opts & OPT_BOUNDS) == 0u) { return; }
     if (is_dead(i)) { return; }
-    let x = pos[i].xyz;
+    let x = pos[i].xyz + P.salas[pd[i].sala].xyz;
     if (any(x < P.bmin.xyz) || any(x > P.bmax.xyz)) {
         pd[i].flags = F_DEAD;
         pd[i].inv_mass = 0.0;
@@ -270,5 +270,5 @@ fn k_calor_listas() {
 fn k_publicar(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
     let i = lin_id(gid, nwg);
     if (i >= P.n) { return; }
-    saida[oid[i]] = vec4<f32>(pos[i].xyz, select(pd[i].radius, 0.0, is_dead(i)));
+    saida[oid[i]] = vec4<f32>(pos[i].xyz + P.salas[pd[i].sala].xyz, select(pd[i].radius, 0.0, is_dead(i)));
 }

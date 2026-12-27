@@ -194,6 +194,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
             let movel = k >= P.n_colliders;
             var c = cols[k];
+            if (c.sala != pd[i].sala) { continue; }
             var vs = vec3<f32>(0.0);
             let t1 = ctrl.t + h;
             if (movel) {

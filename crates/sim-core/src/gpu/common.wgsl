@@ -33,6 +33,7 @@ struct Params {
     extra: vec4<u32>,     // x colisores móveis, y taxa fixa (0 = calculada), z subpassos pedidos, w há rápidas
     lv_lo: array<vec4<i32>, 4>, // caixa de células ocupadas de cada nível
     lv_hi: array<vec4<i32>, 4>,
+    salas: array<vec4<f32>, 32>, // centro das posições locais de cada sala (salas.rs)
 }
 
 struct Ctrl {
@@ -74,7 +75,7 @@ struct PData {
     body: u32,
     rapida: u32, // ilha com mais subpassos (ou em volta dela)
     solta: u32,  // grão sem restrição nenhuma
-    pad2: u32,
+    sala: u32,
 }
 
 struct Mat {
@@ -111,7 +112,7 @@ struct Col {
     hf_nz: u32,
     ny: u32,            // campo de distância: nós em Y (X e Z em hf_nx e hf_nz)
     pe: u32,            // móveis: é um pé (ColisorMovel::pe)
-    pad2: u32,
+    sala: u32,
     a: vec4<f32>,
     b: vec4<f32>,
     q: vec4<f32>,

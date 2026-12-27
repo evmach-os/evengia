@@ -43,6 +43,8 @@ pub(crate) struct ColPasso {
     velocidade: Vec3,
     angular: Vec3,
     pe: bool,
+    /// Sala em que ele está (ver [`crate::salas`]).
+    sala: u8,
 }
 
 impl ColPasso {
@@ -81,6 +83,7 @@ pub(crate) fn preparar_colisores(sim: &mut Sim, sub: Sub) {
                 velocidade: m.velocidade,
                 angular: m.angular,
                 pe: m.pe,
+                sala: sim.cache.salas.do_movel(indice),
             });
         }
     }
@@ -296,6 +299,7 @@ fn colidir(
         q += 1;
         let (c, m) = (&sim.colliders[k], &sim.sono.marcas[k]);
         if !longe(sem_fundo(&c.shape), &m.caixa, prev, *x, r)
+            && !sim.cache.salas.outra(i, k)
             && let Some(sobra) = resolver(x, prev, r, mu(c.material), sai, posta, &c.shape)
         {
             firme += sobra;
@@ -307,7 +311,7 @@ fn colidir(
     }
     for c in &sim.cache.cols[(k & K_RAPIDA != 0) as usize] {
         let p = c.levar(prev);
-        if longe(c.sem_fundo(), &c.caixa, p, *x, r) {
+        if longe(c.sem_fundo(), &c.caixa, p, *x, r) || c.sala != sim.cache.salas.sala(i) {
             continue;
         }
         let antes = *x;
@@ -325,6 +329,8 @@ pub(crate) fn perto(
     parados: &[crate::collider::StaticCollider],
     marcas: &[crate::sono::MarcaColisor],
     moveis: &[ColPasso],
+    salas: &crate::salas::Salas,
+    i: usize,
     x: Vec3,
     alcance: f32,
     f: &mut dyn FnMut(f32, Vec3),
@@ -337,13 +343,13 @@ pub(crate) fn perto(
             }
         }
     };
-    for (c, m) in parados.iter().zip(marcas) {
-        if !longe(sem_fundo(&c.shape), &m.caixa, x, x, alcance) {
+    for (k, (c, m)) in parados.iter().zip(marcas).enumerate() {
+        if !longe(sem_fundo(&c.shape), &m.caixa, x, x, alcance) && !salas.outra(i, k) {
             ver(&c.shape);
         }
     }
     for c in moveis {
-        if !longe(c.sem_fundo(), &c.caixa, x, x, alcance) {
+        if !longe(c.sem_fundo(), &c.caixa, x, x, alcance) && c.sala == salas.sala(i) {
             ver(&c.forma);
         }
     }
@@ -1285,12 +1291,15 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                 xi,
                 xi,
                 ri * (1.0 + ADHESION_RANGE),
-            ) {
+            ) && !cache.salas.outra(i, k)
+            {
                 tocar(&c.shape, c.material, None);
             }
         });
         for c in &cache.cols[(ki & K_RAPIDA != 0) as usize] {
-            if !longe(c.sem_fundo(), &c.caixa, xi, xi, ri * (1.0 + ADHESION_RANGE)) {
+            if !longe(c.sem_fundo(), &c.caixa, xi, xi, ri * (1.0 + ADHESION_RANGE))
+                && c.sala == cache.salas.sala(i)
+            {
                 tocar(&c.forma, c.material, Some(c));
             }
         }

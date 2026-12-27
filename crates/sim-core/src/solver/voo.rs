@@ -108,6 +108,9 @@ pub struct ResultadoPasso {
     pub(crate) dt: f32,
     /// Passos rodados (mais de um só no uso direto do `GpuSolver`).
     pub(crate) passos: u32,
+    /// Resto das posições de `depois` (vazio perto da origem; ver [`crate::Particles::resto`]).
+    #[serde(deserialize_with = "crate::formato::novo_na_4")]
+    pub(crate) resto: Vec<Vec3>,
 }
 
 /// Espera o resultado (bloqueia). Sem a feature `gpu` ninguém lança passos.
@@ -273,6 +276,16 @@ pub(crate) fn aplicar(sim: &mut Sim, mut r: ResultadoPasso) -> ResultadoPasso {
                 *xp = *x;
             }
         });
+    if r.resto.is_empty() {
+        p.resto.clear();
+    } else {
+        p.resto.resize(p.pos.len(), Vec3::ZERO);
+        for (i, x) in r.resto.iter().enumerate().take(n) {
+            if v[i] {
+                p.resto[i] = *x;
+            }
+        }
+    }
     p.inv_mass[..n]
         .par_iter_mut()
         .zip(p.radius[..n].par_iter_mut())

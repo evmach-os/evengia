@@ -294,6 +294,9 @@ pub struct SolverCache {
     /// Colisores vistos no último passo e quantas vezes mudaram (envio para a GPU).
     pub(crate) colisores_vistos: Option<Vec<crate::collider::StaticCollider>>,
     pub(crate) revisao_colisores: u64,
+    /// Posições locais do passo atual e os colisores delas.
+    pub(crate) salas: crate::salas::Salas,
+    pub(crate) salas_guardadas: crate::salas::Guardados,
     /// Grade das ilhas do sono.
     pub(crate) grade_sono: levels::LevelGrid,
     /// Volume dos campos de distância por direção (empuxo).
@@ -988,6 +991,7 @@ fn montar_listas(sim: &mut Sim, ids: &[u32], menores: bool, internas: bool) {
         radius: &p.radius,
         corpo: &p.body,
         pos: &cache.build_pos,
+        salas: &cache.salas,
         internas,
     };
     let nbr = view::SlicePtr::new(&mut cache.nbr);
@@ -1053,6 +1057,7 @@ fn montar_listas(sim: &mut Sim, ids: &[u32], menores: bool, internas: bool) {
         radius: &p.radius,
         corpo: &p.body,
         pos: &cache.build_pos,
+        salas: &cache.salas,
         internas,
     };
     let cheias: Vec<u32> = (ids.iter().copied())
@@ -1121,6 +1126,7 @@ struct Busca<'a> {
     radius: &'a [f32],
     corpo: &'a [BodyId],
     pos: &'a [Vec3],
+    salas: &'a crate::salas::Salas,
     internas: bool,
 }
 
@@ -1139,7 +1145,8 @@ impl Busca<'_> {
                 let kj = self.kind[ju];
                 let cut = neighbor_cutoff(ri, self.radius[ju], ki, kj);
                 let interna = || com_corpo && self.corpo[ju] == bi && (ki | kj) & K_NOSELF != 0;
-                if d2 < cut * cut && !interna() {
+                let outra = || self.salas.sala(i) != self.salas.sala(ju);
+                if d2 < cut * cut && !interna() && !outra() {
                     f(j);
                 }
             }
@@ -1551,11 +1558,9 @@ fn marcar_pedidas(sim: &mut Sim) {
     });
 }
 
-/// Prepara os dados por passo (inverso de massa efetivo, classes, grade, buffers).
+/// Prepara os dados por passo (grade, buffers), depois de [`classificar`] e [`marcar_rapidas`].
 pub(crate) fn prepare_step(sim: &mut Sim) {
     let n = sim.particles.len();
-    classificar(sim);
-    marcar_rapidas(sim);
     let p = &sim.particles;
     let mats = &sim.materials;
     let cache = &mut sim.cache;
@@ -1773,6 +1778,9 @@ pub(crate) fn step_observed(sim: &mut Sim, obs: &mut dyn FnMut(StepPhase)) {
     ensure_topology(sim);
     forces::begin_step(sim);
     crate::sono::inicio(sim);
+    classificar(sim);
+    marcar_rapidas(sim);
+    let volta = crate::salas::entrar(sim);
     prepare_step(sim);
     let (base, taxa) = forces::choose_substeps(sim);
     let n_sub = base * taxa;
@@ -1809,6 +1817,7 @@ pub(crate) fn step_observed(sim: &mut Sim, obs: &mut dyn FnMut(StepPhase)) {
         thermal::step(sim, sim.config.dt);
     }
     obs(StepPhase::End);
+    crate::salas::sair(sim, volta);
     flutuacao::recolher(sim);
     events::finish_step(sim);
     build_public_grid(sim);
@@ -2140,7 +2149,8 @@ mod testes_ilhas {
         }
         let rapidas = |sim: &mut Sim, ids: &[u32]| {
             ensure_topology(sim);
-            prepare_step(sim);
+            classificar(sim);
+            marcar_rapidas(sim);
             let k = &sim.cache.kind;
             ids.iter()
                 .filter(|&&i| k[i as usize] & K_RAPIDA != 0)
@@ -2186,7 +2196,8 @@ mod testes_ilhas {
             s.sim.particles.vel[i as usize] = Vec3::X * 20.0;
         }
         ensure_topology(&mut s.sim);
-        prepare_step(&mut s.sim);
+        classificar(&mut s.sim);
+        marcar_rapidas(&mut s.sim);
         let k = &s.sim.cache.kind;
         let subiu = |ids: &Vec<u32>| ids.iter().any(|&i| k[i as usize] & K_RAPIDA != 0);
         let quais: Vec<bool> = fila.iter().map(subiu).collect();

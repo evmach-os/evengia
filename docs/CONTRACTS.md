@@ -98,6 +98,12 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   da GPU, com registro no log e o evento `simulacao.motor_trocado`. CPU e GPU não dão o mesmo
   resultado bit a bit: replay gravado na GPU e aberto sem ela roda na CPU e diz isso
   (`ReplayReport::outro_motor`).
+- **Longe da origem**: durante o passo, cada grupo de partículas fica relativo a um centro perto dele
+  (`sim_core::salas`), com os colisores e os alvos junto. No fim, `particles.pos` volta ao mundo e o que o `f32` de lá não
+  guarda fica em `particles.resto`, que vai no save e no hash: a física a 3 km é a da origem. Quem lê ou escreve
+  `particles.pos` não precisa saber disso. Até 128 m da origem as contas são feitas direto nas posições do mundo. No
+  solver (CPU e WGSL), posição só se compara com outra da mesma sala; o que é do mundo (vento, limites, posição publicada
+  para o desenho) soma o centro. Sono, eventos e resposta dos colisores móveis rodam fora desse trecho, no mundo.
 - **Quem muda o resultado da simulação sobe `sim_core::REVISAO_FISICA`**, em qualquer crate, no mesmo
   commit: solver, colisão, nível de detalhe, tudo o que faça a mesma cena com as mesmas entradas dar outro
   estado. O replay a guarda; tocado em outra revisão, ele roda e avisa que pode divergir
@@ -462,7 +468,8 @@ Ao fim de cada passo a simulação publica um `Arc<QuadroMundo>` (`world::quadro
 | Versão atual | Formatos |
 | --- | --- |
 | 1 | manifesto, material, composto, regras, corpo, gerador, UI, controles, música, `*.visual.ron`, procedência, partida, pacote, contêiner do snapshot, memória compartilhada |
-| 2 | cena e prefab, replay, simulação (`SIM_FORMAT_VERSION`), `ParticleAsset` |
+| 2 | cena e prefab, replay, `ParticleAsset` |
+| 4 | simulação (`SIM_FORMAT_VERSION`; abre desde a 2) |
 | 3 | modelo em cache (`visual::VERSAO_FORMATO`) |
 
 Cenas e prefabs antigos são migrados na leitura. Snapshots de outra versão da simulação e replays do

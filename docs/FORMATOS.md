@@ -88,7 +88,7 @@ vez; textos com `${param}` (prefabs) não são conferidos.
 | Partida gravada | `testes/*.partida.ron` | 1 | `exemplos_verif::partida::Partida` |
 | Parâmetros do gerador de mundo | RON/JSON livre | 1 (`versao`) | `generators::worldgen::WorldGenParams` |
 | Linha do tempo das eras | `.evengia/eras/timeline.ron` | — | `world::Timeline` |
-| Snapshot | `*.evsnap` | 1, com a simulação na 2 (`sim_core::SIM_FORMAT_VERSION`) | `world::Snapshot` (contêiner `EVSN`) |
+| Snapshot | `*.evsnap` | 1, com a simulação na 4 (`sim_core::SIM_FORMAT_VERSION`) | `world::Snapshot` (contêiner `EVSN`) |
 | Replay | `*.evreplay` | 2 | `world::Replay` (contêiner `EVRP`) |
 | Pacote | `*.evpack` | 1 | `world::project::pack` |
 | Cache de partículas | `.evengia/cache/particles/<blake3>.evpart` | 1 | `import` (cabeçalho `EVPA`) |

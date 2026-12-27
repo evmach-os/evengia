@@ -162,6 +162,10 @@ pub struct Particles {
     /// Slots ocupados por partículas novas desde o último passo.
     #[serde(default)]
     pub(crate) nascidas: Vec<u32>,
+    /// Longe da origem, o que falta em `pos` para a posição exata do solver, m (vazio perto dela; ver
+    /// [`crate::salas`]). Quem muda `pos` não precisa mexer aqui.
+    #[serde(default, deserialize_with = "crate::formato::novo_na_4")]
+    pub(crate) resto: Vec<Vec3>,
     /// Muda a cada partícula criada ou removida (a grade de consultas sabe se está em dia).
     #[serde(skip)]
     pub(crate) versao: u64,
@@ -230,6 +234,9 @@ impl Particles {
             self.damage[k] = 0.0;
             self.body[k] = desc.body;
             self.flags[k] = desc.flags;
+            if let Some(r) = self.resto.get_mut(k) {
+                *r = Vec3::ZERO;
+            }
             self.nascidas.push(i);
             i
         } else {

@@ -294,6 +294,9 @@ pub struct Sim {
     /// Passo lançado na GPU e ainda não aplicado (ver [`crate::solver::voo`]).
     #[serde(default)]
     pub voo: Voo,
+    /// Centros das posições locais do último passo (vazio perto da origem; ver [`crate::salas`]).
+    #[serde(default, deserialize_with = "crate::formato::novo_na_4")]
+    pub(crate) centros: Vec<Vec3>,
     /// Cache do solver (coloração, buffers; não serializado).
     #[serde(skip)]
     pub cache: SolverCache,
@@ -324,6 +327,7 @@ impl Sim {
             sono: EstadoSono::default(),
             subpassos: BTreeMap::new(),
             voo: Voo::default(),
+            centros: Vec::new(),
             cache: SolverCache::default(),
         }
     }
@@ -470,7 +474,7 @@ impl Sim {
             if p.flags[i].contains(ParticleFlags::DEAD) {
                 continue;
             }
-            for v in [p.pos[i], p.vel[i], p.prev[i]] {
+            for v in [p.pos[i], p.vel[i], p.prev[i]].iter().chain(p.resto.get(i)) {
                 hs.write_f32(v.x);
                 hs.write_f32(v.y);
                 hs.write_f32(v.z);
@@ -503,6 +507,11 @@ impl Sim {
             hs.write_f32(m.activation);
             hs.write_f32(m.tension);
             hs.write_f32(m.length);
+        }
+        for c in &self.centros {
+            for v in c.to_array() {
+                hs.write_f32(v);
+            }
         }
         for (i, t) in &self.kinematic_targets {
             hs.write_u32(*i);

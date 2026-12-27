@@ -31,6 +31,7 @@ pub mod motor;
 pub mod particle;
 pub mod query;
 pub mod rng;
+pub(crate) mod salas;
 pub mod scenes;
 pub mod sim;
 pub mod solver;
@@ -59,11 +60,11 @@ pub use solver::{SolverCache, StepPhase, StepStats};
 pub use sono::EstadoSono;
 
 /// Versão do formato binário do estado da simulação (entra no snapshot do `world`).
-pub const SIM_FORMAT_VERSION: u32 = 3;
+pub const SIM_FORMAT_VERSION: u32 = 4;
 
 /// Revisão do resultado da simulação. Sobe em toda mudança que faz a mesma cena, com as mesmas entradas,
 /// dar outro estado, em qualquer crate: o replay a guarda e avisa quando é tocado em outra.
-pub const REVISAO_FISICA: u32 = 8;
+pub const REVISAO_FISICA: u32 = 9;
 
 /// Temperatura ambiente padrão, em °C.
 pub const DEFAULT_AMBIENT_C: f32 = 20.0;

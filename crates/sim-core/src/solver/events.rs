@@ -139,6 +139,9 @@ pub(crate) fn finish_step(sim: &mut Sim) {
             sim.particles.pos[k] = t;
             sim.particles.prev[k] = t;
             sim.particles.vel[k] = Vec3::ZERO;
+            if let Some(r) = sim.particles.resto.get_mut(k) {
+                *r = Vec3::ZERO;
+            }
         }
     }
     apply_wake(sim);

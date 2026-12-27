@@ -1,13 +1,14 @@
 // Position Based Fluids (solver/fluid.rs): densidade e λ por partícula, correção de posição.
 
 // densidade (w) e gradiente (xyz) que os colisores em volta dão ao líquido (fluid.rs::contorno)
-fn contorno(x: vec3<f32>, r: f32, h: f32) -> vec4<f32> {
+fn contorno(x: vec3<f32>, r: f32, h: f32, sala: u32) -> vec4<f32> {
     let alcance = (FLUID_KERNEL_FACTOR - 1.0) * r;
     var soma = vec4<f32>(0.0);
     var normais: array<vec3<f32>, 3>;
     var n = 0u;
     for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
         var c = cols[k];
+        if (c.sala != sala) { continue; }
         if (k >= P.n_colliders) {
             c = col_em(c, ctrl.t + h);
         } else if (col_longe(c, x, x, alcance)) {
@@ -46,7 +47,7 @@ fn k_pbf_lambda(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let mi = pmass(pd[i].inv_mass);
     let s_i = fluid_rest(ri);
     var rho = poly6(0.0, FLUID_KERNEL_FACTOR * ri) / s_i;
-    let borda = contorno(xi, ri, h_de(ki));
+    let borda = contorno(xi, ri, h_de(ki), pd[i].sala);
     rho = rho + borda.w;
     delta[i] = borda;
     var grad_i = borda.xyz;

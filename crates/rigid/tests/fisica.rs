@@ -1713,3 +1713,41 @@ fn carro_freado_na_ladeira_fica_parado_e_dorme() {
     }
     assert!(ruins.is_empty(), "{ruins:#?}");
 }
+
+/// O corpo rígido guarda a velocidade em vez de tirá-la da posição: a 3 e a 8 km a pilha fica parada e a caixa que
+/// desliza para no mesmo lugar.
+#[test]
+fn repouso_e_atrito_longe_da_origem() {
+    let ensaio = |o: Vec3| {
+        let mut m = MundoRigido::novo(Dimensao::D3, G, 0.0);
+        m.criar(&CorpoDesc {
+            forma: Forma::Caixa(Vec3::new(50.0, 0.5, 50.0)),
+            posicao: o - Vec3::Y * 0.5,
+            ..CorpoDesc::default()
+        })
+        .expect("chão");
+        let pilha: Vec<CorpoId> = (0..6)
+            .map(|k| caixa(&mut m, o + Vec3::Y * (0.5 + k as f32)))
+            .collect();
+        let solta = caixa(&mut m, o + Vec3::new(5.0, 0.5, 0.0));
+        m.definir_velocidade(solta, Vec3::X * 4.0, Vec3::ZERO)
+            .expect("velocidade");
+        for _ in 0..300 {
+            m.passo(DT);
+        }
+        let topo = m.estado(pilha[5]).expect("topo");
+        let s = m.estado(solta).expect("solta");
+        [
+            topo.posicao.y,
+            topo.velocidade.length(),
+            s.posicao.x - o.x,
+            s.velocidade.length(),
+        ]
+    };
+    let a = ensaio(Vec3::ZERO);
+    for d in [3000.0, 8000.0] {
+        let b = ensaio(Vec3::new(0.6 * d, 0.0, 0.8 * d));
+        println!("a {d} m: {b:?}, na origem {a:?}");
+        assert!((0..4).all(|k| (a[k] - b[k]).abs() < 0.02), "{b:?} e {a:?}");
+    }
+}

@@ -222,6 +222,7 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
         let (lam, dens) = (&mut cache.pbf_lambda, &mut cache.density);
         // o gradiente do contorno fica em `delta` até a correção de posição
         let borda = &mut cache.delta;
+        let salas = &cache.salas;
         let (parados, marcas, moveis) = (&sim.colliders, &sim.sono.marcas, &cache.cols);
         let body = |(i, (l, d), b): (usize, (&mut f32, &mut f32), &mut Vec3)| {
             *l = 0.0;
@@ -243,6 +244,8 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
                     parados,
                     marcas,
                     &moveis[(ki & K_RAPIDA != 0) as usize],
+                    salas,
+                    i,
                     xi,
                     alcance,
                     f,
