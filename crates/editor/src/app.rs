@@ -1333,6 +1333,9 @@ impl EditorApp {
         let n = r.proximo;
         let total = r.roteiro.passos.len();
         tracing::info!("roteiro: passo {n}/{total}: {p:?}");
+        // clique do roteiro: apertar e soltar são quadros seguidos, e numa máquina lenta (sem placa) eles passam do
+        // tempo em que o egui ainda conta um clique
+        ctx.options_mut(|o| o.input_options.max_click_duration = 60.0);
         if let Err(e) = self.executar_passo(ctx, p) {
             self.avisar_erro(e.clone());
             if let Some(r) = &mut self.roteiro {
