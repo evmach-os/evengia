@@ -263,7 +263,8 @@ fn alturas_na_placa_dao_a_mesma_agua_e_nao_esperam_a_malha() {
 
 /// Água parada contra um barranco: a margem que a placa refaz é a da malha da CPU, no mesmo lugar.
 #[test]
-#[ignore = "precisa de placa de vídeo"]
+#[ignore = "compara a malha da placa com a da CPU, e a integração contínua não tem placa de vídeo. Roda em: \
+            cargo test --release -p render --test liquidos -- --ignored --nocapture margem_na_placa"]
 fn margem_na_placa_e_a_da_malha() {
     let mut r = Renderer::new_headless().expect("placa de vídeo");
     let cam = CameraPose::look_at(
