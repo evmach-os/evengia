@@ -163,6 +163,12 @@ impl Tracado {
         })
     }
 
+    /// Altura da água em `p`, se ela cobre o chão ali.
+    pub fn nivel_em(&self, p: Vec3) -> Option<f32> {
+        let x = self.perto(p, 0.0, self.fim())?;
+        self.cobre(p).then_some(x.nivel)
+    }
+
     /// Distância de `p` à margem, m (negativa dentro da largura).
     pub fn a_margem(&self, p: Vec3) -> f32 {
         self.perto(p, 0.0, self.fim()).map_or(f32::INFINITY, |x| {

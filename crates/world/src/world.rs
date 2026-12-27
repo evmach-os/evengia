@@ -497,6 +497,7 @@ fn repor_marcas(
         r.repor_marcas(&v);
     } else {
         r.completar_marcas(biblioteca);
+        r.completar_respingo(biblioteca);
     }
     r.completar_queima(biblioteca);
     Ok(())
@@ -2081,6 +2082,13 @@ impl<G: SceneGame> World<G> {
         for s in &self.sim.events {
             let mut ev = WorldEvent::new(s.kind(), "sim", "");
             ev.dados.insert("pos".into(), Value::Vec3(s.pos()));
+            if let sim_core::SimEvent::Splash {
+                speed, material, ..
+            } = s
+            {
+                let nome = self.materiais.name(*material);
+                ev = ev.with("velocidade", *speed).with("material", nome);
+            }
             ev.fisica = Some(s.clone());
             eventos.push(ev);
         }

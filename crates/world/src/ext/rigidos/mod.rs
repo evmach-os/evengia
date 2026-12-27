@@ -46,6 +46,7 @@ mod consultas;
 mod formas;
 mod modelos;
 mod passo;
+mod pisado;
 mod rosto;
 pub mod superficies;
 #[cfg(test)]
@@ -2339,6 +2340,16 @@ impl RigidosExtension {
                 emitir.push(x);
             }
         }
+        for e in emitir.iter_mut().filter(|e| e.tipo == "personagem.pisou") {
+            let apoio = (est.entes.get(&e.origem))
+                .and_then(|x| x.jogavel.as_ref())
+                .and_then(|j| j.p.apoio);
+            if let Some(p) = e.dados.get("pos").and_then(Value::as_vec3) {
+                let c = pisado::chao(est, w, p, apoio);
+                *e = c.em(std::mem::replace(e, WorldEvent::new("", "", "")));
+            }
+        }
+        pisado::rodas(est, w, &mut emitir);
         est.raspar(w, h, &mut emitir);
         self.bater(w, &choques);
         self.refazer_colisores(w);

@@ -61,6 +61,10 @@ impl Default for Opcoes {
             crate::combate::OPCAO_SANGUE.into(),
             Value::Text(sangue.into()),
         );
+        preferencias.insert(
+            crate::combate::OPCAO_RESPINGOS.into(),
+            Value::Text(crate::combate::RESPINGOS_PADRAO.into()),
+        );
         preferencias.insert(PREF_STATS.into(), Value::Text(NIVEIS_DO_PAINEL[0].into()));
         let canto = runtime::stats::Canto::default().nome();
         preferencias.insert(PREF_STATS_CANTO.into(), Value::Text(canto.into()));

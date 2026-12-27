@@ -1,0 +1,870 @@
+//! O que salta do chão e das coisas quando algo pisa ou bate: gotas, lama, areia, poeira, lascas, faíscas.
+//!
+//! Sai dos mesmos acontecimentos do som e da pegada. É só desenho: onde o chão é de partículas, elas já
+//! respingam na simulação, e daqui vem o detalhe fino.
+
+use super::efeitos::{ha_teto, sorteio};
+use super::{Acontecimento, Momento};
+use crate::extract::{ExtractCache, capim_em, margens_das_aguas};
+use crate::hibridos::{EmissorCena, EstiloGota, FormaGota};
+use crate::scene::RenderScene;
+use glam::{Quat, Vec3, Vec4};
+use materials::{MaterialDef, TipoRespingo as T};
+use std::collections::VecDeque;
+use std::sync::Arc;
+use world::ext::rio::Tracado;
+use world::quadro::QuadroMundo;
+use world::scene::EmissorDef;
+
+/// Rajadas vivas ao mesmo tempo (as mais novas ganham).
+const RAJADAS: usize = 96;
+/// Além desta distância da câmera não se vê, m; a partir de `RALO` sai metade.
+const LONGE: f32 = 45.0;
+const RALO: f32 = 16.0;
+/// Golpes mais perto que isto no lugar e no tempo contam como um só, m e s.
+const JUNTO: (f32, f64) = (0.35, 0.09);
+/// Força abaixo da qual nada se levanta.
+const FRACO: f32 = 0.04;
+/// Pé mais fundo que isto na água já não bate na superfície, m.
+const FUNDO: f32 = 0.9;
+/// Chão molhado de chuva a partir daqui não solta poeira; e daqui para cima respinga água, 0..1.
+const UMIDO: f32 = 0.35;
+const ENCHARCADO: f32 = 0.6;
+
+/// Quem bateu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum De {
+    Pe,
+    Roda,
+    Batida,
+    Raspao,
+    Tiro,
+}
+
+/// Um golpe numa superfície.
+#[derive(Clone, Copy, Debug)]
+struct Golpe {
+    de: De,
+    ponto: Vec3,
+    normal: Vec3,
+    /// Para onde o que bateu ia, com o tamanho da inclinação do respingo (0 = reto).
+    rumo: Vec3,
+    /// 0 = nada, 1 = correndo ou caindo de um metro e tanto.
+    forca: f32,
+    /// Metade da largura do que bateu, m.
+    raio: f32,
+    /// O chão é de partículas, que respingam sozinhas.
+    solto: bool,
+    /// Bateu de face: o que salta sai em volta dela, e não de um ponto.
+    em_volta: bool,
+}
+
+/// Uma rajada a desenhar.
+struct Receita {
+    def: EmissorDef,
+    estilo: EstiloGota,
+}
+
+struct Rajada {
+    def: Arc<EmissorDef>,
+    estilo: EstiloGota,
+    lugar: Vec3,
+    gira: Quat,
+    nasceu: f64,
+    chave: u64,
+}
+
+/// Águas que são só desenho: a do cenário e a dos rios com corrente.
+#[derive(Default)]
+struct Aguas {
+    chave: Option<(u64, u64)>,
+    margens: Vec<(String, Vec<Vec3>)>,
+    rios: Vec<Tracado>,
+}
+
+impl Aguas {
+    /// Nível e material da água por cima do chão em `p`.
+    fn em(&mut self, q: &QuadroMundo, p: Vec3) -> Option<(f32, &str)> {
+        let chave = Some((q.sessao, q.entidades.revisao));
+        if self.chave != chave {
+            self.chave = chave;
+            self.margens = margens_das_aguas(q);
+            self.rios = (q.entidades.lista.iter())
+                .filter_map(|e| Tracado::com_corrente(e.def.as_deref()?))
+                .collect();
+        }
+        if let Some(n) = self.rios.iter().find_map(|r| r.nivel_em(p)) {
+            return Some((n, "agua"));
+        }
+        self.margens
+            .iter()
+            .find(|(_, m)| m.first().is_some_and(|a| a.y > p.y) && dentro(m, p))
+            .map(|(material, m)| (m[0].y, material.as_str()))
+    }
+}
+
+/// `p` está dentro do contorno, visto de cima.
+fn dentro(m: &[Vec3], p: Vec3) -> bool {
+    let mut sim = false;
+    for (k, a) in m.iter().enumerate() {
+        let b = m[(k + 1) % m.len()];
+        if (a.z > p.z) != (b.z > p.z) && p.x < a.x + (p.z - a.z) / (b.z - a.z) * (b.x - a.x) {
+            sim = !sim;
+        }
+    }
+    sim
+}
+
+#[derive(Default)]
+pub(super) struct Respingos {
+    aguas: Aguas,
+    rajadas: VecDeque<Rajada>,
+    /// Lugar, instante e jeito dos últimos golpes.
+    recentes: VecDeque<(Vec3, f64, T)>,
+    conta: u64,
+}
+
+impl std::fmt::Debug for Respingos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Respingos")
+            .field("rajadas", &self.rajadas.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn linear(c: [f32; 3]) -> Vec3 {
+    Vec3::from_array(c.map(crate::debug::srgb_to_linear))
+}
+
+/// Um golpe de `v` m/s de um pé ou de quem cai em pé.
+fn forca_do_pe(v: f32) -> f32 {
+    ((v - 0.6) / 5.0).clamp(0.0, 1.3)
+}
+
+/// Um golpe com esta energia, J: 10 J quase nada, 1 kJ forte, um carro no muro passa de 1.
+fn forca_da_energia(j: f32) -> f32 {
+    ((j.max(1.0).log10() - 0.6) / 3.2).clamp(0.0, 1.4)
+}
+
+/// O que cada lado de uma batida solta, sabendo no que bateu: metal só faísca em coisa dura, e madeira só
+/// lasca em coisa firme.
+fn contra(este: T, outro: T) -> T {
+    let duro = matches!(outro, T::Faiscas | T::Po);
+    let solta = |t: T| {
+        matches!(
+            t,
+            T::Gotas | T::Lama | T::Graos | T::Poeira | T::Neve | T::Folhas
+        )
+    };
+    match este {
+        T::Faiscas if !duro => T::Nenhum,
+        T::Lascas | T::Cacos | T::Po if solta(outro) => T::Nenhum,
+        t => t,
+    }
+}
+
+/// O que um golpe levanta deste material.
+fn receitas(g: &Golpe, tipo: T, d: &MaterialDef, molhado: bool) -> Vec<Receita> {
+    let r = &d.respingo;
+    let f = g.forca;
+    // as partículas da simulação já dão o grosso
+    let meio = if g.solto { 0.6 } else { 1.0 };
+    let n = |base: f32, mais: f32| {
+        ((base + mais * f) * r.quantidade.clamp(0.0, 10.0) * meio * (f / 0.12).min(1.0)).round()
+            as u32
+    };
+    // a altura vai com o quadrado da velocidade
+    let v = |a: f32, b: f32| {
+        let k = r.altura.clamp(0.0, 10.0).sqrt() * (0.35 + 0.65 * f);
+        (a * k, b * k)
+    };
+    let cor = r.cor.map_or_else(
+        || {
+            linear(if molhado {
+                d.visual.wet_color
+            } else {
+                d.visual.color
+            })
+        },
+        linear,
+    );
+    let tinta = |c: Vec3, a: f32| Vec4::from((c, a)).to_array();
+    let emissor = |rajada, vida, velocidade, cone, tamanho, c: Vec3, a: (f32, f32)| EmissorDef {
+        rajada,
+        vida,
+        velocidade,
+        cone,
+        raio: g.raio,
+        tamanho,
+        cor_inicio: tinta(c, a.0),
+        cor_fim: tinta(c, a.1),
+        gravidade: 1.0,
+        arrasto: 0.5,
+        ..EmissorDef::default()
+    };
+    let nevoa = |rajada, vida, vel, tam: (f32, f32), c, a: f32| Receita {
+        def: EmissorDef {
+            gravidade: 0.02,
+            arrasto: 3.2,
+            ..emissor(rajada, vida, vel, 62.0, tam, c, (a, 0.0))
+        },
+        estilo: EstiloGota::default(),
+    };
+    let com = |forma, alonga, def| Receita {
+        def,
+        estilo: EstiloGota {
+            forma,
+            alonga,
+            ..EstiloGota::default()
+        },
+    };
+    let mut out = Vec::new();
+    match tipo {
+        T::Nenhum => {}
+        T::Gotas => {
+            // a gota é quase só reflexo do céu
+            let c = Vec3::new(0.70, 0.76, 0.80).lerp(cor, 0.08);
+            // a coroa abre em anel em volta de quem bateu
+            let mut coroa = com(
+                FormaGota::Gota,
+                0.022,
+                emissor(
+                    n(4.0, 38.0),
+                    (0.22, 0.50),
+                    v(1.5, 2.3),
+                    38.0,
+                    (0.017, 0.008),
+                    c,
+                    (0.85, 0.55),
+                ),
+            );
+            coroa.def.raio = g.raio + 0.03;
+            coroa.estilo.coroa = true;
+            coroa.estilo.piso = true;
+            out.push(coroa);
+            // e umas poucas sobem mais
+            let mut altas = com(
+                FormaGota::Gota,
+                0.018,
+                emissor(
+                    n(0.0, 12.0),
+                    (0.30, 0.75),
+                    v(1.4, 3.6),
+                    24.0,
+                    (0.021, 0.010),
+                    c,
+                    (0.9, 0.6),
+                ),
+            );
+            altas.estilo.piso = true;
+            out.push(altas);
+            if f > 0.3 {
+                let tam = (0.05, 0.16 + 0.14 * f);
+                out.push(nevoa(n(1.0, 5.0), (0.16, 0.38), v(0.7, 1.7), tam, c, 0.16));
+            }
+        }
+        T::Lama => {
+            let grossa = emissor(
+                n(2.0, 14.0),
+                (0.30, 0.70),
+                v(0.9, 2.8),
+                50.0,
+                (0.042, 0.030),
+                cor,
+                (1.0, 1.0),
+            );
+            out.push(com(FormaGota::Torrao, 0.012, grossa));
+            let fina = emissor(
+                n(2.0, 28.0),
+                (0.25, 0.70),
+                v(1.0, 3.7),
+                44.0,
+                (0.019, 0.012),
+                cor,
+                (1.0, 0.9),
+            );
+            out.push(com(FormaGota::Torrao, 0.016, fina));
+        }
+        T::Graos => {
+            let graos = EmissorDef {
+                arrasto: 0.9,
+                ..emissor(
+                    n(5.0, 95.0),
+                    (0.25, 0.75),
+                    v(1.1, 4.7),
+                    38.0,
+                    (0.018, 0.014),
+                    // na sombra uns dos outros, os grãos no ar são mais escuros que a areia
+                    cor * 0.8,
+                    (1.0, 0.9),
+                )
+            };
+            out.push(com(FormaGota::Torrao, 0.005, graos));
+            if !molhado {
+                let tam = (0.09, 0.34 + 0.36 * f);
+                let clara = cor.lerp(Vec3::splat(0.85), 0.35);
+                let sobe = v(0.5, 1.6);
+                out.push(nevoa(n(1.5, 6.0), (0.35, 0.9), sobe, tam, clara, 0.34));
+            }
+        }
+        T::Poeira => {
+            let tam = (0.10, 0.42 + 0.50 * f);
+            // poeira é mais clara que o torrão
+            let clara = cor.lerp(Vec3::new(0.66, 0.56, 0.45), 0.50);
+            let sobe = v(0.5, 1.9);
+            out.push(nevoa(n(2.0, 9.0), (0.6, 1.6), sobe, tam, clara, 0.28));
+            let torroes = emissor(
+                n(0.0, 28.0),
+                (0.25, 0.70),
+                v(1.0, 3.4),
+                46.0,
+                (0.023, 0.018),
+                cor,
+                (1.0, 1.0),
+            );
+            out.push(com(FormaGota::Torrao, 0.0, torroes));
+        }
+        T::Neve => {
+            let tam = (0.08, 0.34 + 0.36 * f);
+            let sobe = v(0.6, 1.9);
+            out.push(nevoa(n(1.5, 9.0), (0.4, 1.1), sobe, tam, cor, 0.30));
+            let flocos = EmissorDef {
+                arrasto: 2.0,
+                gravidade: 0.7,
+                ..emissor(
+                    n(2.0, 36.0),
+                    (0.35, 0.95),
+                    v(1.0, 3.2),
+                    48.0,
+                    (0.020, 0.013),
+                    cor,
+                    (0.95, 0.7),
+                )
+            };
+            out.push(com(FormaGota::Torrao, 0.0, flocos));
+        }
+        T::Folhas => {
+            let folhas = EmissorDef {
+                gravidade: 0.45,
+                arrasto: 3.0,
+                ..emissor(
+                    n(0.0, 20.0),
+                    (0.5, 1.3),
+                    v(1.4, 4.2),
+                    50.0,
+                    (0.046, 0.040),
+                    cor * 0.7,
+                    (1.0, 0.9),
+                )
+            };
+            out.push(com(FormaGota::Lamina, 0.0, folhas));
+        }
+        T::Lascas => {
+            let lascas = emissor(
+                n(0.0, 36.0),
+                (0.35, 0.8),
+                v(1.3, 4.2),
+                44.0,
+                (0.075, 0.068),
+                cor,
+                (1.0, 1.0),
+            );
+            out.push(com(FormaGota::Lamina, 0.0, lascas));
+            let tam = (0.06, 0.24 + 0.2 * f);
+            out.push(nevoa(n(0.0, 6.0), (0.25, 0.7), v(0.4, 1.3), tam, cor, 0.12));
+        }
+        T::Faiscas => {
+            let faiscas = EmissorDef {
+                aditivo: true,
+                arrasto: 1.6,
+                cor_inicio: [14.0, 8.6, 3.4, 1.0],
+                cor_fim: [7.0, 2.0, 0.3, 0.0],
+                ..emissor(
+                    n(3.0, 48.0),
+                    (0.14, 0.55),
+                    v(2.0, 7.0),
+                    52.0,
+                    (0.011, 0.007),
+                    cor,
+                    (1.0, 0.0),
+                )
+            };
+            out.push(com(FormaGota::Gota, 0.026, faiscas));
+        }
+        T::Po => {
+            let tam = (0.08, 0.34 + 0.50 * f);
+            let sobe = v(0.6, 2.0);
+            let clara = cor.lerp(Vec3::splat(0.7), 0.25);
+            out.push(nevoa(n(0.0, 14.0), (0.5, 1.3), sobe, tam, clara, 0.22));
+            let pedrisco = emissor(
+                n(0.0, 32.0),
+                (0.25, 0.7),
+                v(1.2, 4.0),
+                50.0,
+                (0.028, 0.024),
+                clara,
+                (1.0, 1.0),
+            );
+            out.push(com(FormaGota::Torrao, 0.0, pedrisco));
+        }
+        T::Cacos => {
+            let cacos = emissor(
+                n(0.0, 22.0),
+                (0.3, 0.7),
+                v(1.0, 3.4),
+                50.0,
+                (0.026, 0.022),
+                cor,
+                (0.8, 0.8),
+            );
+            out.push(com(FormaGota::Lamina, 0.0, cacos));
+        }
+    }
+    if g.em_volta {
+        for r in &mut out {
+            r.estilo.coroa = true;
+            r.def.cone = r.def.cone.max(58.0);
+        }
+    }
+    if g.de == De::Roda {
+        // o pneu pega mais chão do que a sola, e o joga com a velocidade do carro
+        for r in &mut out {
+            let k = if r.estilo.forma == FormaGota::Nevoa {
+                // de um aviso para o outro o carro anda dois metros: as nuvens se emendam
+                r.def.raio = 0.4;
+                2.2
+            } else {
+                1.3
+            };
+            r.def.tamanho = (r.def.tamanho.0 * k, r.def.tamanho.1 * k);
+            r.def.velocidade = (r.def.velocidade.0 * 1.4, r.def.velocidade.1 * 1.4);
+            r.def.rajada = r.def.rajada * 3 / 2;
+        }
+    }
+    out.retain(|r| r.def.rajada > 0);
+    out
+}
+
+/// Onde e em que raio sai o que salta da batida de `id`: em volta da face, se ele caiu de chapa, ou do canto que
+/// tocou.
+fn face(q: &QuadroMundo, id: &str, ponto: Vec3, normal: Vec3) -> Option<(Vec3, f32, bool)> {
+    let i = q.entidades.indice(id)?;
+    let m = q.modelos.iter().find(|m| m.entidade == i)?;
+    let gira = m.pose.rotation;
+    let l = &m.modelo.as_ref()?.limites;
+    let meia = l.size() * 0.5 * m.pose.scale.abs();
+    let centro = m.pose.matrix().transform_point3(l.center());
+    let eixos = [Vec3::X, Vec3::Y, Vec3::Z].map(|e| (gira * e).dot(normal).abs());
+    let k = (0..3).max_by(|a, b| eixos[*a].total_cmp(&eixos[*b]))?;
+    let raio = (meia[(k + 1) % 3].min(meia[(k + 2) % 3])).clamp(0.03, 1.2);
+    if eixos[k] > 0.985 {
+        // a quina passa do meio da face
+        let raio = raio * 1.25;
+        Some((centro - normal * (centro - ponto).dot(normal), raio, true))
+    } else {
+        Some((ponto, raio * 0.35, false))
+    }
+}
+
+impl Respingos {
+    pub(super) fn limpar(&mut self) {
+        self.rajadas.clear();
+        self.recentes.clear();
+    }
+
+    /// O acontecimento interessa aos respingos.
+    pub(super) fn interessa(tipo: &str) -> bool {
+        matches!(
+            tipo,
+            "personagem.pisou"
+                | "body.step"
+                | "veiculo.rodou"
+                | "contato.inicio"
+                | "contato.mantido"
+                | "physics.splash"
+        )
+    }
+
+    pub(super) fn quadro(&mut self, m: &Momento<'_>, prontos: &[Acontecimento], c: &ExtractCache) {
+        let agora = m.agora;
+        self.rajadas
+            .retain(|r| agora - r.nasceu < f64::from(r.def.vida.1));
+        self.recentes
+            .retain(|(_, t, _)| (0.0..JUNTO.1).contains(&(agora - t)));
+        let q = &*m.par.atual;
+        for a in prontos {
+            match a.tipo.as_str() {
+                "personagem.pisou" | "body.step" => self.pisada(m, q, a, c),
+                "veiculo.rodou" => self.roda(m, q, a, c),
+                "contato.inicio" | "contato.mantido" => self.batida(m, q, a),
+                "physics.splash" => self.mergulho(m, q, a),
+                _ => {}
+            }
+        }
+    }
+
+    fn material<'a>(q: &'a QuadroMundo, nome: &str) -> Option<&'a MaterialDef> {
+        let id = q.materiais.try_id(nome)?;
+        Some(q.materiais.get(id))
+    }
+
+    fn pisada(&mut self, m: &Momento<'_>, q: &QuadroMundo, a: &Acontecimento, c: &ExtractCache) {
+        let Some(pos) = a.vetor("pos") else {
+            return;
+        };
+        let e = q.entidade(&a.origem);
+        let v = match a.numero("velocidade") {
+            Some(v) => v,
+            // o corpo articulado só diz onde pisou; o híbrido já disse tudo em `personagem.pisou`
+            None if e.is_some_and(|e| e.0.articulado.is_some()) => {
+                e.map_or(0.0, |e| e.1.velocidade.length())
+            }
+            None => return,
+        };
+        let rumo = a.vetor("rumo").unwrap_or(Vec3::ZERO);
+        let g = Golpe {
+            de: De::Pe,
+            ponto: pos,
+            normal: Vec3::Y,
+            rumo: rumo * (v * 0.06).min(0.35),
+            forca: forca_do_pe(v),
+            raio: 0.045,
+            solto: a.sim("solto"),
+            em_volta: false,
+        };
+        self.no_chao(m, q, a, g, c);
+    }
+
+    fn roda(&mut self, m: &Momento<'_>, q: &QuadroMundo, a: &Acontecimento, c: &ExtractCache) {
+        let (Some(pos), Some(v)) = (a.vetor("pos"), a.numero("velocidade")) else {
+            return;
+        };
+        let patina = if a.sim("derrapando") { 0.35 } else { 0.0 };
+        let g = Golpe {
+            de: De::Roda,
+            ponto: pos,
+            normal: a.vetor("normal").unwrap_or(Vec3::Y).normalize_or(Vec3::Y),
+            // o pneu joga para trás
+            rumo: a.vetor("rumo").unwrap_or(Vec3::ZERO) * -0.7,
+            forca: (v / 22.0 + patina).min(1.2),
+            raio: a.numero("largura").unwrap_or(0.1).clamp(0.02, 0.4),
+            solto: a.sim("solto"),
+            em_volta: false,
+        };
+        self.no_chao(m, q, a, g, c);
+    }
+
+    /// Pé ou roda: a água por cima do chão e a chuva mudam o que salta.
+    fn no_chao(
+        &mut self,
+        m: &Momento<'_>,
+        q: &QuadroMundo,
+        a: &Acontecimento,
+        mut g: Golpe,
+        c: &ExtractCache,
+    ) {
+        if g.forca < FRACO || g.ponto.distance(m.pose.position) > LONGE {
+            return;
+        }
+        if let Some((nivel, material)) = self.aguas.em(q, g.ponto) {
+            if nivel - g.ponto.y < FUNDO
+                && let Some(d) = Self::material(q, material)
+            {
+                g.ponto.y = nivel;
+                g.solto = false;
+                self.soltar(m, g, d.tipo_do_respingo(), d, false);
+            }
+            return;
+        }
+        let Some(d) = Self::material(q, a.texto("material")) else {
+            return;
+        };
+        if let Some(topo) = a.numero("topo") {
+            if topo - g.ponto.y > FUNDO {
+                return;
+            }
+            g.ponto.y = topo.max(g.ponto.y);
+        }
+        let mut tipo = d.tipo_do_respingo();
+        let mut molhado = a.numero("umidade").is_some_and(|u| u > UMIDO);
+        if !g.solto {
+            let chuva = c.molhado_em(g.ponto);
+            if chuva > UMIDO && !ha_teto(q, g.ponto) {
+                molhado = true;
+                if chuva > ENCHARCADO && !matches!(tipo, T::Gotas | T::Lama | T::Neve | T::Folhas) {
+                    // a película de água no piso, e a terra que já é barro
+                    let agua = Self::material(q, "agua");
+                    match (tipo, agua) {
+                        (T::Poeira | T::Graos, _) => tipo = T::Lama,
+                        (_, Some(agua)) => {
+                            g.forca *= 0.5;
+                            self.soltar(m, g, T::Gotas, agua, true);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if tipo == T::Poeira
+            && !g.solto
+            && capim_em(q, g.ponto)
+            && let Some(capim) = Self::material(q, "grama")
+        {
+            // o capim cobre a terra: solta folhas, e poeira só quando algo o arranca
+            self.soltar(m, g, T::Folhas, capim, molhado);
+            g.forca = (g.forca - 0.7).max(0.0);
+        }
+        if molhado && tipo == T::Poeira {
+            (tipo, g.forca) = (T::Lama, g.forca * 0.6);
+        }
+        // sola e borracha não tiram lasca nem faísca, e a pedra limpa só solta pó numa queda ou derrapada
+        match tipo {
+            T::Lascas | T::Faiscas | T::Cacos => return,
+            T::Po => g.forca = (g.forca - 0.75).max(0.0),
+            _ => {}
+        }
+        self.soltar(m, g, tipo, d, molhado);
+    }
+
+    fn batida(&mut self, m: &Momento<'_>, q: &QuadroMundo, a: &Acontecimento) {
+        let (Some(ponto), Some(v), Some(j)) =
+            (a.vetor("pos"), a.numero("velocidade"), a.numero("impulso"))
+        else {
+            return;
+        };
+        let raspa = a.tipo == "contato.mantido";
+        if v.abs() < if raspa { 2.0 } else { 0.8 } || ponto.distance(m.pose.position) > LONGE {
+            return;
+        }
+        // os pés de quem anda têm o aviso deles
+        let anda = |id: &str| {
+            q.entidade(id)
+                .and_then(|(e, _)| e.modelo.as_ref())
+                .is_some_and(|m| m.personagem.is_some())
+        };
+        if anda(&a.origem) && !raspa && v < 2.5 {
+            return;
+        }
+        let (Some(x), Some(y)) = (
+            Self::material(q, a.texto("material")),
+            Self::material(q, a.texto("material_alvo")),
+        ) else {
+            return;
+        };
+        let energia = 0.5 * v.abs() * j.abs();
+        let forca = if raspa {
+            (v.abs() / 14.0).min(0.7) * (a.numero("forca").unwrap_or(0.0) / 400.0).min(1.0)
+        } else {
+            forca_da_energia(energia)
+        };
+        let normal = a.vetor("normal").unwrap_or(Vec3::Y).normalize_or(Vec3::Y);
+        // o contato entre dois corpos pode vir com a normal de qualquer lado: vale a que sobe
+        let normal = if normal.y < -0.2 { -normal } else { normal };
+        let (lugar, raio, em_volta) = [&a.origem, &a.alvo]
+            .into_iter()
+            .filter_map(|id| face(q, id, ponto, normal))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|_| !raspa)
+            .unwrap_or((ponto, 0.03 + 0.05 * forca, false));
+        let g = Golpe {
+            de: if raspa { De::Raspao } else { De::Batida },
+            ponto: lugar,
+            normal,
+            rumo: a.vetor("deslize").unwrap_or(Vec3::ZERO).normalize_or_zero() * 0.8,
+            forca,
+            raio,
+            solto: false,
+            em_volta,
+        };
+        let (tx, ty) = (x.tipo_do_respingo(), y.tipo_do_respingo());
+        self.soltar(m, g, contra(ty, tx), y, false);
+        if tx != ty {
+            self.soltar(m, g, contra(tx, ty), x, false);
+        }
+    }
+
+    /// Líquido da simulação que bateu forte. Só conta perto de quem se move: cachoeira e onda já têm o delas.
+    fn mergulho(&mut self, m: &Momento<'_>, q: &QuadroMundo, a: &Acontecimento) {
+        let (Some(ponto), Some(v)) = (a.vetor("pos"), a.numero("velocidade")) else {
+            return;
+        };
+        if v < 1.8 || ponto.distance(m.pose.position) > LONGE {
+            return;
+        }
+        let perto = q.entidades.lista.iter().zip(&q.estados).any(|(e, s)| {
+            s.velocidade.length_squared() > 1.5
+                && s.posicao.distance_squared(ponto) < 4.0
+                && e.modelo
+                    .as_ref()
+                    .is_none_or(|m| m.personagem.is_none() || s.velocidade.y < -2.5)
+        });
+        let Some(d) = Self::material(q, a.texto("material")).filter(|_| perto) else {
+            return;
+        };
+        let g = Golpe {
+            de: De::Batida,
+            ponto,
+            normal: Vec3::Y,
+            rumo: Vec3::ZERO,
+            forca: (v / 7.0).min(1.2),
+            raio: 0.10,
+            solto: true,
+            em_volta: false,
+        };
+        self.soltar(m, g, d.tipo_do_respingo(), d, false);
+    }
+
+    /// Tiro ou lâmina. `false` = este material segue com o efeito de sempre.
+    pub(super) fn tiro(
+        &mut self,
+        m: &Momento<'_>,
+        a: &Acontecimento,
+        ponto: Vec3,
+        sai: Vec3,
+    ) -> bool {
+        let q = &*m.par.atual;
+        let Some(d) = Self::material(q, a.texto("material")) else {
+            return false;
+        };
+        let t = d.tipo_do_respingo();
+        if !matches!(
+            t,
+            T::Gotas | T::Lama | T::Graos | T::Neve | T::Folhas | T::Lascas
+        ) {
+            return false;
+        }
+        let g = Golpe {
+            de: De::Tiro,
+            ponto,
+            normal: sai,
+            rumo: Vec3::ZERO,
+            forca: 0.75,
+            raio: 0.012,
+            solto: false,
+            em_volta: false,
+        };
+        self.soltar(m, g, t, d, false);
+        true
+    }
+
+    fn soltar(&mut self, m: &Momento<'_>, g: Golpe, tipo: T, d: &MaterialDef, molhado: bool) {
+        let longe = g.ponto.distance(m.pose.position);
+        if tipo == T::Nenhum || g.forca < FRACO || longe > LONGE {
+            return;
+        }
+        // dois pés que caem juntos são dois; dez contatos da mesma peça, um
+        if g.de != De::Pe
+            && self
+                .recentes
+                .iter()
+                .any(|(p, _, t)| *t == tipo && p.distance(g.ponto) < JUNTO.0)
+        {
+            return;
+        }
+        self.recentes.push_back((g.ponto, m.agora, tipo));
+        let dir = (g.normal + g.rumo).normalize_or(Vec3::Y);
+        for mut r in receitas(&g, tipo, d, molhado) {
+            if longe > RALO {
+                r.def.rajada = r.def.rajada.div_ceil(2);
+            }
+            self.conta += 1;
+            if self.rajadas.len() >= RAJADAS {
+                self.rajadas.pop_front();
+            }
+            // pequenas diferenças de uma pisada para outra
+            let torto = sorteio(self.conta) - 0.5;
+            let gira = Quat::from_rotation_arc(Vec3::Y, dir) * Quat::from_rotation_y(torto * 6.0);
+            self.rajadas.push_back(Rajada {
+                def: Arc::new(r.def),
+                estilo: r.estilo,
+                lugar: g.ponto + g.normal * 0.01,
+                gira,
+                nasceu: m.agora,
+                chave: 0x7e59_1460_0000_0000 + self.conta,
+            });
+        }
+    }
+
+    pub(super) fn desenhar(&self, agora: f64, cena: &mut RenderScene) {
+        cena.emissores
+            .extend(self.rajadas.iter().map(|r| EmissorCena {
+                chave: r.chave,
+                def: r.def.clone(),
+                textura: None,
+                transform: sim_core::Transform {
+                    translation: r.lugar,
+                    rotation: r.gira,
+                    ..Default::default()
+                },
+                tempo: agora,
+                ligado_em: None,
+                desligado_em: None,
+                rajadas: vec![r.nasceu],
+                estilo: r.estilo,
+            }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn golpe(v: f32) -> Golpe {
+        Golpe {
+            de: De::Pe,
+            ponto: Vec3::ZERO,
+            normal: Vec3::Y,
+            rumo: Vec3::ZERO,
+            forca: forca_do_pe(v),
+            raio: 0.05,
+            solto: false,
+            em_volta: false,
+        }
+    }
+
+    fn quantas(v: f32, tipo: T, d: &MaterialDef) -> u32 {
+        receitas(&golpe(v), tipo, d, false)
+            .iter()
+            .map(|r| r.def.rajada)
+            .sum()
+    }
+
+    /// Pisar devagar quase não levanta nada; correr levanta muito mais, e mais alto.
+    #[test]
+    fn a_quantidade_e_a_altura_saem_da_forca() {
+        let lib = materials::MaterialRegistry::builtin();
+        for nome in ["agua", "lama", "areia", "terra", "neve", "grama"] {
+            let d = lib.get(lib.id(nome));
+            let t = d.tipo_do_respingo();
+            let [devagar, andando, correndo] = [0.7, 1.4, 5.0].map(|v| quantas(v, t, d));
+            assert!(devagar <= 3, "{nome}: {devagar} devagar");
+            assert!(
+                correndo >= 3 * andando.max(2),
+                "{nome}: {andando} andando, {correndo} correndo"
+            );
+            let alto = |v: f32| receitas(&golpe(v), t, d, false)[0].def.velocidade.1;
+            assert!(alto(5.0) > 1.4 * alto(1.4), "{nome}");
+        }
+    }
+
+    #[test]
+    fn o_material_manda_na_quantidade_e_na_altura() {
+        let lib = materials::MaterialRegistry::builtin();
+        let mut d = lib.get(lib.id("areia")).clone();
+        let normal = quantas(4.0, T::Graos, &d);
+        d.respingo.quantidade = 2.0;
+        assert!(quantas(4.0, T::Graos, &d) > normal * 3 / 2);
+        d.respingo.quantidade = 0.0;
+        assert_eq!(quantas(4.0, T::Graos, &d), 0);
+    }
+
+    #[test]
+    fn metal_so_faisca_em_coisa_dura() {
+        assert_eq!(contra(T::Faiscas, T::Po), T::Faiscas);
+        assert_eq!(contra(T::Faiscas, T::Lascas), T::Nenhum);
+        assert_eq!(contra(T::Lascas, T::Faiscas), T::Lascas);
+        assert_eq!(contra(T::Lascas, T::Lama), T::Nenhum);
+        assert_eq!(contra(T::Lama, T::Faiscas), T::Lama);
+    }
+}

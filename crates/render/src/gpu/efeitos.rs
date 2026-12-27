@@ -165,6 +165,7 @@ impl Rastros {
             cor_fim: d.cor_fim,
             tempo: [0.0; 4],
             conta: [0, RASTRO as u32, 0, 0],
+            estilo: e.estilo.para_o_shader(),
         };
         let semente = (e.chave ^ (e.chave >> 32)) as u32;
         let mut out = Vec::new();
@@ -256,13 +257,24 @@ fn centro_da_particula(u: &EmissorUniform, k: u32, plano: bool) -> Option<Vec3> 
         let a = cone.clamp(-1.0, 1.0).acos() * (h(2) * 2.0 - 1.0);
         dir = Vec3::new(a.sin(), a.cos(), 0.0);
     }
-    let dir = Quat::from_array(u.rotacao) * dir;
+    let coroa = u.estilo[1] > 0.5 && !plano;
+    let phi = h(1) * tau;
+    if coroa {
+        let c = (cone + (h(2) - 0.5) * 0.22).clamp(0.0, 1.0);
+        let seno = (1.0 - c * c).sqrt();
+        dir = Vec3::new(seno * phi.cos(), c, seno * phi.sin());
+    }
+    let rotacao = Quat::from_array(u.rotacao);
+    let dir = rotacao * dir;
     let cz = h(4) * 2.0 - 1.0;
     let az = h(5) * tau;
     let sz = (1.0 - cz * cz).max(0.0).sqrt();
     let mut ini = Vec3::new(sz * az.cos(), sz * az.sin(), cz) * (raio * h(3).cbrt());
     if plano {
         ini.z = 0.0;
+    }
+    if coroa {
+        ini = rotacao * Vec3::new(phi.cos(), 0.0, phi.sin()) * (raio * (0.8 + 0.4 * h(3)));
     }
     let v0 = dir * misto(u.vida_vel[2], u.vida_vel[3], h(6));
     let g = Vec3::Y * gravidade;
@@ -272,6 +284,9 @@ fn centro_da_particula(u: &EmissorUniform, k: u32, plano: bool) -> Option<Vec3> 
     } else {
         v0 * idade + g * (idade * idade * 0.5)
     };
+    if u.estilo[2] > 0.5 && (ini + desloc).dot(rotacao * Vec3::Y) < -0.01 {
+        return None;
+    }
     // onde o emissor estava quando ela nasceu
     let ponto = |r: &[f32; 4]| Vec3::new(r[0], r[1], r[2]);
     let fim = u.rastro.iter().position(|r| idade <= r[3]);
@@ -387,6 +402,7 @@ mod tests {
             ligado_em: Some(0.0),
             desligado_em: None,
             rajadas: Vec::new(),
+            estilo: Default::default(),
         }
     }
 
@@ -483,5 +499,44 @@ mod tests {
         let (mut chaves, mut ordem) = (Vec::new(), vec![7]);
         let n = ordem_do_lote(&u, false, Vec3::ZERO, Vec3::X, &mut chaves, &mut ordem);
         assert_eq!(ordem, std::iter::once(7).chain(0..n).collect::<Vec<_>>());
+    }
+
+    /// A coroa sai de um anel e abre por igual; a gota some ao voltar à água de onde saiu.
+    #[test]
+    fn coroa_abre_em_anel_e_some_na_agua() {
+        let mut e = emissor(0.0);
+        e.ligado_em = None;
+        e.rajadas = vec![0.0];
+        e.def = Arc::new(EmissorDef {
+            rajada: 40,
+            vida: (2.0, 2.0),
+            velocidade: (2.0, 2.0),
+            cone: 40.0,
+            raio: 0.1,
+            gravidade: 1.0,
+            ..Default::default()
+        });
+        e.estilo = crate::hibridos::EstiloGota {
+            coroa: true,
+            piso: true,
+            ..Default::default()
+        };
+        let vivas = |t: f64| -> Vec<Vec3> {
+            let mut r = Rastros::default();
+            r.comecar();
+            let mut e = e.clone();
+            e.tempo = t;
+            let u = r.lotes(&e)[0];
+            (0..40)
+                .filter_map(|k| centro_da_particula(&u, k, false))
+                .collect()
+        };
+        let longe = |p: &Vec3| p.with_y(0.0).length();
+        let sai = vivas(0.0);
+        assert_eq!(sai.len(), 40);
+        assert!(sai.iter().all(|p| (0.079..0.121).contains(&longe(p))));
+        assert!(vivas(0.1).iter().all(|p| p.y > 0.05 && longe(p) > 0.15));
+        // 2 m/s para cima voltam em 0,4 s
+        assert!(vivas(0.6).is_empty());
     }
 }

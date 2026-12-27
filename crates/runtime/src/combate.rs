@@ -14,6 +14,10 @@ pub const BLOCO_MARCAS: &str = "marcas_na_tela";
 pub const OPCAO_SANGUE: &str = "sangue";
 /// O que vale para quem nunca escolheu.
 pub const SANGUE_PADRAO: &str = "Reduzido";
+/// Opção do jogador: gotas, lama, areia e poeira ao pisar e bater (`Ligado` ou `Desligado`).
+pub const OPCAO_RESPINGOS: &str = "respingos";
+/// O que vale para quem nunca escolheu.
+pub const RESPINGOS_PADRAO: &str = "Desligado";
 /// Distância entre a câmera e os olhos até a qual as mãos aparecem, m (na passagem entre câmeras, não).
 const PERTO_DOS_OLHOS: f32 = 0.35;
 
@@ -26,6 +30,8 @@ pub struct PedidoCombate {
     pub correndo: bool,
     /// Sangue escolhido nas opções.
     pub sangue: Sangue,
+    /// Respingos ligados nas opções.
+    pub respingos: bool,
 }
 
 /// Sangue pelo nome no menu. Sem escolha, ou com nome desconhecido, o padrão.
@@ -34,6 +40,15 @@ pub fn sangue_por_nome(n: Option<&str>) -> Sangue {
         Some("desligado") => Sangue::Desligado,
         Some("normal") => Sangue::Normal,
         _ => Sangue::Reduzido,
+    }
+}
+
+/// Respingos pela escolha no menu. Sem escolha, ou com nome desconhecido, o padrão.
+pub fn respingos_por_nome(n: Option<&str>) -> bool {
+    match n.map(str::to_lowercase).as_deref() {
+        Some("ligado") => true,
+        Some("desligado") => false,
+        _ => RESPINGOS_PADRAO == "Ligado",
     }
 }
 

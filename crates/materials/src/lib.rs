@@ -43,6 +43,7 @@ mod fumaca;
 pub mod library;
 pub mod ligante;
 pub mod registry;
+pub mod respingo;
 pub mod rules;
 pub mod transitions;
 
@@ -64,6 +65,7 @@ pub use ligante::{
     LiganteDef, LiganteStats, TipoLigante, aplicar_ligantes, builtin_ligante, builtin_ligantes,
 };
 pub use registry::MaterialRegistry;
+pub use respingo::{RespingoDef, TipoRespingo};
 pub use rules::{Action, Condition, RULES_FORMAT_VERSION, RuleDef, RuleSet};
 pub use transitions::{
     Encolhida, GOTA_MINIMA, TransitionEngine, TransitionStats, WATER_MASS_FRACTION,

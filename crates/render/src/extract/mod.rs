@@ -365,6 +365,16 @@ pub struct ExtractCache {
     faltam: Assentar,
 }
 
+/// O ponto `p` do terreno está coberto de capim.
+pub(crate) fn capim_em(q: &QuadroMundo, p: Vec3) -> bool {
+    paisagem::capim_em(q, p)
+}
+
+/// Material e margem, no mundo, de cada água de cenário.
+pub(crate) fn margens_das_aguas(q: &QuadroMundo) -> Vec<(String, Vec<Vec3>)> {
+    malhas::fora::margens_das_aguas(q)
+}
+
 /// Quadros seguidos sem nada novo para dar a extração por completa.
 const QUADROS_QUIETOS: u32 = 3;
 
@@ -396,6 +406,11 @@ impl ExtractCache {
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(nome))
             .map(|x| x.1)
+    }
+
+    /// Quanto a chuva molhou o chão em `p`, 0..1.
+    pub(crate) fn molhado_em(&self, p: Vec3) -> f32 {
+        self.clima.molhado_em(p)
     }
 
     /// Marcas vivas.

@@ -219,6 +219,46 @@ impl SpriteCena {
     }
 }
 
+/// Desenho de cada partícula de um emissor sem imagem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FormaGota {
+    /// Disco suave.
+    #[default]
+    Nevoa,
+    /// Gota lisa, com um brilho.
+    Gota,
+    /// Torrão de contorno torto.
+    Torrao,
+    /// Lasca, folha ou caco comprido que gira no ar.
+    Lamina,
+}
+
+/// Jeito das partículas de um emissor da apresentação; o padrão é o dos emissores da cena.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EstiloGota {
+    /// Desenho.
+    pub forma: FormaGota,
+    /// Quanto estica no rumo em que voa, em segundos da velocidade dela.
+    pub alonga: f32,
+    /// Sai em anel, aberta pelo cone, em vez de encher o cone.
+    pub coroa: bool,
+    /// Some ao voltar ao plano de onde saiu (a água).
+    pub piso: bool,
+}
+
+impl EstiloGota {
+    pub(crate) fn para_o_shader(self) -> [f32; 4] {
+        let sim = |b: bool| if b { 1.0 } else { 0.0 };
+        let forma = match self.forma {
+            FormaGota::Nevoa => 0.0,
+            FormaGota::Gota => 1.0,
+            FormaGota::Torrao => 2.0,
+            FormaGota::Lamina => 3.0,
+        };
+        [self.alonga.max(0.0), sim(self.coroa), sim(self.piso), forma]
+    }
+}
+
 /// Emissor de efeito. As partículas saem prontas do shader pela idade de cada uma: nada passa
 /// pela CPU por partícula.
 #[derive(Clone, Debug)]
@@ -239,6 +279,8 @@ pub struct EmissorCena {
     pub desligado_em: Option<f64>,
     /// Instantes das rajadas recentes.
     pub rajadas: Vec<f64>,
+    /// Jeito das partículas.
+    pub estilo: EstiloGota,
 }
 
 /// Forma de uma luz de cena.

@@ -36,6 +36,7 @@
                             Seletor((id: "placa", rotulo: "Placa de vídeo", ligacao: PlacaVideo, visivel: "video.placas > 0")),
                             Seletor((id: "qualidade", rotulo: "Qualidade", ligacao: Qualidade)),
                             Seletor((id: "sangue", rotulo: "Sangue", ligacao: Opcao("sangue"), opcoes: ["Reduzido", "Normal", "Desligado"])),
+                            Seletor((id: "respingos", rotulo: "Respingos", ligacao: Opcao("respingos"), opcoes: ["Desligado", "Ligado"])),
                             Slider((id: "escala", rotulo: "Escala da resolução", ligacao: EscalaResolucao, minimo: 0.5, maximo: 1.0, passo: 0.05)),
                             Alternador((id: "tela_cheia", rotulo: "Tela cheia", ligacao: TelaCheia)),
                             Alternador((id: "sincronia", rotulo: "Sincronia vertical", ligacao: SincroniaVertical)),

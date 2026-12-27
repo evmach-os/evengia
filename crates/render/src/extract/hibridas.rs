@@ -769,6 +769,7 @@ pub(super) fn extrair(
             ligado_em,
             desligado_em,
             rajadas,
+            estilo: Default::default(),
         });
     }
     acervo.emissoes.retain(|k, _| vistos.contains(k));

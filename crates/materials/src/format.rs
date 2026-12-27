@@ -27,6 +27,7 @@ use crate::diag::{
 };
 use crate::error::MaterialError;
 use crate::ligante::{LiganteDef, check_ligante};
+use crate::respingo::RespingoDef;
 use crate::{MATERIAL_FORMAT_VERSION, UNKNOWN_MATERIAL};
 use serde::{Deserialize, Serialize};
 use sim_core::{MaterialParams, Phase, Rheology};
@@ -223,6 +224,9 @@ pub struct MaterialFileV1 {
     /// Ritmo da queima e área que recebe calor de chama.
     #[serde(default, skip_serializing_if = "queima_padrao")]
     pub queima: QueimaDef,
+    /// O que salta quando algo pisa ou bate.
+    #[serde(default, skip_serializing_if = "respingo_padrao")]
+    pub respingo: RespingoDef,
     /// Propriedades de ligação, se o material for um ligante (argamassa, cola, prego...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ligante: Option<LiganteDef>,
@@ -230,6 +234,10 @@ pub struct MaterialFileV1 {
 
 fn deformacao_padrao(d: &DeformacaoDef) -> bool {
     *d == DeformacaoDef::default()
+}
+
+fn respingo_padrao(d: &RespingoDef) -> bool {
+    *d == RespingoDef::default()
 }
 
 fn superficie_padrao(d: &SuperficieDef) -> bool {
@@ -262,6 +270,7 @@ impl From<MaterialFileV1> for MaterialDef {
             deformacao: f.deformacao,
             superficie: f.superficie,
             queima: f.queima,
+            respingo: f.respingo,
         }
     }
 }
@@ -278,6 +287,7 @@ impl From<&MaterialDef> for MaterialFileV1 {
             deformacao: d.deformacao,
             superficie: d.superficie,
             queima: d.queima,
+            respingo: d.respingo,
             ligante: None,
         }
     }
@@ -394,6 +404,7 @@ pub fn migrate_v0(v0: MaterialFileV0) -> MaterialFileV1 {
         deformacao: DeformacaoDef::default(),
         superficie: SuperficieDef::default(),
         queima: QueimaDef::default(),
+        respingo: RespingoDef::default(),
         ligante: None,
     }
 }
@@ -616,6 +627,28 @@ pub fn check_material(d: &MaterialDef, text: &str, path: &Path, out: &mut Vec<Di
                 format!("`queima.{campo}` deve estar {faixa}, encontrou {v}"),
             );
         }
+    }
+    let re = &d.respingo;
+    for (campo, v) in [("quantidade", re.quantidade), ("altura", re.altura)] {
+        if !(0.0..=10.0).contains(&v) {
+            push(
+                &[campo],
+                Some("respingo"),
+                Severity::Error,
+                format!("`{campo}`, na seção `respingo`, deve estar entre 0 e 10"),
+            );
+        }
+    }
+    if re
+        .cor
+        .is_some_and(|c| c.iter().any(|v| !(0.0..=1.0).contains(v)))
+    {
+        push(
+            &["cor"],
+            Some("respingo"),
+            Severity::Error,
+            "`cor`, na seção `respingo`, deve ter valores entre 0 e 1".to_string(),
+        );
     }
     let ph = Some("physics");
     if !is_valid_name(&d.name) {

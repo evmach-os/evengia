@@ -87,6 +87,23 @@ pub(super) fn cobertura_do_material(nome: &str) -> f32 {
     }
 }
 
+/// O ponto `p` do terreno está coberto de capim.
+pub(super) fn capim_em(q: &QuadroMundo, p: Vec3) -> bool {
+    q.terreno.iter().any(|c| match &c.shape {
+        Collider::Heightfield(h) if h.nz > 1 && h.covers(p.x, p.z) => {
+            let nome = q.materiais.name(c.material);
+            let cobertura = cobertura_do_material(nome) * fator_do_clima(q);
+            (h.height_at(p.x, p.z) - p.y).abs() < 0.15
+                && grama_no_chao(
+                    Vec2::new(p.x, p.z),
+                    1.0 - h.normal_at(p.x, p.z).y,
+                    cobertura,
+                ) > 0.5
+        }
+        _ => false,
+    })
+}
+
 /// Umidade do clima da cena como fator da cobertura (deserto = 0).
 pub(super) fn fator_do_clima(q: &QuadroMundo) -> f32 {
     let c = &q.clima.base;

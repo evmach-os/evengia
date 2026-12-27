@@ -1000,6 +1000,22 @@ volta a secar e queima como a copa seca.
 (tipo: "arvore", params: {"especie": "Carvalho", "umidade": 0.1, "material_folha": "folha_seca"})
 ```
 
+**Respingo (`respingo`, opcional).** O que salta quando algo pisa ou bate no material. É só desenho e não vai no save:
+vale a seção do projeto aberto, pelo nome do material. A quantidade e a altura saem também da força do golpe.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `tipo` | `None` | `Some(Gotas)`, `Lama`, `Graos`, `Poeira`, `Neve`, `Folhas`, `Lascas`, `Faiscas`, `Po`, `Cacos` ou `Nenhum`. `None` = o que combina com a fase, o `sound` e o grão do material |
+| `quantidade` | 1 | em relação à normal, 0 a 10 (0 = nada) |
+| `altura` | 1 | em relação à normal, 0 a 10 |
+| `cor` | `None` | cor (sRGB); `None` = a do material |
+
+```ron
+respingo: (tipo: Some(Graos), quantidade: 0.6, altura: 1.4), // brita miúda
+```
+
+O jogador liga e desliga em `Opcao("respingos")` (`Ligado` ou `Desligado`, o padrão).
+
 Materiais vindos do Blender/MPFB com prefixo `mb:` perdem o prefixo; nome sem tabela vira
 `desconhecido` (id 0, rosa no editor).
 

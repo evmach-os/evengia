@@ -1521,6 +1521,14 @@ fn margem_da_agua(e: &EntidadeQuadro) -> Option<(generators::AguaCenario, Vec<Ve
     Some((a, v))
 }
 
+/// Material e margem, no mundo, de cada água de cenário.
+pub(in crate::extract) fn margens_das_aguas(q: &QuadroMundo) -> Vec<(String, Vec<Vec3>)> {
+    (q.entidades.lista.iter())
+        .filter_map(|e| margem_da_agua(e))
+        .map(|(a, m)| (a.material, m))
+        .collect()
+}
+
 /// Caixas das águas de cenário: a planície em volta da cena conta com elas, como com os modelos.
 pub(in crate::extract) fn caixas_das_aguas(q: &QuadroMundo) -> Vec<Aabb> {
     (q.fora.iter())

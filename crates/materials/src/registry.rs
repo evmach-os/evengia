@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 /// abre os estados antigos: vão à parte ([`MaterialRegistry::marcas`]). Sem elas, valem as da biblioteca
 /// embutida, pelo nome. `queima` não é gravada: vale a do projeto aberto
 /// ([`MaterialRegistry::completar_queima`]) ou a embutida.
+/// `respingo` também não: [`MaterialRegistry::completar_respingo`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(from = "RegistroGravado", into = "RegistroGravado")]
 pub struct MaterialRegistry {
@@ -77,6 +78,7 @@ impl From<RegistroGravado> for MaterialRegistry {
                 deformacao,
                 superficie,
                 queima,
+                respingo: Default::default(),
             }
         });
         Self {
@@ -179,6 +181,15 @@ impl MaterialRegistry {
         for d in &mut self.defs {
             if let Some(id) = biblioteca.try_id(&d.name) {
                 d.queima = biblioteca.get(id).queima;
+            }
+        }
+    }
+
+    /// O respingo de cada material vem de `biblioteca` (a do projeto aberto, por cima da embutida), pelo nome.
+    pub fn completar_respingo(&mut self, biblioteca: &MaterialRegistry) {
+        for d in &mut self.defs {
+            if let Some(id) = biblioteca.try_id(&d.name) {
+                d.respingo = biblioteca.get(id).respingo;
             }
         }
     }

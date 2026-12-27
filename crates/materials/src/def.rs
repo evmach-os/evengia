@@ -221,6 +221,8 @@ pub struct MaterialDef {
     pub superficie: SuperficieDef,
     /// Fogo.
     pub queima: QueimaDef,
+    /// O que salta quando algo pisa ou bate.
+    pub respingo: crate::respingo::RespingoDef,
 }
 
 impl Default for MaterialDef {
@@ -238,6 +240,7 @@ impl Default for MaterialDef {
             deformacao: DeformacaoDef::default(),
             superficie: SuperficieDef::default(),
             queima: QueimaDef::default(),
+            respingo: Default::default(),
         }
     }
 }

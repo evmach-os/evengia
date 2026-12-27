@@ -485,7 +485,7 @@ fn snapshot_continua_igual_e_execucoes_repetem() {
     assert_eq!(z.state_hash(), x.state_hash(), "o snapshot divergiu");
 }
 
-fn carro_de_teste() -> SceneEntity {
+pub(super) fn carro_de_teste() -> SceneEntity {
     let roda = |x: f32, z: f32| RodaDef {
         no: None,
         posicao: Vec3::new(x, -0.1, z),

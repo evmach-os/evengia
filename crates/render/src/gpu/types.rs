@@ -138,6 +138,8 @@ pub(crate) struct EmissorUniform {
     pub tempo: [f32; 4],
     /// Semente da mais nova, pontos do rastro, quantidade.
     pub conta: [u32; 4],
+    /// Esticada (s), em anel, some no piso, forma: [`crate::hibridos::EstiloGota`].
+    pub estilo: [f32; 4],
 }
 
 /// Ícone do editor.
