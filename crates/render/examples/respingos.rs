@@ -106,6 +106,7 @@ fn main() -> Result<(), Erro> {
     combate.ligar_respingos(ligado);
     // o mesmo combate sem respingos: o que ele gasta é o que se desconta na medida
     let mut mudo = Combate::default();
+    mudo.ligar_respingos(false);
     let mostrar = std::env::args().any(|a| a == "--eventos");
     let dt = eng.dt();
     let por_quadro = ((1.0 / 60.0) / dt).round().max(1.0) as u32;

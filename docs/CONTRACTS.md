@@ -470,7 +470,7 @@ A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas
   `personagem.pisou` e `veiculo.rodou` (uma vez a cada 0,1 s por roda que anda em algo que se levanta: `roda`, `pos`,
   `normal`, `rumo`, `velocidade`, `derrapando`) dizem o chão: `material`, `solto` (é de partículas), `topo` (altura da
   superfície; na água, a dela) e `umidade`. `physics.splash` traz `velocidade` e `material`.
-- **Respingos** (`render::combate`, opção `respingos`): gotas, lama, areia, poeira, lascas e faíscas saem desses eventos,
+- **Respingos** (`render::combate`, opção `respingos`, ligada por padrão): gotas, lama, areia, poeira, lascas e faíscas saem desses eventos,
   de `contato.*`, de `combat.impact` e de `combat.toque` (golpe que encontra o cenário: `arma`, `ponto`,
   `normal`, `direcao`, `tipo`, `material`; não marca nem empurra), pelo `MaterialDef::tipo_do_respingo`. É só desenho; as partículas do chão
   continuam respingando sozinhas na simulação.

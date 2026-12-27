@@ -1014,7 +1014,7 @@ vale a seção do projeto aberto, pelo nome do material. A quantidade e a altura
 respingo: (tipo: Some(Graos), quantidade: 0.6, altura: 1.4), // brita miúda
 ```
 
-O jogador liga e desliga em `Opcao("respingos")` (`Ligado` ou `Desligado`, o padrão).
+O jogador liga e desliga em `Opcao("respingos")` (`Ligado`, o padrão, ou `Desligado`).
 
 Materiais vindos do Blender/MPFB com prefixo `mb:` perdem o prefixo; nome sem tabela vira
 `desconhecido` (id 0, rosa no editor).

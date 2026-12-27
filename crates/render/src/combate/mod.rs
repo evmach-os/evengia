@@ -118,8 +118,8 @@ pub fn tempo_na_tela(par: &QuadroPar, alpha: f32) -> f64 {
 #[derive(Debug, Default)]
 pub struct Combate {
     regras: RegrasVisuais,
-    /// O jogador quer ver respingos.
-    respingos: bool,
+    /// O jogador não quer ver respingos.
+    sem_respingos: bool,
     fila: VecDeque<Acontecimento>,
     maos: maos::Maos,
     efeitos: efeitos::Efeitos,
@@ -135,7 +135,7 @@ impl Combate {
     pub fn usar_regras(&mut self, regras: RegrasVisuais) {
         *self = Self {
             regras,
-            respingos: self.respingos,
+            sem_respingos: self.sem_respingos,
             ..Self::default()
         };
     }
@@ -147,15 +147,15 @@ impl Combate {
             || respingo::Respingos::interessa(tipo)
     }
 
-    /// Liga ou desliga o que salta do chão e das coisas quando algo pisa ou bate (padrão: desligado).
+    /// Liga ou desliga o que salta do chão e das coisas quando algo pisa ou bate (padrão: ligado).
     pub fn ligar_respingos(&mut self, sim: bool) {
-        self.respingos = sim;
+        self.sem_respingos = !sim;
     }
 
     /// Guarda um acontecimento até a tela chegar ao instante dele. O que não interessa é ignorado.
     pub fn receber(&mut self, a: Acontecimento) {
         let respingo = respingo::Respingos::interessa(&a.tipo);
-        if Self::interessa(&a.tipo) && (self.respingos || !respingo) {
+        if Self::interessa(&a.tipo) && (!self.sem_respingos || !respingo) {
             self.fila.push_back(a);
         }
     }
@@ -305,7 +305,7 @@ impl Combate {
                 agora,
                 regras: &self.regras,
                 sangue,
-                respingos: self.respingos,
+                respingos: !self.sem_respingos,
                 jogador: situacao.jogador.filter(|_| !self.na_mao.is_empty()),
                 na_mao: self.na_mao.first(),
                 visao: arma.and_then(|a| a.visao.as_ref()),
@@ -340,6 +340,24 @@ mod tests {
             });
         }
         assert_eq!(c.fila.len(), 2);
+    }
+
+    #[test]
+    fn respingos_ligados_ate_o_jogador_desligar() {
+        let quantos = |c: &mut Combate| {
+            c.fila.clear();
+            c.receber(Acontecimento {
+                tipo: "personagem.pisou".into(),
+                ..Default::default()
+            });
+            c.fila.len()
+        };
+        let mut c = Combate::default();
+        assert_eq!(quantos(&mut c), 1);
+        c.ligar_respingos(false);
+        // a escolha passa para a outra fase
+        c.usar_regras(RegrasVisuais::default());
+        assert_eq!(quantos(&mut c), 0);
     }
 
     #[test]
