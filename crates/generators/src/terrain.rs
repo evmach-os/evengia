@@ -544,6 +544,18 @@ impl Terrain {
     /// (arredondada para partículas inteiras). Cada partícula tem raio `spacing / 2` e o
     /// material da camada na sua profundidade.
     pub fn soil_particles(&self, region: &Aabb, spacing: f32) -> ParticleAsset {
+        self.soil_columns(region, spacing, 0.0)
+    }
+
+    /// Como [`Terrain::soil_particles`], enchendo também a rampa em volta da região (uma célula do
+    /// mapa de alturas, onde a rocha rebaixada volta à altura cheia). Sem isto a rampa fica vazia e o
+    /// solo aparece como uma placa saltada, com um rego em volta. Na rampa a coluna nunca passa do
+    /// terreno: o topo fica rente ou um pouco abaixo.
+    pub fn soil_particles_to_edge(&self, region: &Aabb, spacing: f32) -> ParticleAsset {
+        self.soil_columns(region, spacing, self.heightfield.cell)
+    }
+
+    fn soil_columns(&self, region: &Aabb, spacing: f32, borda: f32) -> ParticleAsset {
         let mut asset = ParticleAsset::new("solo");
         if !(spacing.is_finite() && spacing > 0.0) {
             return asset;
@@ -553,7 +565,7 @@ impl Terrain {
         // colunas meio espaçamento para dentro da borda: a rocha volta à altura cheia em rampa
         // a partir do último vértice rebaixado, e uma coluna em cima dele nasceria metade na
         // rampa
-        let m = s * 0.5;
+        let m = s * 0.5 - borda;
         let i0 = ((region.min.x + m) / s).ceil() as i64;
         let i1 = ((region.max.x - m) / s).floor() as i64;
         let (k0, k1) = if self.profile_2d {
@@ -574,7 +586,12 @@ impl Terrain {
                 let x = ix as f32 * s;
                 let top = self.height_at(x, z);
                 let base = rock_under(&rock, x, z, s * 0.5, self.profile_2d);
-                let n = ((top - base) / s).round().max(0.0) as i64;
+                let dentro = x >= region.min.x
+                    && x <= region.max.x
+                    && (self.profile_2d || (z >= region.min.z && z <= region.max.z));
+                let cabem = (top - base) / s;
+                let n = if dentro { cabem.round() } else { cabem.floor() };
+                let n = n.max(0.0) as i64;
                 for k in 0..n {
                     let y = base + (k as f32 + 0.5) * s;
                     if y < region.min.y || y > region.max.y {
@@ -727,6 +744,39 @@ mod testes {
             ..TerrainParams::default()
         })
         .expect("terreno")
+    }
+
+    #[test]
+    fn borda_cheia_so_acrescenta_na_rampa_e_nunca_passa_do_terreno() {
+        let t = Terrain::generate(&TerrainParams {
+            tamanho: Vec2::splat(20.0),
+            resolucao: 1.0,
+            origem: Vec3::new(-10.0, 3.0, -10.0),
+            escala_altura: 0.0,
+            camadas: vec![SoilLayerSpec {
+                material: "terra".into(),
+                espessura: 0.5,
+                variacao: 0.0,
+                granular: true,
+                ..SoilLayerSpec::default()
+            }],
+            ..TerrainParams::default()
+        })
+        .expect("terreno");
+        let r = Aabb::new(Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 6.0, 3.0));
+        let s = 0.125;
+        let (sem, com) = (
+            t.soil_particles(&r, s).particles,
+            t.soil_particles_to_edge(&r, s).particles,
+        );
+        let fora = |p: &AssetParticle| p.pos.x.abs() > 3.0 || p.pos.z.abs() > 3.0;
+        assert!(!sem.iter().any(fora));
+        // dentro da região nada muda, além da coluna que caía na borda
+        assert!(sem.iter().all(|p| com.iter().any(|q| q.pos == p.pos)));
+        let rampa: Vec<_> = com.iter().filter(|p| fora(p)).collect();
+        assert!(rampa.len() > 500, "{} na rampa", rampa.len());
+        let topo = t.height_at(0.0, 0.0);
+        assert!(rampa.iter().all(|p| p.pos.y + p.radius <= topo + 1e-3));
     }
 
     #[test]

@@ -3,7 +3,8 @@
 Critério de pronto da v1.0: "um mundo acelerado por 100 anos simulados, aberto em três pontos
 da linha do tempo". A cena `cenas/vale_das_eras.scene.ron` é um vale de 128 × 128 m com terreno
 gerado, lago, árvores, uma vila (prefabs `casa` e `acampamento`), aldeões (espécie `aldeao`),
-cervos e lebres, e chuva levada pelo vento.
+cervos e lebres, e chuva levada pelo vento. O terreiro da vila é de `terra_batida`, material e regras deste
+projeto.
 
 Para acelerar: no editor (linha do tempo → eras), pela ferramenta MCP de eras, pelo `evengia eras`
 ou pela API (`Engine::fast_forward(anos, Some("nome"))`). Cada era gravada vai para

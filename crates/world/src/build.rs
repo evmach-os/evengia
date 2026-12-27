@@ -988,8 +988,9 @@ fn build_terrain(
     if ctx.so_colisores {
         return Ok(());
     }
-    if let Some(r) = &spec.regiao_ativa {
-        let mut solo = terreno.soil_particles(r, espacamento);
+    if spec.regiao_ativa.is_some() {
+        spec.espacamento_solo = espacamento;
+        let mut solo = spec.soil(&terreno);
         if let Some(c) = ctx.composites {
             apply_composites(&mut solo, c);
         }

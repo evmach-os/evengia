@@ -5,10 +5,14 @@
 pelo nome), aldeões, cervos e lebres (corpos com espécie: no nível agregado viram população) e
 chuva levada pelo vento.
 
+| Lugar | O que acontece ali |
+| --- | --- |
+| Vila | terreiro de terra batida em partículas: cava-se, e encharcado vira lama (`materiais/terra_batida.material.ron`, `regras/terreiro.rules.ron`) |
+
 Dá para andar pelo vale com o visitante, um personagem híbrido com animação (câmera `cam_visitante`). Os
-aldeões, cervos e lebres continuam corpos simulados de propósito: é a espécie deles que vira população
-no nível agregado e atravessa as eras. Eles custam mais por passo; a meta de 60 fps vale para a vista
-longe da vila, onde ficam agregados.
+aldeões, em pé pela marcha animada, os cervos e as lebres continuam corpos simulados de propósito: é a espécie
+deles que vira população no nível agregado e atravessa as eras. Eles custam mais por
+passo; a meta de 60 fps vale para a vista longe da vila, onde ficam agregados.
 
 ## Acelerar e reabrir
 
@@ -30,6 +34,7 @@ milhares de grãos e gotas do tamanho original.
 cargo run -p exemplos-verif --release --example verificar_projetos -- eras
 ```
 
-Roda 1 s, grava a era do ano 0, acelera 50 + 50 anos (gravando os anos 50 e 100) e reabre cada uma
+Roda 2 s, confere que os aldeões ficam em pé no terreiro, grava a era do ano 0, acelera 50 + 50 anos (gravando
+os anos 50 e 100) e reabre cada uma
 das três eras numa engine nova, mostrando o relógio, as regiões dos níveis de detalhe, a biomassa,
 a água e a população.
