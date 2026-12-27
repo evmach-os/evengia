@@ -39,7 +39,7 @@ Massa de uma partícula = densidade x 4/3 x pi x raio³. O gerador `bloco` cria 
 
 | Sensor | Existe | Ativa com | Folga |
 | --- | --- | --- | --- |
-| `sensor_tanque` | 1206 kg | 750 kg por 3 s | 38% pode se perder |
+| `sensor_tanque` | 1206 kg | 625 kg por 3 s | chegam 725: o resto fica raso no reservatório. Com o ralo aberto, uns 570 |
 | `balanca` | A 343, B 515, C 686 kg | 880 a 1120 kg por 2 s | A + C = 1029; A + B = 858; B + C = 1201 |
 | `sensor_gelo` | 864 kg | 650 kg de água | 25% |
 | `sensor_fosso` | 2 x 1340 kg | 150 kg (só aviso: a água chegou à lava) | |

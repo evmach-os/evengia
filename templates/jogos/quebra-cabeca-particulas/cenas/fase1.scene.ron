@@ -292,9 +292,9 @@
             (id: "saida", nome: "Saída da represa", volume: Caixa(centro: (0.0, 1.0, -36.2), meia: (3.0, 1.5, 1.2))),
         ],
         sensores: [
-            // o tanque guarda até 1206 kg; com o ralo aberto a água não fica 3 s acima do mínimo
+            // dos 1206 kg chegam uns 725 (o resto fica raso no fundo do reservatório); com o ralo aberto passa pouco de 570
             (id: "sensor_tanque", volume: Caixa(centro: (3.2, 0.7, -4.2), meia: (1.25, 0.75, 1.25)), material: "agua",
-             medida: Massa, minimo: Some(750.0), segurar_s: 3.0, trava: true,
+             medida: Massa, minimo: Some(625.0), segurar_s: 3.0, trava: true,
              ao_ativar: [TocarSom(som: "som_comporta", entidade: "portao_1"), Deslizar(entidade: "portao_1", ponto: (0.0, 4.0, -9.9), segundos: 1.2), TocarSom(som: "som_certo"), Falar(falante: "jogador", texto: "O peso da água puxou o portão!", duracao_s: 3.0)]),
             // A = 343 kg, B = 515 kg, C = 686 kg: só A + C (1029 kg) para dentro da faixa
             (id: "balanca", volume: Caixa(centro: (2.5, 0.65, -15.0), meia: (1.95, 0.7, 0.65)), material: "areia",
