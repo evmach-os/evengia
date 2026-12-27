@@ -29,11 +29,19 @@ impl Drop for Falhas {
     }
 }
 
-const TODOS: [TreeSpecies; 3] = [
-    TreeSpecies::Samambaia,
-    TreeSpecies::Azaleia,
-    TreeSpecies::Aveleira,
-];
+/// Uma espécie de cada tamanho. `EVENGIA_ARBUSTOS` troca por outras, com vírgulas: as dez levam muitos minutos.
+fn especies() -> Vec<TreeSpecies> {
+    let Ok(quais) = std::env::var("EVENGIA_ARBUSTOS") else {
+        return vec![
+            TreeSpecies::Samambaia,
+            TreeSpecies::Azaleia,
+            TreeSpecies::Aveleira,
+        ];
+    };
+    (quais.split(','))
+        .map(|n| ron::from_str(n).expect("espécie"))
+        .collect()
+}
 
 fn params(especie: TreeSpecies) -> TreeParams {
     TreeParams {
@@ -108,7 +116,7 @@ fn fora(w: &World, antes: &[Vec3], longe: f32) -> f32 {
 #[test]
 fn quem_passa_por_dentro_dobra_e_ele_volta() {
     let mut falhas = Falhas::default();
-    for e in TODOS {
+    for e in especies() {
         let mut c = cena(Some(e), 0.6, 0.0);
         let mut gente = SceneEntity::new(
             "gente",
@@ -147,7 +155,7 @@ fn quem_passa_por_dentro_dobra_e_ele_volta() {
 #[test]
 fn ventania_de_trinta_segundos_nao_arranca_nada() {
     let mut falhas = Falhas::default();
-    for e in TODOS {
+    for e in especies() {
         let mut w = abrir(cena(Some(e), 0.6, 14.0));
         let antes = onde(&w);
         rodar(&mut w, 30.0);
@@ -162,7 +170,7 @@ fn ventania_de_trinta_segundos_nao_arranca_nada() {
 
 #[test]
 fn caule_cortado_cai_e_os_outros_ficam() {
-    for e in TODOS {
+    for e in especies() {
         let mut w = abrir(cena(Some(e), 0.6, 0.0));
         rodar(&mut w, 1.0);
         let antes = onde(&w);
@@ -225,7 +233,7 @@ fn caule_cortado_cai_e_os_outros_ficam() {
 
 #[test]
 fn copa_seca_pega_fogo_e_o_fogo_acaba() {
-    for e in TODOS {
+    for e in especies() {
         let mut w = abrir(cena(Some(e), 0.1, 0.0));
         rodar(&mut w, 0.5);
         let folha = w.materiais.id("folha");
@@ -271,7 +279,7 @@ fn copa_seca_pega_fogo_e_o_fogo_acaba() {
 
 #[test]
 fn chuva_molha_a_folha() {
-    for e in TODOS {
+    for e in especies() {
         let mut c = cena(Some(e), 0.1, 0.0);
         c.sim.bounds = Some(Aabb::new(
             Vec3::new(-6.0, -1.0, -6.0),
@@ -323,7 +331,7 @@ fn parado_dorme_inteiro() {
     rodar(&mut vazia, 1.0);
     let sem = passo(&mut vazia);
     // o carvalho, para comparar
-    for e in TODOS.into_iter().chain([TreeSpecies::Carvalho]) {
+    for e in especies().into_iter().chain([TreeSpecies::Carvalho]) {
         let mut c = cena(Some(e), 0.0, 3.0);
         if e == TreeSpecies::Carvalho
             && let EntityKind::Gerador {

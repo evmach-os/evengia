@@ -2,7 +2,7 @@
 //! e mesma ordem de saída, para a tira encolher e crescer inteira.
 
 use super::{Galho, Jeito, Massa, TreeParams, TreeSpecies, Vec3, perpendicular, quanto_balanca};
-use crate::gpu::arvores::{CAMADA_ARBUSTOS, arbustos};
+use crate::gpu::arvores::{CAMADA_ARBUSTOS, CAMADA_LISA, arbustos};
 use crate::scene::{Juntas, VisualMesh, VisualMeshKind, VisualVertex};
 use sim_core::DetRng;
 use std::f32::consts::TAU;
@@ -22,12 +22,12 @@ const ENTERRA: f32 = 0.1;
 pub(super) fn jeito(e: TreeSpecies) -> Jeito {
     let v = Vec3::new;
     let (casca, folha) = match e {
-        TreeSpecies::Samambaia => ([v(1.6, 4.2, 1.6); 3], v(1.15, 0.62, 0.9)),
+        TreeSpecies::Samambaia => ([v(3.0, 6.6, 3.2); 3], v(1.15, 0.62, 0.9)),
         TreeSpecies::Azaleia => (
             [v(2.6, 3.2, 4.0), v(2.4, 3.0, 3.6), v(1.9, 2.8, 2.6)],
             v(1.0, 0.42, 1.0),
         ),
-        TreeSpecies::Lavanda => ([v(1.5, 3.0, 3.0); 3], v(2.9, 0.72, 3.7)),
+        TreeSpecies::Lavanda => ([v(2.2, 5.2, 4.4); 3], v(2.0, 0.64, 2.9)),
         TreeSpecies::Cotoneaster => (
             [v(1.5, 1.6, 2.1), v(1.5, 1.6, 2.1), v(1.3, 1.3, 1.6)],
             v(0.95, 0.4, 0.95),
@@ -49,7 +49,7 @@ pub(super) fn jeito(e: TreeSpecies) -> Jeito {
             v(1.3, 0.52, 1.1),
         ),
         TreeSpecies::Bambu => (
-            [v(2.0, 4.6, 1.8), v(2.0, 5.2, 1.7), v(2.0, 4.6, 1.6)],
+            [v(3.6, 7.8, 3.0), v(3.6, 8.8, 3.0), v(3.4, 8.0, 2.9)],
             v(1.95, 0.66, 1.1),
         ),
         _ => (
@@ -58,8 +58,11 @@ pub(super) fn jeito(e: TreeSpecies) -> Jeito {
         ),
     };
     Jeito {
-        // casca lisa, com riscos
-        camada: 2,
+        camada: match e {
+            // casca lisa, com riscos
+            TreeSpecies::Azaleia | TreeSpecies::Aveleira => 2,
+            _ => CAMADA_LISA,
+        },
         pe: 0.0,
         casca,
         folha,
@@ -175,8 +178,13 @@ impl<F: Fn(Vec3) -> Option<u32>> Copa<'_, F> {
                     b + sb * (lb * 0.5),
                     b - sb * (lb * 0.5),
                 ],
-                normais: [na - sa * abre, na + sa * abre, nb + sb * abre, nb - sb * abre]
-                    .map(|v| v.normalize_or(Vec3::Y)),
+                normais: [
+                    na - sa * abre,
+                    na + sa * abre,
+                    nb + sb * abre,
+                    nb - sb * abre,
+                ]
+                .map(|v| v.normalize_or(Vec3::Y)),
                 v: [k as f32 / n as f32, (k + 1) as f32 / n as f32],
                 u,
                 tom,
@@ -500,7 +508,8 @@ impl<F: Fn(Vec3) -> Option<u32>> Copa<'_, F> {
                 }
                 let pe = a.lerp(z, q);
                 let sobe = Vec3::Y * self.g.range_f32(-0.1, 0.3);
-                let dir = d * 0.7 + em_volta(d, volta) * (r.abre * self.g.range_f32(0.6, 1.1)) + sobe;
+                let dir =
+                    d * 0.7 + em_volta(d, volta) * (r.abre * self.g.range_f32(0.6, 1.1)) + sobe;
                 let comp = self.g.range_f32(r.comp.0, r.comp.1);
                 let camada = self.g.below(2);
                 let luz = self.luz(pe, 0.64);
@@ -528,8 +537,8 @@ const FLOR: u32 = arbustos::POR_ESPECIE - 1;
 
 fn lavanda<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f32, flor: f32) {
     let r = AoLongo {
-        passo: 0.028,
-        comp: (0.055, 0.085),
+        passo: 0.017,
+        comp: (0.07, 0.105),
         larg: 0.72,
         cai: 0.1,
         abre: 0.75,
@@ -543,7 +552,10 @@ fn lavanda<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: 
         let d = (fim - antes).normalize_or(Vec3::Y);
         if !com_espiga {
             c.buque((fim, d), 3, &r, 0.7);
-        } else if c.g.next_f32() < 0.12 + 1.5 * flor {
+        } else if c.g.next_f32() >= 0.15 + 1.5 * flor {
+            // ainda em botão: a haste acaba em folha
+            c.buque((fim, d), 1, &r, 0.9);
+        } else {
             let alto = c.g.range_f32(0.052, 0.082);
             let tom = Vec3::new(0.115, 0.082, 0.19) * c.g.range_f32(0.75, 1.2);
             let giro = c.g.range_f32(0.0, TAU);
@@ -552,7 +564,12 @@ fn lavanda<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: 
             // duas lâminas em cruz: a espiga é roliça de qualquer lado
             let duas: Option<Vec<Pedaco>> = [0.0, TAU / 4.0]
                 .iter()
-                .map(|a| Some(c.lamina(&pontos, em_volta(d, giro + a), [0.0, 1.0], tom)?.remove(0)))
+                .map(|a| {
+                    Some(
+                        c.lamina(&pontos, em_volta(d, giro + a), [0.0, 1.0], tom)?
+                            .remove(0),
+                    )
+                })
                 .collect();
             if let Some(v) = duas {
                 c.juntar(pe, v, 1, FLOR);
@@ -561,7 +578,12 @@ fn lavanda<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: 
     }
 }
 
-fn cotoneaster<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f32, flor: f32) {
+fn cotoneaster<F: Fn(Vec3) -> Option<u32>>(
+    c: &mut Copa<F>,
+    galhos: &[Galho],
+    vico: f32,
+    flor: f32,
+) {
     let r = AoLongo {
         passo: 0.026,
         comp: (0.05, 0.075),
@@ -603,7 +625,7 @@ fn buxo<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f32
         if !ponta {
             continue;
         }
-        let n = 3 + (2.6 * vico * c.g.range_f32(0.5, 1.0)) as u32;
+        let n = 4 + (3.4 * vico * c.g.range_f32(0.5, 1.0)) as u32;
         c.buque((fim, d), n, &r, 0.58);
         // brotação nova, verde-clara, mais em cima
         let alto = c.luz(fim, 0.0);
@@ -612,15 +634,20 @@ fn buxo<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f32
             let comp = c.g.range_f32(0.045, 0.062);
             let cara = em_volta(d, c.g.range_f32(0.0, TAU));
             let pe = fim + d * 0.02;
-            c.tira(&[(pe, comp * 0.8), (pe + d * comp, comp * 0.8)], cara, FLOR, tom);
+            c.tira(
+                &[(pe, comp * 0.8), (pe + d * comp, comp * 0.8)],
+                cara,
+                FLOR,
+                tom,
+            );
         }
     }
 }
 
 fn alecrim<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f32, flor: f32) {
     let r = AoLongo {
-        passo: 0.036,
-        comp: (0.058, 0.092),
+        passo: 0.027,
+        comp: (0.06, 0.095),
         larg: 0.7,
         cai: 0.1,
         abre: 0.6,
@@ -642,7 +669,12 @@ fn alecrim<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: 
             let tom = Vec3::splat(0.17) * c.g.range_f32(0.8, 1.2);
             let cara = em_volta(d, c.g.range_f32(0.0, TAU));
             let pe = fim - d * 0.02;
-            c.tira(&[(pe, comp * 0.75), (pe + d * comp, comp * 0.75)], cara, FLOR, tom);
+            c.tira(
+                &[(pe, comp * 0.75), (pe + d * comp, comp * 0.75)],
+                cara,
+                FLOR,
+                tom,
+            );
         }
     }
 }
@@ -699,14 +731,26 @@ fn hibisco<F: Fn(Vec3) -> Option<u32>>(
                     (centro + (cara * 0.42 + fora * 0.42) * tam, larg),
                     (centro + (cara * 0.4 + fora * 1.02) * tam, larg),
                 ];
-                flor.extend(c.lamina(&pontos, cara, [0.0, arbustos::PETALA], tom).into_iter().flatten());
+                flor.extend(
+                    c.lamina(&pontos, cara, [0.0, arbustos::PETALA], tom)
+                        .into_iter()
+                        .flatten(),
+                );
             }
             let cai = (cara - Vec3::Y * 0.25).normalize_or(cara);
             let meio = centro + cara * (tam * 0.6);
-            let coluna = [(centro, 0.022), (meio, 0.022), (meio + cai * (tam * 0.6), 0.022)];
+            let coluna = [
+                (centro, 0.022),
+                (meio, 0.022),
+                (meio + cai * (tam * 0.6), 0.022),
+            ];
             let ouro = Vec3::new(0.3, 0.24, 0.2);
             let faixa = [arbustos::PETALA, 1.0];
-            flor.extend(c.lamina(&coluna, em_volta(cara, giro), faixa, ouro).into_iter().flatten());
+            flor.extend(
+                c.lamina(&coluna, em_volta(cara, giro), faixa, ouro)
+                    .into_iter()
+                    .flatten(),
+            );
             if flor.len() == 12 {
                 c.juntar(centro, flor, 2, FLOR);
             }
@@ -732,11 +776,12 @@ fn sabugueiro<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vic
         c.vestir(b, (if b.ordem == 0 { 0.3 } else { 0.1 }, 1.0), vigor, &r);
         c.buque((fim, d), 1 + u32::from(b.ordem < 2), &r, 0.66);
         let alto = c.luz(fim, 0.0);
-        if b.ordem > 0 && c.g.next_f32() < flor * 0.75 * (alto - 0.25).max(0.0) {
+        if b.ordem > 0 && c.g.next_f32() < flor * 1.5 * (alto - 0.25).max(0.0) {
             let cara = Vec3::Y + d * 0.45;
             let tam = c.g.range_f32(0.12, 0.19);
             let tom = Vec3::splat(0.225) * c.g.range_f32(0.85, 1.12);
-            c.flor(fim + Vec3::Y * c.g.range_f32(0.05, 0.09), cara, tam, tom);
+            let sobe = c.g.range_f32(0.05, 0.09);
+            c.flor(fim + Vec3::Y * sobe, cara, tam, tom);
         }
     }
 }
@@ -763,7 +808,12 @@ fn bambu<F: Fn(Vec3) -> Option<u32>>(c: &mut Copa<F>, galhos: &[Galho], vico: f3
             let tom = Vec3::new(0.2, 0.18, 0.12) * c.g.range_f32(0.8, 1.15);
             let cara = em_volta(baixo, c.g.range_f32(0.0, TAU));
             let meio = b.pontos[1];
-            c.tira(&[(meio, comp * 0.8), (meio + baixo * comp, comp * 0.8)], cara, FLOR, tom);
+            c.tira(
+                &[(meio, comp * 0.8), (meio + baixo * comp, comp * 0.8)],
+                cara,
+                FLOR,
+                tom,
+            );
         }
     }
 }

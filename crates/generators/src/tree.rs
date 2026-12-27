@@ -209,7 +209,7 @@ impl Traits {
             bark_frac: 0.08,
             wood: "madeira",
             // ramo verde: quem pisa na touceira o empurra para muito longe do pé, e ele volta
-            break_strain: 30.0,
+            break_strain: 60.0,
         }
     }
 }

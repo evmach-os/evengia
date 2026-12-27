@@ -31,8 +31,10 @@ pub(crate) const CAMADA_FIBRA: u32 = 4;
 /// Níveis de uma camada, do maior para o menor (RGBA8).
 type Niveis = Vec<Vec<u8>>;
 
+/// Casca lisa dos arbustos de haste verde ou fina: só fios em pé, sem mancha.
+pub(crate) const CAMADA_LISA: u32 = CAMADA_FIBRA + 1;
 /// Quantas cascas há.
-const CASCAS: u32 = CAMADA_FIBRA + 1;
+const CASCAS: u32 = CAMADA_LISA + 1;
 
 static FOLHAS: [OnceLock<Niveis>; CAMADAS_DE_FOLHA as usize] =
     [const { OnceLock::new() }; CAMADAS_DE_FOLHA as usize];
@@ -74,11 +76,15 @@ fn camadas(e: TreeSpecies) -> (Range<u32>, Range<u32>) {
         TreeSpecies::Carvalho => (0..2, 0..1),
         TreeSpecies::Pinheiro => (2..4, 1..2),
         TreeSpecies::Betula => (4..6, 2..3),
-        TreeSpecies::Coqueiro => (6..7, CAMADA_ESTIPE..CASCAS),
+        TreeSpecies::Coqueiro => (6..7, CAMADA_ESTIPE..CAMADA_LISA),
         e => {
             let k = e as u32 - TreeSpecies::Samambaia as u32;
             let k = CAMADA_ARBUSTOS + k * arbustos::POR_ESPECIE;
-            (k..k + arbustos::POR_ESPECIE, 2..3)
+            let casca = match e {
+                TreeSpecies::Azaleia | TreeSpecies::Aveleira => 2,
+                _ => CAMADA_LISA,
+            };
+            (k..k + arbustos::POR_ESPECIE, casca..casca + 1)
         }
     }
 }
@@ -579,6 +585,11 @@ fn relevo_da_casca(especie: u32, p: Vec2) -> (f32, f32) {
             let mancha = smooth(0.62, 0.85, fbm(p, 5, 5, 3, 107));
             (0.42 + 0.45 * fio, mancha * 0.35)
         }
+        CAMADA_LISA => {
+            let fio = fbm(p, 22, 2, 3, 113);
+            let leve = fbm(p, 4, 3, 3, 127);
+            (0.5 + 0.22 * fio + 0.12 * leve, 0.0)
+        }
         // bétula: lisa e clara, riscos deitados e fendas escuras
         _ => {
             let mut mancha = 0.0f32;
@@ -611,7 +622,7 @@ fn casca(especie: u32) -> Niveis {
             relevo_da_casca(especie, p)
         })
         .collect();
-    let forca = [7.0, 5.0, 2.0, 4.5, 3.0][especie as usize];
+    let forca = [7.0, 5.0, 2.0, 4.5, 3.0, 1.6][especie as usize];
     let em = |x: usize, y: usize| pontos[(y % n) * n + x % n].0;
     let mut px: Vec<[f32; 4]> = (0..n * n)
         .map(|k| {

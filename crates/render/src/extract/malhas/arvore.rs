@@ -334,6 +334,8 @@ struct Tubo<'a> {
     aneis: u32,
     chao: f32,
     alto: f32,
+    /// Haste fina ou verde: sem o musgo que o tronco tem no pé.
+    limpa: bool,
 }
 
 /// Quanto o ponto a esta altura balança ([`arvore.wgsl`], `balanco`).
@@ -443,6 +445,12 @@ impl Tubo<'_> {
                     let volta = w * ang.cos() - u * ang.sin();
                     let normal = fora - volta * (da / raio.max(1e-4)) - d * ds;
                     let pos = c + fora * raio;
+                    let sobre_o_pe = pos.y - self.chao;
+                    let sem_musgo = if self.limpa && sobre_o_pe > 0.02 {
+                        10.0
+                    } else {
+                        0.0
+                    };
                     m.v.push(VisualVertex {
                         position: pos.to_array(),
                         normal: normal.normalize_or(fora).to_array(),
@@ -451,7 +459,7 @@ impl Tubo<'_> {
                             s / ladrilho,
                             quanto_balanca(pos.y - self.chao, self.alto),
                         ],
-                        color: [1.0, 1.0, 1.0, pos.y - self.chao],
+                        color: [1.0, 1.0, 1.0, sobre_o_pe + sem_musgo],
                         params: [1.0, 0.0, 0.0, self.camada as f32],
                         state: [0.0; 2],
                     });
@@ -711,6 +719,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             .collect()
     };
 
+    let limpa = jeito.camada == crate::gpu::arvores::CAMADA_LISA;
     // ---- madeira
     let muitos = total > 4000;
     let madeira = std::array::from_fn(|n| {
@@ -734,6 +743,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
                 aneis,
                 chao,
                 alto,
+                limpa,
             }
             .montar(&mut m);
         }
@@ -758,6 +768,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
                     aneis: 1,
                     chao,
                     alto,
+                    limpa,
                 }
                 .montar(&mut m);
             }
@@ -785,6 +796,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             aneis: 1,
             chao,
             alto,
+            limpa,
         }
         .montar(&mut vara);
     }

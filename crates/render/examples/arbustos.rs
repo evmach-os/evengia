@@ -123,14 +123,20 @@ fn medir() -> Result<(), Erro> {
         v.sort_by(f64::total_cmp);
         v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
     };
-    println!("{vertices} vértices nos arbustos, {} quadros medidos", tempos[1].len());
+    println!(
+        "{vertices} vértices nos arbustos, {} quadros medidos",
+        tempos[1].len()
+    );
     for (nome, f) in [
         ("total", (|t| t.total()) as fn(&render::TempoEtapas) -> f64),
         ("sombras", |t| t.sombras),
         ("opaca", |t| t.opaca),
     ] {
         let [sem, com] = [0, 1].map(|q| meio(tempos[q].iter().map(f).collect()));
-        println!("{nome}: sem {sem:.3} ms, com {com:.3} ms, arbustos {:.3} ms", com - sem);
+        println!(
+            "{nome}: sem {sem:.3} ms, com {com:.3} ms, arbustos {:.3} ms",
+            com - sem
+        );
     }
     let [sem, com] = extrair.map(meio);
     println!("extração na CPU: sem {sem:.2} ms, com {com:.2} ms");

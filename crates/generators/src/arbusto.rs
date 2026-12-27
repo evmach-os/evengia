@@ -151,11 +151,11 @@ fn samambaia(m: &mut Muda, alto: f32, vico: f32) {
             .extend(fins.iter().skip(1).step_by(2).map(|f| f.0));
     }
     // a viçosa fecha o miolo: frondes de várias idades, quanto mais novas mais curtas e em pé
-    let novas = (24.0 * (2.0 * vico - 1.0).max(0.0)) as u32;
+    let novas = (46.0 * (2.0 * vico - 1.0).max(0.0)) as u32;
     for k in 0..novas {
         volta += AUREO + m.g.range_f32(-0.35, 0.35);
         let idade = m.g.next_f32();
-        let (pe, dir) = saida(volta, m.g.range_f32(0.0, 0.05), 0.05 + 0.5 * idade);
+        let (pe, dir) = saida(volta, m.g.range_f32(0.0, 0.05), 0.04 + 0.62 * idade);
         let vira = -0.3 - 0.6 * idade + m.g.range_f32(-0.15, 0.15);
         let comp = alto * (0.62 + 0.62 * idade) * m.g.range_f32(0.9, 1.1);
         let fins = m.crescer(&Eixo {
@@ -174,7 +174,7 @@ fn samambaia(m: &mut Muda, alto: f32, vico: f32) {
             .leaf_tips
             .extend(fins.iter().skip(1).step_by(2).map(|f| f.0));
     }
-    for k in 0..(novas / 4).min(6) {
+    for k in 0..(novas / 6).min(7) {
         broto_enrolado(m, alto, n + novas + k);
     }
 }
@@ -327,8 +327,8 @@ fn touceira(
 
 /// Almofada de hastes finas: embaixo as folhas, em cima o pedúnculo nu com a espiga.
 fn lavanda(m: &mut Muda, alto: f32, vico: f32) {
-    let n = (m.g.range_f32(46.0, 60.0) * (0.4 + 0.6 * vico)) as u32;
-    touceira(m, n, 0.075, 0.95, |m, k, fora, (pe, dir)| {
+    let n = (m.g.range_f32(96.0, 118.0) * (0.4 + 0.6 * vico)) as u32;
+    touceira(m, n, 0.09, 1.0, |m, k, fora, (pe, dir)| {
         // um terço são ramos novos, só de folha
         let comp = alto
             * if k % 3 == 2 {
@@ -340,22 +340,24 @@ fn lavanda(m: &mut Muda, alto: f32, vico: f32) {
             pe,
             dir,
             comp,
-            raio: 0.0021,
-            afina: 0.45,
+            raio: 0.0016,
+            afina: 0.35,
             vira: 0.75 * fora,
             torto: 0.035,
             trechos: if k % 3 == 2 { 3 } else { 5 },
             ordem: 0,
             caule: k,
         });
-        m.out.leaf_tips.extend(fins.iter().skip(1).step_by(2).map(|f| f.0));
+        m.out
+            .leaf_tips
+            .extend(fins.iter().skip(1).step_by(2).map(|f| f.0));
     });
 }
 
 /// Rasteiro: varas que se arqueiam para fora e deitam, com raminhos dos dois lados, como espinha de peixe.
 fn cotoneaster(m: &mut Muda, alto: f32, vico: f32) {
     let n = 11 + m.g.below(5);
-    touceira(m, n, 0.06, 0.95, |m, k, fora, (pe, dir)| {
+    touceira(m, n, 0.06, 1.2, |m, k, fora, (pe, dir)| {
         let comp = alto * m.g.range_f32(1.2, 2.1) * (0.65 + 0.4 * fora);
         let fins = m.crescer(&Eixo {
             pe,
@@ -363,7 +365,7 @@ fn cotoneaster(m: &mut Muda, alto: f32, vico: f32) {
             comp,
             raio: 0.0052,
             afina: 0.7,
-            vira: -0.75 * fora,
+            vira: -0.6 * fora,
             torto: 0.05,
             trechos: 9,
             ordem: 0,
@@ -419,9 +421,9 @@ fn buxo(m: &mut Muda, alto: f32, vico: f32) {
         vira: 0.3,
         torto: 0.08,
     };
-    let n = 9 + m.g.below(4);
-    touceira(m, n, 0.09, 1.0, |m, k, fora, onde| {
-        let comp = alto * m.g.range_f32(0.2, 0.33) * (1.05 - 0.15 * fora);
+    let n = 14 + m.g.below(5);
+    touceira(m, n, 0.12, 1.12, |m, k, fora, onde| {
+        let comp = alto * m.g.range_f32(0.16, 0.32) * (1.05 - 0.12 * fora);
         let raio = 0.011 * alto.sqrt();
         forquilha(m, onde, comp, raio, (0, k), vico, &f);
     });
@@ -513,11 +515,12 @@ fn bambu(m: &mut Muda, alto: f32, vico: f32) {
     touceira(m, n, 0.36, 0.2, |m, k, fora, (pe, dir)| {
         let porte = m.g.range_f32(0.55, 1.1);
         let nos = 11 + (4.0 * porte) as u32;
+        let raio = 0.0125 * porte.sqrt() * m.g.range_f32(0.8, 1.1);
         let fins = m.crescer(&Eixo {
             pe,
             dir,
             comp: alto * porte,
-            raio: 0.0125 * porte.sqrt() * m.g.range_f32(0.8, 1.1),
+            raio,
             afina: 0.7,
             vira: -0.28 - 0.35 * fora,
             torto: 0.018,
