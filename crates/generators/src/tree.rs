@@ -45,6 +45,12 @@ pub enum TreeSpecies {
     /// Coqueiro (Cocos nucifera): estipe curvo sem galhos e uma coroa de folhas longas. Só como
     /// `arvore_cenario`: não tem forma em partículas.
     Coqueiro,
+    /// Samambaia: coroa de frondes arqueadas que sai do chão, de 40 a 60 cm.
+    Samambaia,
+    /// Azaleia (Rhododendron simsii): arbusto baixo e largo, coberto de flores, de 1 a 1,4 m.
+    Azaleia,
+    /// Aveleira (Corylus avellana): muitas varas de uma cepa só, de 2,5 a 3,8 m.
+    Aveleira,
 }
 
 /// Parâmetros da árvore (RON).
@@ -85,6 +91,10 @@ pub struct TreeParams {
     pub fratura_grupos: bool,
     /// Deformação de quebra das ligações de madeira (`None` = padrão da espécie).
     pub deformacao_quebra: Option<f32>,
+    /// Viço, 0..1 (só arbustos): menos viço, menos galhos e folhas, e mais folha seca.
+    pub vico: f32,
+    /// Floração, 0..1 (só arbustos): quanto há de flor ou de fruto.
+    pub floracao: f32,
 }
 
 /// Divisão da madeira em grupos de shape matching. Cada partícula fica em no máximo um grupo;
@@ -128,6 +138,8 @@ impl Default for TreeParams {
             rigidez_grupos: 0.9,
             fratura_grupos: false,
             deformacao_quebra: None,
+            vico: 1.0,
+            floracao: 0.5,
         }
     }
 }
@@ -156,6 +168,35 @@ struct Traits {
     bark_frac: f32,
     wood: &'static str,
     break_strain: f32,
+}
+
+impl Traits {
+    /// Altura adulta (m), quanto dela cresce por ano e diâmetro dos caules maiores (m).
+    fn de_arbusto(h_max: f32, k_h: f32, d_max: f32) -> Self {
+        Self {
+            h_max,
+            k_h,
+            p_h: 1.0,
+            d_max,
+            k_d: k_h,
+            excurrent: false,
+            crown_base: 0.0,
+            crown_ratio: 0.0,
+            branch_angle: 0.0,
+            whorl: 0,
+            divergence: 137.5,
+            internode: 0.2,
+            radius_ratio: 0.0,
+            length_ratio: 0.0,
+            tropism: 0.0,
+            max_order: 0,
+            years_per_order: 1.0,
+            bark_min: 0.001,
+            bark_frac: 0.08,
+            wood: "madeira",
+            break_strain: 0.6,
+        }
+    }
 }
 
 impl TreeSpecies {
@@ -254,7 +295,19 @@ impl TreeSpecies {
                 wood: "madeira",
                 break_strain: 0.6,
             },
+            // nos arbustos só a altura, a grossura dos caules e a casca contam: a forma é a de `arbusto`
+            TreeSpecies::Samambaia => Traits::de_arbusto(0.5, 0.6, 0.012),
+            TreeSpecies::Azaleia => Traits::de_arbusto(1.2, 0.18, 0.024),
+            TreeSpecies::Aveleira => Traits::de_arbusto(3.3, 0.16, 0.055),
         }
+    }
+
+    /// Tem vários caules saindo do chão, sem tronco.
+    pub fn arbusto(self) -> bool {
+        matches!(
+            self,
+            TreeSpecies::Samambaia | TreeSpecies::Azaleia | TreeSpecies::Aveleira
+        )
     }
 
     /// Tem forma em partículas (gerador `arvore`); sem ela, só serve de `arvore_cenario`.
@@ -487,7 +540,9 @@ pub fn grow_tree(params: &TreeParams) -> Result<TreeSkeleton, GenError> {
     let sp = params.especie;
     let t = sp.traits();
     let age = params.idade_anos;
-    let h = sp.height_at_age(age).max(0.3);
+    let h = sp
+        .height_at_age(age)
+        .max(if sp.arbusto() { 0.12 } else { 0.3 });
     let dbh = sp.dbh_at_age(age).max(0.01);
     let max_order = (1 + (age / t.years_per_order) as u32).min(t.max_order);
     let mut skel = TreeSkeleton {
@@ -497,6 +552,10 @@ pub fn grow_tree(params: &TreeParams) -> Result<TreeSkeleton, GenError> {
     };
     if sp == TreeSpecies::Coqueiro {
         estipe(&mut skel, params);
+        return Ok(skel);
+    }
+    if sp.arbusto() {
+        crate::arbusto::crescer(&mut skel, params, h);
         return Ok(skel);
     }
     let seed = params.seed ^ ((sp as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -746,8 +805,11 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
     params.especie.exigir_particulas()?;
     let skel = grow_tree(params)?;
     let t = params.especie.traits();
+    let arbusto = params.especie.arbusto();
     let spacing = if params.espacamento > 0.0 {
         params.espacamento
+    } else if arbusto {
+        (skel.target_height * 0.022).clamp(0.025, 0.07)
     } else {
         (skel.dbh / 5.0).clamp(0.03, 0.15)
     };
@@ -805,10 +867,16 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
             .flat_map(|o| [o, [-o[0], -o[1], -o[2]]])
             .filter(|o| !plane || o[2] == 0)
             .collect();
+        // as pontas de um arbusto são muitas e perto umas das outras
+        let por_ponta = if arbusto {
+            params.folhas_por_ponta.div_ceil(3)
+        } else {
+            params.folhas_por_ponta
+        };
         for tip in &skel.leaf_tips {
             let start = b.cell_of(*tip + seg_off);
             let mut cluster = vec![start];
-            for _ in 0..params.folhas_por_ponta {
+            for _ in 0..por_ponta {
                 for _attempt in 0..4 {
                     let base = cluster[rng.below(cluster.len() as u32) as usize];
                     let o = offsets[rng.below(offsets.len() as u32) as usize];
@@ -877,7 +945,8 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
     // ligações do pé, poucas partículas leves seguravam a árvore inteira, e ela tombava sozinha.
     // Por isso esse grupo se divide quando o tronco é cortado; sem isso, o corte não derrubaria nada.
     if params.agrupamento != TreeGrouping::Nenhum {
-        let stiffness = params.rigidez_grupos;
+        // o arbusto cede a quem passa por dentro e volta
+        let stiffness = params.rigidez_grupos * if arbusto { 0.35 } else { 1.0 };
         let mut anchored = vec![false; asset.particles.len()];
         for &k in &asset.anchors {
             anchored[k as usize] = true;

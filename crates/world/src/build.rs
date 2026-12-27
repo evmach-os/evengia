@@ -1202,7 +1202,8 @@ fn build_generator(
         }
         ARVORE_CENARIO => {
             let p: TreeParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
-            if params.get_bool("colisor", true) {
+            // o arbusto não segura ninguém: quem passa abre caminho
+            if params.get_bool("colisor", !p.especie.arbusto()) {
                 out.colisores.push(StaticCollider {
                     shape: tronco_de_cenario(&p, &e.transform).map_err(|m| gen_err(&e.id, m))?,
                     material: (ctx.registry).id(p.material_casca.as_deref().unwrap_or("casca")),

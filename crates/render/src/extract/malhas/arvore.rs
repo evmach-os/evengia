@@ -7,6 +7,7 @@
 //! - **Distância**: os cartões têm uma ordem de saída; o shader encolhe os que saem e aumenta os que ficam, e
 //!   a malha só troca por uma menor depois que os que faltam nela já sumiram.
 
+mod arbusto;
 pub(super) mod coqueiro;
 
 use super::fnv;
@@ -159,6 +160,8 @@ pub(super) struct Arvore {
     /// Espaçamento das partículas, m; também a menor distância entre âncoras que diz a direção de um segmento.
     pub passo: f32,
     limites: Aabb,
+    /// Galhos de poucos centímetros: a diferença de uma partícula não conta como galho partido.
+    miudo: bool,
 }
 
 /// O que a copa e a casca têm de próprio em cada espécie.
@@ -202,7 +205,16 @@ fn jeito(e: TreeSpecies) -> Jeito {
             cartao: 0.25,
             arco: 0.1,
         },
+        e => arbusto::jeito(e),
     }
+}
+
+/// Camada de flor, fruto ou fronde seca. A mesma `e_flor` de `arvore.wgsl`.
+fn e_flor(camada: f32) -> bool {
+    use crate::gpu::arvores::{CAMADA_ARBUSTOS, arbustos::POR_ESPECIE};
+    (camada as u32)
+        .checked_sub(CAMADA_ARBUSTOS)
+        .is_some_and(|k| k % POR_ESPECIE == POR_ESPECIE - 1)
 }
 
 /// Malha em montagem.
@@ -519,7 +531,8 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let passo = t.spacing * escala;
     let jeito = jeito(p.especie);
     let semente = semente_de(p.seed, xf.translation);
-    let galhos = galhos_de(&vis, xf, escala);
+    let mut galhos = galhos_de(&vis, xf, escala);
+    let e_arbusto = p.especie.arbusto();
     let tronco = galhos.first()?;
     let chao = tronco.pontos[0].y;
     let topo = galhos
@@ -527,6 +540,10 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         .flat_map(|g| &g.pontos)
         .fold(chao, |m, q| m.max(q.y));
     let alto = (topo - chao).max(0.3);
+    let raio_do_tronco = tronco.raios[0];
+    if e_arbusto {
+        arbusto::enterrar(&mut galhos);
+    }
 
     // ---- segmentos: de onde saem, casca que dá a cor
     let nome_casca = p.material_casca.as_deref().unwrap_or("casca");
@@ -590,6 +607,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let mut folhas = Vec::new();
     let mut brotos = Vec::new();
     let mut cartoes = Vec::new();
+    let mut tiras = Vec::new();
     let mut extras = Vec::new();
     if !ids.is_empty() {
         let nas = Perto::nova(&repouso, ids.iter().copied(), passo * 3.0);
@@ -612,29 +630,38 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         }));
         let dona = |q: Vec3| nas.achar(q, 12).and_then(|k| indice.get(&k).copied());
         let mut g = DetRng::new(semente ^ 0xC09A);
-        brotar(
-            p.especie,
-            &galhos,
-            &segmentos,
-            (chao, alto),
-            &mut g,
-            dona,
-            &mut brotos,
-        );
-        if p.especie == TreeSpecies::Carvalho && alto < ALTO_DO_NOVO {
-            extras = erguer(&galhos, (chao, alto), &mut g, dona, &mut brotos);
+        if e_arbusto {
+            tiras = arbusto::copa(p, &galhos, (chao, alto), &mut g, dona);
+        } else {
+            brotar(
+                p.especie,
+                &galhos,
+                &segmentos,
+                (chao, alto),
+                &mut g,
+                dona,
+                &mut brotos,
+            );
+            if p.especie == TreeSpecies::Carvalho && alto < ALTO_DO_NOVO {
+                extras = erguer(&galhos, (chao, alto), &mut g, dona, &mut brotos);
+            }
+            cartoes = encartar(
+                p.especie,
+                &jeito,
+                &mut brotos,
+                &repouso,
+                &folhas,
+                (chao, alto),
+                &mut g,
+            );
         }
-        cartoes = encartar(
-            p.especie,
-            &jeito,
-            &mut brotos,
-            &repouso,
-            &folhas,
-            (chao, alto),
-            &mut g,
-        );
     }
-    let copa = if cartoes.is_empty() {
+    let copa = if !tiras.is_empty() {
+        CORTES
+            .iter()
+            .map(|&corte| arbusto::malha(&tiras, corte, total as u32 * 2))
+            .collect()
+    } else if cartoes.is_empty() {
         Vec::new()
     } else {
         CORTES
@@ -654,8 +681,8 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             Tubo {
                 pontos: &g.pontos,
                 raios: &g.raios,
-                segs: &g.segs,
-                tronco: g.ordem == 0,
+                segs: &g.segs[..arbusto::trechos_com_haste(p.especie, g.segs.len())],
+                tronco: g.ordem == 0 && !e_arbusto,
                 arco: if g.ordem == 0 { 0.0 } else { jeito.arco },
                 pe: jeito.pe,
                 camada: jeito.camada,
@@ -695,7 +722,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         m.pronta(VisualMeshKind::Tronco)
     });
     let mut vara = Massa::default();
-    let grosso = tronco.raios[0] * 0.3;
+    let grosso = raio_do_tronco * 0.3;
     for g in (galhos.iter().chain(&extras)).filter(|g| g.ordem == 0 || g.raios[0] > grosso) {
         Tubo {
             pontos: &g.pontos,
@@ -736,6 +763,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         repouso,
         passo,
         limites,
+        miudo: e_arbusto,
     })
 }
 
@@ -864,7 +892,7 @@ fn brotar(
     let densidade = match especie {
         TreeSpecies::Carvalho => 13.0,
         TreeSpecies::Pinheiro => 21.0,
-        TreeSpecies::Betula | TreeSpecies::Coqueiro => 12.0,
+        _ => 12.0,
     };
     // galho comprido de árvore adulta: brotos maiores, não mais brotos
     let porte = (alto / 5.0).sqrt().clamp(0.25, 1.4);
@@ -923,7 +951,7 @@ fn brotar(
                             )
                         }
                     }
-                    TreeSpecies::Betula | TreeSpecies::Coqueiro => (
+                    _ => (
                         // raminhos finos e compridos que pendem
                         d * 0.3 + fora * 0.45 - Vec3::Y * g.range_f32(0.6, 1.4),
                         g.range_f32(0.28, 0.62),
@@ -1037,7 +1065,7 @@ fn encartar(
                     let q = Quat::from_axis_angle(s, k as f32 * 1.2 + g.range_f32(-0.4, 0.4));
                     (s, q * lado0)
                 }
-                TreeSpecies::Betula | TreeSpecies::Coqueiro => {
+                _ => {
                     let s = (b.dir * 0.6 - Vec3::Y * 0.6 + vira * 0.3).normalize_or(-Vec3::Y);
                     (s, Vec3::new(g.normal(), 0.25, g.normal()))
                 }
@@ -1181,8 +1209,11 @@ impl Arvore {
             let mut v = m.vertices().to_vec();
             for (v, j) in v.iter_mut().zip(m.juntas()) {
                 let p = &poses[j.juntas[0] as usize];
-                for (c, k) in v.color.iter_mut().zip(p.cor).take(3) {
-                    *c *= k;
+                // flor e fruto têm cor própria
+                if m.kind() != VisualMeshKind::Copa || !e_flor(v.params[3]) {
+                    for (c, k) in v.color.iter_mut().zip(p.cor).take(3) {
+                        *c *= k;
+                    }
                 }
                 v.params[0] *= p.params[0];
             }
@@ -1357,7 +1388,8 @@ impl Arvore {
             let tb = xb - gb * rep(s.ancoras[1]);
             let (a, b) = (ga * s.a + ta, gb * s.b + tb);
             let estica = a.distance(b) / s.a.distance(s.b).max(1e-4);
-            if !(0.4..=1.8).contains(&estica) {
+            let folga = (a.distance(b) - s.a.distance(s.b)).abs() < self.passo * 1.5;
+            if !(0.4..=1.8).contains(&estica) && !(self.miudo && folga) {
                 out.ruins += 1;
                 out.poses.extend([Pose::escondida(); 2]);
                 continue;

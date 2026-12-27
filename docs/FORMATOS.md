@@ -332,7 +332,7 @@ Tipos (`kind`, `world::EntityKind`):
 | `mapa_alturas` | `material`, `nx`, `nz`, `celula` (1 m), `alturas` (`nx*nz`, linha a linha, x mais rápido) | colisor de alturas a partir da posição da entidade |
 | `bloco` | `material`, `tamanho` (vetor), `raio` (0.05), `fase` (`liquido`/`solido`/`gas`), `temperatura`, `umidade`, `velocidade`, `ligado`, `rigidez` (0.9), `quebra`, `rigido`, `fratura`, `importante` | retícula de partículas |
 | `terreno` | `parametros` (`generators::TerrainParams`: `tamanho`, `resolucao`, `origem`, `seed`, `oitavas`, `frequencia`, `lacunaridade`, `ganho`, `escala_altura`, `cristas`, `distorcao`, `rocha`, `camadas`, `leitos`: rios e bacias escavados, cada um com `pontos` (o `y` é o fundo), `larguras` do fundo e `margem`), `regiao_ativa` (`{"min": ..., "max": ...}`), `espacamento_solo`, `borda_cheia` (`false`; `true` enche também a rampa em volta da região, e o solo fica rente ao terreno, sem placa saltada), `material_solo` (material dos grãos no lugar do das camadas), `umidade` | colisor de alturas + solo granular em partículas só na região ativa |
-| `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas |
+| `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas. Também os arbustos (abaixo) |
 | `arvore_cenario` | os de `arvore`, mais `colisor` (padrão `true`: segura corpos e câmera pelo tronco; `false` = só desenho) | a mesma árvore só no desenho, sem partículas: balança com o vento, mas não corta, não queima e não cai. As de mesmos parâmetros partilham a malha: numa mata, poucas idades e sementes, e a variedade por giro e escala. Só aqui a `especie` aceita também `Coqueiro` (estipe curvo com anéis, folhas longas e cocos; valem `idade_anos`, `seed`, `folhas` e os materiais de casca e folha): na `arvore`, ela é erro no `validar` |
 | `mata` | `generators::mata::MataParams` (abaixo) | milhares de árvores de cenário numa entidade só, plantadas por semente numa área |
 | `rocha` | `generators::RockParams`: `tamanho`, `espacamento`, `seed`... | rocha rígida |
@@ -342,6 +342,19 @@ Tipos (`kind`, `world::EntityKind`):
 | `sdf` | `generators::SdfSpec` | forma SDF |
 | `spec` | `generators::GeneratorSpec` inteiro | qualquer gerador descrito em RON |
 | `arquivo` | `caminho` (`*.gen.ron` ou `*.sdf.ron`) | gerador lido de arquivo |
+
+**Arbustos.** São espécies da `arvore` e da `arvore_cenario`, com vários caules saindo do chão. Em partículas, a
+touceira se divide onde é cortada, e os galhos cedem mais que os de uma árvore. No cenário eles
+nascem sem `colisor` (ligue com `colisor: true`).
+
+| `especie` | porte adulto | flor ou fruto |
+| --- | --- | --- |
+| `Samambaia` | 0,5 m | não tem; as frondes de baixo secam |
+| `Azaleia` | 1,2 m | flor rosa, vermelha ou branca, conforme a semente |
+| `Aveleira` | 3,3 m | avelãs |
+
+`idade_anos` dá o porte, `seed` a forma, `vico` (0 a 1, padrão 1) quanto há de galho e folha, e `floracao` (0 a 1,
+padrão 0.5) quanto há de flor ou fruto. Os dois últimos só valem para arbustos.
 
 **Mata por área.** Uma `arvore_cenario` por árvore serve para um jardim; numa mata, a cena, o save e a
 abertura pagariam por entidade. O gerador `mata` guarda só a definição, e o plantio sai dela e do terreno da

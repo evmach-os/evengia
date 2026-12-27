@@ -72,6 +72,9 @@ fn aparencia(inp: AIn, out: ptr<function, AOut>) {
     (*out).params = vec3<f32>(inp.params.x * p.params.x, p.params.y, p.params.z);
     (*out).estado = p.estado.xy;
     (*out).camada = u32(inp.params.w + 0.5);
+    if (e_flor((*out).camada)) {
+        (*out).color = inp.color;
+    }
 }
 
 fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
@@ -81,6 +84,13 @@ fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
 
 // Camada dos folíolos do coqueiro (`CAMADA_FOLIOLOS` em `gpu/arvores.rs`).
 const FOLIOLOS: f32 = 6.0;
+// Primeira camada dos arbustos (`CAMADA_ARBUSTOS` em `gpu/arvores.rs`): três por espécie, a última de flor.
+const ARBUSTOS: u32 = 7u;
+
+// Flor, fruto e fronde seca têm cor própria, e não a da folha da planta.
+fn e_flor(camada: u32) -> bool {
+    return camada >= ARBUSTOS && (camada - ARBUSTOS) % 3u == 2u;
+}
 
 // Folha do coqueiro: malha inteira, sem cartões que saem. Aqui `params.z` é o quanto a folha cede (0 no pé, 1 na
 // ponta), `state2.y` vai de 1 no pé a 0 na ponta do folíolo, e `local` é o pé da folha.
@@ -108,7 +118,7 @@ fn ponto_da_folha_longa(inp: AIn, m: Afim, pe: vec3<f32>, vento: vec2<f32>) -> v
 fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let p = poses[inp.base + inp.juntas.x];
     let pe = afim_ponto(m, inp.local);
-    if (inp.params.w > FOLIOLOS - 0.5) {
+    if (abs(inp.params.w - FOLIOLOS) < 0.5) {
         return ponto_da_folha_longa(inp, m, pe, p.estado.zw);
     }
     let d = distance(pe, frame.camera_pos.xyz);

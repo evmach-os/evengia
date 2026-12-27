@@ -6,6 +6,8 @@ use sim_core::DetRng;
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
+pub(crate) mod arbustos;
+
 /// Lado das texturas, px.
 const LADO: usize = 512;
 
@@ -14,6 +16,9 @@ pub(crate) const RAMOS: u32 = 2;
 
 /// Camada dos folíolos do coqueiro. A mesma `FOLIOLOS` de `arvore.wgsl`.
 pub(crate) const CAMADA_FOLIOLOS: u32 = 3 * RAMOS;
+/// Primeira camada dos arbustos: três por espécie. A mesma `ARBUSTOS` de `arvore.wgsl`.
+pub(crate) const CAMADA_ARBUSTOS: u32 = CAMADA_FOLIOLOS + 1;
+const CAMADAS_DE_FOLHA: u32 = CAMADA_ARBUSTOS + arbustos::ESPECIES * arbustos::POR_ESPECIE;
 /// Folíolos lado a lado na imagem, que se repete.
 pub(crate) const FOLIOLOS_NA_IMAGEM: f32 = 8.0;
 /// Cascas do coqueiro: estipe com anéis, e a fibra da bainha e dos cocos.
@@ -46,10 +51,12 @@ fn desenhos() -> &'static Desenhos {
 
 fn desenhar() -> Desenhos {
     std::thread::scope(|s| {
-        let folhas: Vec<_> = (0..=CAMADA_FOLIOLOS)
+        let folhas: Vec<_> = (0..CAMADAS_DE_FOLHA)
             .map(|k| {
                 s.spawn(move || {
-                    niveis_da_folha(if k == CAMADA_FOLIOLOS {
+                    niveis_da_folha(if k >= CAMADA_ARBUSTOS {
+                        arbustos::desenho(k - CAMADA_ARBUSTOS)
+                    } else if k == CAMADA_FOLIOLOS {
                         foliolos()
                     } else {
                         ramo(k / RAMOS, k % RAMOS)

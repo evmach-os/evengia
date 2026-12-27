@@ -514,6 +514,7 @@ pub(in crate::extract::malhas) fn montar(
         repouso: Vec::new(),
         passo: 0.0,
         limites,
+        miudo: false,
     };
     Some((forma, poses.to_vec()))
 }
