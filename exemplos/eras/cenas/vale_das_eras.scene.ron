@@ -86,6 +86,8 @@
                     "tipo": "lago",
                     "contorno": [(x: -9.0, y: 0.0, z: 0.0), (x: -6.0, y: 0.0, z: 6.0), (x: 0.0, y: 0.0, z: 9.0), (x: 6.0, y: 0.0, z: 6.0), (x: 9.0, y: 0.0, z: 0.0), (x: 6.0, y: 0.0, z: -6.0), (x: 0.0, y: 0.0, z: -9.0), (x: -6.0, y: 0.0, z: -6.0)],
                     "profundidade_max": 3.0,
+                    // abre quase parada: em degraus, a água saltaria e balançaria por vários segundos
+                    "nivelada": true,
                     "espacamento": 0.4,
                 },
             ),
@@ -113,11 +115,12 @@
         (id: "aldeao_1", nome: "Aldeão", transform: (translation: (-1.0, 0.0, -2.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.7, "mass": 70.0, "especie": "aldeao", "seed": 101, "aparencia": "assets/pessoas/aldeao.gltf"}, controlador: Some("marcha_animada"))),
         (id: "aldeao_2", nome: "Aldeã", transform: (translation: (1.0, 0.0, 0.5)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.62, "mass": 60.0, "especie": "aldeao", "seed": 102, "aparencia": "assets/pessoas/alde.gltf"}, controlador: Some("marcha_animada"))),
         (id: "aldeao_3", nome: "Criança", transform: (translation: (-2.5, 0.0, -5.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Humanoid", "height": 1.2, "mass": 30.0, "age": 9.0, "especie": "aldeao", "seed": 103, "aparencia": "assets/pessoas/davi.gltf"}, controlador: Some("marcha_animada"))),
-        (id: "cervo_1", nome: "Cervo", transform: (translation: (-30.0, 0.0, -22.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.1, "mass": 80.0, "especie": "cervo", "seed": 201}, controlador: Some("marcha:passo:0.5"))),
-        (id: "cervo_2", nome: "Cervo", transform: (translation: (-27.0, 0.0, -25.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.0, "mass": 70.0, "especie": "cervo", "seed": 202}, controlador: Some("marcha:passo:0.5"))),
-        (id: "cervo_3", nome: "Cervo", transform: (translation: (-33.0, 0.0, -19.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 0.9, "mass": 55.0, "especie": "cervo", "seed": 203}, controlador: Some("equilibrio"))),
-        (id: "lebre_1", nome: "Lebre", transform: (translation: (20.0, 0.0, 20.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 301}, controlador: Some("marcha:auto:1.0"))),
-        (id: "lebre_2", nome: "Lebre", transform: (translation: (22.0, 0.0, 18.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 302}, controlador: Some("marcha:auto:1.0"))),
+        // longe da vila: ali os bichos são guardados como população, sem corpo simulado
+        (id: "cervo_1", nome: "Cervo", transform: (translation: (-56.0, 0.0, -50.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.1, "mass": 80.0, "especie": "cervo", "seed": 201}, controlador: Some("marcha:passo:0.5"))),
+        (id: "cervo_2", nome: "Cervo", transform: (translation: (-53.0, 0.0, -53.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 1.0, "mass": 70.0, "especie": "cervo", "seed": 202}, controlador: Some("marcha:passo:0.5"))),
+        (id: "cervo_3", nome: "Cervo", transform: (translation: (-58.0, 0.0, -46.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Quadruped", "height": 0.9, "mass": 55.0, "especie": "cervo", "seed": 203}, controlador: Some("equilibrio"))),
+        (id: "lebre_1", nome: "Lebre", transform: (translation: (56.0, 0.0, -52.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 301}, controlador: Some("marcha:auto:1.0"))),
+        (id: "lebre_2", nome: "Lebre", transform: (translation: (58.0, 0.0, -54.0)), tags: ["no_chao"], kind: Corpo(def: {"species": "Critter", "height": 0.3, "mass": 3.0, "proportions": {"legs": 4.0}, "especie": "lebre", "seed": 302}, controlador: Some("marcha:auto:1.0"))),
         // ---------------------------------------------------------------- luz e câmeras
         (
             id: "sol",

@@ -1596,7 +1596,9 @@ pub const RIO_CORRENTE: &str = "corrente";
 /// `profundidade_max`), trechos de rio (`pontos`, `larguras`, `profundidade`) e caixas
 /// (`meia`), cheios de partículas líquidas do fundo (o que estiver embaixo: terreno, colisores)
 /// até a superfície. `espacamento` (padrão 0,25 m) cresce sozinho se passar de
-/// `max_particulas` (padrão 20 000); só o que estiver dentro dos limites da simulação.
+/// `max_particulas` (padrão 20 000); só o que estiver dentro dos limites da simulação. Com `nivelada`,
+/// as camadas são contadas da superfície para baixo, iguais em todas as colunas, e nenhuma partícula nasce
+/// dentro do barranco: a água abre quase parada, em vez de saltar e balançar por vários segundos.
 fn build_water(
     ctx: &mut BuildContext,
     e: &SceneEntity,
@@ -1636,11 +1638,22 @@ fn build_water(
         }
         s *= (n as f32 / maximo as f32).cbrt().max(1.05);
     }
+    let nivelada = params.get("nivelada").and_then(Value::as_bool) == Some(true);
     let mut asset = ParticleAsset::new(&e.id);
     let mi = asset.material_index(&material);
     let mut n = 0usize;
     'colunas: for (x, z, y0, y1) in colunas {
-        let camadas = ((y1 - y0) / s).round().max(1.0) as usize;
+        let camadas = if nivelada {
+            ((y1 - y0) / s + 1e-3) as usize
+        } else {
+            ((y1 - y0) / s).round().max(1.0) as usize
+        };
+        // da superfície para baixo, a camada de baixo sobe com o que não completa um espaçamento
+        let y0 = if nivelada {
+            y1 - camadas as f32 * s
+        } else {
+            y0
+        };
         for k in 0..camadas {
             if n >= maximo {
                 break 'colunas;
@@ -1655,6 +1668,18 @@ fn build_water(
             });
             n += 1;
         }
+    }
+    if nivelada {
+        asset.particles.retain(|p| {
+            let anel = |d: f32| {
+                let queda = s * 0.5 - (s * s * 0.25 - d * d).sqrt();
+                (0..8).any(|k| {
+                    let (sen, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                    chao(p.pos.x + d * cos, p.pos.z + d * sen) - queda > p.pos.y - s * 0.5 + 1e-3
+                })
+            };
+            plano.is_some() || !(1..=4).any(|k| anel(s * 0.12 * k as f32))
+        });
     }
     let corpo = ctx.corpo;
     ctx.corpo = BodyId::NONE;

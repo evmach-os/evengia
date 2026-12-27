@@ -585,7 +585,11 @@ impl Terrain {
             for ix in i0..=i1 {
                 let x = ix as f32 * s;
                 let top = self.height_at(x, z);
-                let base = rock_under(&rock, x, z, s * 0.5, self.profile_2d);
+                let base = if borda > 0.0 {
+                    rock_touching(&rock, x, z, s * 0.5, self.profile_2d)
+                } else {
+                    rock_under(&rock, x, z, s * 0.5, self.profile_2d)
+                };
                 let dentro = x >= region.min.x
                     && x <= region.max.x
                     && (self.profile_2d || (z >= region.min.z && z <= region.max.z));
@@ -730,6 +734,22 @@ fn rock_under(rock: &Heightfield, x: f32, z: f32, r: f32, d2: bool) -> f32 {
     h
 }
 
+/// Como [`rock_under`], olhando a pegada inteira, e não só a beira dela: numa rampa, quem encosta é o
+/// meio do caminho entre o centro e a beira, e sem ele a esfera nasce alguns centímetros dentro da rocha.
+fn rock_touching(rock: &Heightfield, x: f32, z: f32, r: f32, d2: bool) -> f32 {
+    let mut h = rock.height_at(x, z);
+    let direcoes = if d2 { 2 } else { 16 };
+    for anel in 1..=9 {
+        let d = r * anel as f32 * 0.1;
+        let queda = r - (r * r - d * d).sqrt();
+        for k in 0..direcoes {
+            let (sen, cos) = (k as f32 * std::f32::consts::TAU / direcoes as f32).sin_cos();
+            h = h.max(rock.height_at(x + d * cos, z + d * sen) - queda);
+        }
+    }
+    h
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -777,6 +797,13 @@ mod testes {
         assert!(rampa.len() > 500, "{} na rampa", rampa.len());
         let topo = t.height_at(0.0, 0.0);
         assert!(rampa.iter().all(|p| p.pos.y + p.radius <= topo + 1e-3));
+        // ninguém nasce dentro da rampa: o solver o expulsaria a metros por segundo
+        let rocha = Collider::Heightfield(t.active_heightfield(&r, s));
+        let pior = (com
+            .iter()
+            .map(|p| p.radius - rocha.signed_distance(p.pos).0))
+        .fold(0.0, f32::max);
+        assert!(pior < 0.003, "{pior} m dentro da rampa");
     }
 
     #[test]
