@@ -49,6 +49,11 @@ impl ParticleFlags {
     /// Fica no `Sim` em que está: os níveis de detalhe não a recolhem (a água de um rio em volta do jogador e o que
     /// ela leva). Quem a pôs é que a tira.
     pub const MANTIDA: Self = Self(1 << 9);
+    /// É de um corpo rígido em que algo rápido bateu há pouco: por quantos passos ele ainda acompanha os subpassos da
+    /// batida (4 bits) e quantos são, de 4 em 4 (4 bits). Quem põe, gasta e tira é o solver.
+    pub const BATIDA: Self = Self(0xFF << Self::BATIDA_EM);
+    /// Primeiro bit de [`Self::BATIDA`].
+    pub const BATIDA_EM: u32 = 10;
     /// Foi posta onde está (criada, editada, região despertada), e não chegou lá andando: se estiver dentro de um
     /// colisor parado, sair dele não lhe dá velocidade. Daqui para cima, os subpassos que ainda faltam para a marca
     /// acabar (1 s); com todos os bits ligados, o solver ainda não conferiu se ela está dentro de algum.

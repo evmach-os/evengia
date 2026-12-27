@@ -210,10 +210,9 @@ fn batida_entre_taxas_diferentes() {
     }
 }
 
-/// Defeito conhecido: com poucos subpassos a base segura demais, e o muro balança o dobro do que devia; perto de 42 m/s
-/// ele tomba, e com tudo a 32 subpassos fica de pé.
+/// O muro atingido balança como com tudo a 32 subpassos. Devolvido aos do mundo logo no passo seguinte ao da batida, ele
+/// balançava o dobro, e perto de 42 m/s tombava.
 #[test]
-#[ignore = "defeito conhecido: batida rápida entre taxas faz o muro balançar demais e tombar"]
 fn batida_rapida_nao_tomba_o_muro() {
     for motor in motores() {
         for v in [40.0, 42.0] {

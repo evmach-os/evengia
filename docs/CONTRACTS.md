@@ -138,8 +138,10 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Vento e sono**: acima de `VENTO_FORTE_MS` (9 m/s), a estrutura presa ao chão acorda antes do passo em que a rajada chega;
   a solta, em até 8 passos, e só se o vento empurra alguma partícula dela com mais de 20% do peso.
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
-  Defeito conhecido: numa batida rápida, o corpo pesado atingido com poucos subpassos para no lugar certo, mas balança o
-  dobro do que devia, e perto de 42 m/s tomba (`batida_rapida_nao_tomba_o_muro`, desligado).
+  O corpo rígido em que algo rápido bate guarda os subpassos da batida por mais 0,1 s enquanto se move
+  (`ParticleFlags::BATIDA`, vai no save): devolvido logo aos do mundo, um muro alto balançava o dobro e tombava.
+  Limite: a 44 m/s o muro do teste (0,4 m de base, 0,8 m de altura) ainda tomba na CPU, e com tudo a 32 subpassos inclina
+  14,4 graus e fica de pé. A 42 m/s ele inclina 13,6 graus, contra 10,6 (na placa, 13,3 contra 10,0).
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
   (`CampoPosto` sobre um `CampoDistancia`). O líquido que toca um pé

@@ -103,6 +103,9 @@ pub const LOAD_MAX_SUBSTEPS: u32 = 48;
 pub const LOAD_K: f32 = 5.0;
 /// Margem em volta de uma ilha com mais subpassos em que as partículas soltas a acompanham, m.
 pub const FAST_HALO: f32 = 0.15;
+/// Por quanto tempo o corpo rígido atingido por algo rápido guarda os subpassos da batida, s. Com menos de 0,08 s o muro
+/// que balança sobre a quina ainda sente a troca.
+pub const BATIDA_TEMPO: f32 = 0.1;
 /// Condição CFL dos subpassos adaptativos: `v_max * h <= CFL * r_min`.
 pub const CFL_FACTOR: f32 = 0.4;
 /// Raio mínimo, m, das partículas de corpos estruturais (marcadas `NO_SELF_COLLIDE`: árvores,
