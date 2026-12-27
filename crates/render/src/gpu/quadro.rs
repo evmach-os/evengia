@@ -973,6 +973,10 @@ impl Renderer {
             .as_ref()
             .map(|t| t.visiveis(&tronco))
             .unwrap_or_default();
+        if dim3 {
+            self.memoria
+                .enviar(&self.queue, &scene.memoria, [0.0; 2], olho);
+        }
         Quadro {
             terreno,
             horizonte,

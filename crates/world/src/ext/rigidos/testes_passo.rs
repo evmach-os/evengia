@@ -334,3 +334,62 @@ fn a_pegada_sai_da_pisada() {
     assert!(lados.len() >= 3, "{lados:?}");
     assert!(lados.windows(2).all(|p| p[0] != p[1]), "{lados:?}");
 }
+
+/// Terreno plano de terra, no lugar do piso de pedra.
+fn no_campo(entidades: Vec<crate::scene::SceneEntity>) -> World {
+    let mut w = mundo(Dim::D3, entidades);
+    let terra = w.materiais.id("terra");
+    w.sim.colliders.push(sim_core::StaticCollider {
+        shape: Collider::Heightfield(sim_core::Heightfield {
+            origin: Vec3::new(-40.0, 0.0, -40.0),
+            cell: 1.0,
+            nx: 81,
+            nz: 81,
+            heights: vec![0.0; 81 * 81],
+        }),
+        material: terra,
+    });
+    w
+}
+
+/// Quem anda deixa o chão marcado no rumo dele, o rastro vai no save, e onde ninguém passou não há bloco.
+#[test]
+fn quem_anda_deixa_rastro_na_memoria() {
+    use crate::ext::memoria::{DEITADO, MemoriaExtension, PISOTEIO};
+    let memoria = |w: &World| {
+        w.extension::<MemoriaExtension>()
+            .expect("memória")
+            .memoria()
+            .clone()
+    };
+    let mut w = no_campo(vec![heroi(Vec3::ZERO)]);
+    olhar_e_andar(&mut w, true);
+    rodar(&mut w, 120);
+    let (m, fim) = (memoria(&w), pos(&w, "heroi"));
+    assert!(fim.x > 1.5, "andou até {}", fim.x);
+    let perto = |camada: &str| {
+        (-3..=3)
+            .flat_map(|a| (-3..=3).map(move |b| glam::Vec2::new(a as f32, b as f32) * 0.12))
+            .filter_map(|d| m.em(glam::Vec2::new(fim.x * 0.5, 0.0) + d, camada))
+            .max_by(|a, b| a.quanto().total_cmp(&b.quanto()))
+            .expect("camada")
+    };
+    assert!(
+        perto(DEITADO).rumo().x > 0.25,
+        "deitado no rumo de quem passou: {:?}",
+        perto(DEITADO)
+    );
+    assert!(!m.vazia() && m.blocos().len() < 12);
+    assert!(
+        w.memoria_em(glam::Vec2::new(30.0, 30.0), PISOTEIO)
+            .is_some_and(|v| v.quanto() == 0.0)
+    );
+    // o save guarda o rastro, e dali o mundo segue igual
+    let s = w.snapshot("memoria").expect("snapshot");
+    rodar(&mut w, 60);
+    let depois = memoria(&w);
+    w.restore(&s).expect("restaurar");
+    assert_eq!(memoria(&w), m);
+    rodar(&mut w, 60);
+    assert_eq!(memoria(&w), depois);
+}

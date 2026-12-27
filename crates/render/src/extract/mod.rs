@@ -902,6 +902,7 @@ pub fn extract_quadro_into(
     }
     cena.indices_sim.clear();
     cena.sessao = q.sessao;
+    cena.memoria = q.memoria.clone();
     cena.posicoes = posicoes_do_par(par, alpha);
     if cena.posicoes.is_some() && alpha != 1.0 {
         let (antes, agora) = (&par.anterior.particulas.pos, &p.pos);

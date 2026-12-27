@@ -13,79 +13,10 @@ use sim_core::{Aabb, Collider, Heightfield};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use world::ext::rio::Tracado;
+pub(super) use world::grama::cobertura_do_material;
+use world::grama::{acaso, degrau, fbm, grama_no_chao, pcg};
 use world::quadro::QuadroMundo;
 use world::scene::Horizonte;
-
-// ---------------------------------------------------------------- ruído igual ao de common.wgsl
-
-fn pcg(v: u32) -> u32 {
-    let e = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
-    let w = ((e >> ((e >> 28) + 4)) ^ e).wrapping_mul(277_803_737);
-    (w >> 22) ^ w
-}
-
-fn acaso(v: u32) -> f32 {
-    pcg(v) as f32 * (1.0 / 4_294_967_295.0)
-}
-
-fn hash2(x: i32, y: i32) -> f32 {
-    acaso_bruto(pcg(x as u32 ^ pcg((y as u32).wrapping_add(0x9e37_79b9))))
-}
-
-fn acaso_bruto(h: u32) -> f32 {
-    h as f32 * (1.0 / 4_294_967_295.0)
-}
-
-fn ruido(p: Vec2) -> f32 {
-    let i = p.floor();
-    let f = p - i;
-    let u = f * f * (Vec2::splat(3.0) - 2.0 * f);
-    let (x, y) = (i.x as i32, i.y as i32);
-    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    l(
-        l(hash2(x, y), hash2(x + 1, y), u.x),
-        l(hash2(x, y + 1), hash2(x + 1, y + 1), u.x),
-        u.y,
-    )
-}
-
-fn fbm(p: Vec2, oitavas: u32) -> f32 {
-    let (mut soma, mut amp, mut norma, mut q) = (0.0, 0.5, 0.0, p);
-    for _ in 0..oitavas {
-        soma += ruido(q) * amp;
-        norma += amp;
-        q = q * 2.03 + Vec2::new(17.1, 9.7);
-        amp *= 0.5;
-    }
-    soma / norma
-}
-
-fn degrau(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Quanto do chão é grama no ponto, 0..1. A mesma conta de `grama_no_chao` em `mesh.wgsl`.
-fn grama_no_chao(p: Vec2, inclinacao: f32, cobertura: f32) -> f32 {
-    let mancha = fbm(p * 0.035 + Vec2::splat(7.3), 3) * 0.6 + fbm(p * 0.31, 3) * 0.4;
-    let limiar = 0.68 - 0.3 * cobertura;
-    degrau(limiar - 0.07, limiar + 0.07, mancha)
-        * (1.0 - degrau(0.12, 0.3, inclinacao))
-        * degrau(0.02, 0.2, cobertura)
-}
-
-/// Cobertura natural de grama do material: terra solta cria grama; areia, pedra e piso, não.
-pub(super) fn cobertura_do_material(nome: &str) -> f32 {
-    let n = nome.to_lowercase();
-    if ["terra", "solo", "humus", "grama", "campo"]
-        .iter()
-        .any(|x| n.contains(x))
-    {
-        1.0
-    } else {
-        0.0
-    }
-}
 
 /// O ponto `p` do terreno está coberto de capim.
 pub(super) fn capim_em(q: &QuadroMundo, p: Vec3) -> bool {
@@ -466,7 +397,7 @@ pub(super) struct Grama {
 }
 
 /// O que não pode ter grama por cima: modelos com corpo, construções, material solto.
-fn ocupado(cena: &RenderScene, q: &QuadroMundo) -> Vec<Aabb> {
+pub(super) fn ocupado(cena: &RenderScene, q: &QuadroMundo) -> Vec<Aabb> {
     let mut v: Vec<Aabb> = cena
         .objetos
         .iter()
@@ -498,7 +429,7 @@ fn somar_caixa(h: &mut u64, b: &Aabb) {
 }
 
 /// O que está parado no chão e pode chegar depois da grama: construções e modelos com corpo.
-fn assinatura_dos_obstaculos(cena: &RenderScene, q: &QuadroMundo) -> u64 {
+pub(super) fn assinatura_dos_obstaculos(cena: &RenderScene, q: &QuadroMundo) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325;
     for o in &cena.objetos {
         if o.malha.kind() == VisualMeshKind::Peca {

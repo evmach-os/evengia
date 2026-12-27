@@ -268,6 +268,7 @@ impl Layouts {
                 storage_entry(7),
                 storage_entry(8),
                 storage_entry(9),
+                storage_entry(10),
             ],
         });
         let alturas = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

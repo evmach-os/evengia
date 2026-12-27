@@ -281,8 +281,30 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   corpo postcard comprimido com zstd.
 - Operações do compositor: enum `world::edit::SceneOp` (serde, JSON na `api`), cada uma com
   desfazer; histórico com autor (`user`, `claude`, `script`, `ai-builder`).
-- Extensões padrão, nesta ordem: `materiais`, `assets`, `corpos`, `rigidos`, `lod`; depois as da `api`
+- Extensões padrão, nesta ordem: `materiais`, `assets`, `corpos`, `rigidos`, `rio`, `lod`, `passagens`, `repouso`, `mata`,
+  `memoria`; depois as da `api`
   (`jogo`, `api`, `nav`) e as extras.
+- **Memória do mundo** (extensão `memoria`, `world::ext::memoria`): o que aconteceu com cada pedaço de chão e se apaga com
+  o tempo. Blocos de 4 m com células de 12,5 cm, criados só onde algo aconteceu e apagados quando tudo neles volta ao
+  normal: onde nada aconteceu, custo zero.
+  - O conteúdo é por **camada** com nome (`CamadaDef`): tipo do valor (`Nivel`, 0..1, ou `Rumo`, um vetor no plano com
+    comprimento de 0 a 1), tempo em que some e teto de blocos. O bloco só guarda as camadas que têm algo nele.
+  - Camadas da engine: `deitado` (para onde e quanto o que cresce está deitado), `prensado` (o quanto disso não levanta;
+    vem da pressão do contato e some em minutos) e `pisoteio` (a trilha; some em dezenas de minutos). Escrevem nelas pés,
+    pneus, corpos e partículas de corpos que passam, explosões e jatos de ar, só em terreno que cria vegetação. Quem anda
+    longe, só pela navegação, não marca.
+  - Leitura: `World::memoria_em(ponto, camada)` e `Memoria::em` no Rust; `memoria_em(p, camada)` em `common.wgsl`, com
+    `MEMORIA_DEITADO` e `MEMORIA_PISOTEIO`, até uns 60 m da câmera. O desenho recebe `QuadroMundo::memoria`, reenviada à
+    placa só nos blocos que mudaram. A grama (`world::grama`) só lê.
+  - Teto: 2048 blocos (32.768 m²). Passando disso, sai primeiro o bloco mais perto de voltar ao normal. O teto por camada
+    está no formato e ainda não é aplicado.
+  - Vai no save e no hash; sem nada lembrado, não soma nada ao hash. A tabela de camadas vai junto: nome que a versão não
+    conhece abre, continua se apagando e é gravado de novo. Camada de jogo ainda não se declara na cena nem por script.
+  - **Só o chão**, por (x, z). Andares, pontes e paredes não são cobertos: quem passa na ponte não marca, e o que está
+    embaixo dela não sabe disso. Entrariam com uma altura por bloco, isto é, mais de um bloco no mesmo canto.
+  - Poderiam passar a usá-la depois, e hoje têm cada um o seu registro: pegadas e marcas na lama, rastros de pneu e de pé
+    sujo (`superficie.rastro`), marcas de tiro e de sangue no chão e o molhado das poças rasas. A sujeira nos corpos não:
+    fica no corpo, e não no lugar.
 - `world::Tarefa`: trabalho fora do passo. O passo em que o resultado entra é marcado na hora do
   pedido, nunca "quando ficar pronto".
   Quem espera numa thread do rayon ajuda nos outros trabalhos dele até o resultado sair. Por isso: não

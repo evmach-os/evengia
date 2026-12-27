@@ -38,6 +38,7 @@ pub mod error;
 pub mod exibicao;
 pub mod ext;
 pub mod format;
+pub mod grama;
 pub mod perfil;
 pub mod prefab;
 pub mod prioridade;

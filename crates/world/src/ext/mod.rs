@@ -15,6 +15,7 @@
 //! - [`lod`] (`"lod"`): níveis de detalhe (`sim-lod`): regiões ativas, reduzidas e agregadas
 //!   pelos focos (câmera ativa, jogador), população, streaming em disco e eras.
 //! - [`passagens`] (`"passagens"`, junto do `lod`): a ponte que dorme longe do jogador continua servindo de chão.
+//! - [`memoria`] (`"memoria"`): o que aconteceu com cada pedaço de chão (deitado, pisado), por camadas que se apagam.
 //!
 //! Todo estado que muda a simulação vai no snapshot (`save_state`/`load_state`) e no hash do
 //! mundo; o que é só de execução (observadores de arquivo, caches) é refeito ao abrir.
@@ -24,6 +25,7 @@ pub mod corpos;
 pub mod lod;
 pub mod mata;
 pub mod materiais;
+pub mod memoria;
 pub mod passagens;
 pub mod repouso;
 pub mod rigidos;
@@ -55,6 +57,8 @@ pub struct DefaultExtensions {
     pub mata: bool,
     /// Rios com água simulada perto de quem passa (`"rio"`).
     pub rio: bool,
+    /// O que o chão lembra de quem passou (`"memoria"`).
+    pub memoria: bool,
 }
 
 impl Default for DefaultExtensions {
@@ -75,6 +79,7 @@ impl DefaultExtensions {
             repouso: true,
             mata: true,
             rio: true,
+            memoria: true,
         }
     }
 
@@ -90,6 +95,7 @@ impl DefaultExtensions {
             repouso: false,
             mata: false,
             rio: false,
+            memoria: false,
         }
     }
 }
@@ -131,6 +137,10 @@ pub(crate) fn default_extensions<G: SceneGame>(
     }
     if quais.mata {
         v.push(Box::new(mata::MataExtension::new()));
+    }
+    // depois dos corpos rígidos, que dizem quem encosta no chão
+    if quais.memoria {
+        v.push(Box::new(memoria::MemoriaExtension::new()));
     }
     v
 }
