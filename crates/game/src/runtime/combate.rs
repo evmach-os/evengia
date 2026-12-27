@@ -1380,6 +1380,30 @@ impl GameRuntime {
         self.mover_projeteis(w);
     }
 
+    /// O golpe que encontra parede, árvore ou caixote na frente: só avisa, uma vez por golpe. Não marca nem empurra.
+    fn golpe_no_cenario(
+        &self,
+        w: &mut World<GameRules>,
+        a: &ArmaDef,
+        autor: &str,
+        de: Vec3,
+        direcao: Vec3,
+        alcance: f32,
+    ) {
+        let hit = self.raio_jogo(w, de, direcao, alcance, 0.0, autor, &BTreeSet::new());
+        if let Some(h) = hit.filter(|h| h.entidade.is_none()) {
+            w.emit(
+                WorldEvent::new("combat.toque", autor, h.corpo.as_deref().unwrap_or(""))
+                    .with("arma", a.id.as_str())
+                    .with("ponto", h.ponto)
+                    .with("normal", h.normal)
+                    .with("direcao", direcao)
+                    .with("tipo", a.tipo_dano.as_str())
+                    .with("material", h.material.as_str()),
+            );
+        }
+    }
+
     fn avancar_golpe(&mut self, w: &mut World<GameRules>, id: &str) {
         let Some(g) = self.jog.lutas.get(id).and_then(|l| l.golpe.clone()) else {
             return;
@@ -1407,6 +1431,9 @@ impl GameRuntime {
         if aberta && let Some(eu) = capsula(w, id, self.combatente(w, id)) {
             let frente = Vec3::new(g.direcao.x, 0.0, g.direcao.z).normalize_or(Vec3::X);
             let cos = (arco_graus.clamp(0.0, 360.0) * 0.5).to_radians().cos();
+            if antes + 1e-9 < abre {
+                self.golpe_no_cenario(w, &a, id, eu.centro(), g.direcao, alcance + eu.raio);
+            }
             for (alvo, c) in self.feriveis(w) {
                 if alvo == id || g.atingidos.contains(&alvo) {
                     continue;

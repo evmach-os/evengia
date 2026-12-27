@@ -471,7 +471,8 @@ A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas
   `normal`, `rumo`, `velocidade`, `derrapando`) dizem o chão: `material`, `solto` (é de partículas), `topo` (altura da
   superfície; na água, a dela) e `umidade`. `physics.splash` traz `velocidade` e `material`.
 - **Respingos** (`render::combate`, opção `respingos`): gotas, lama, areia, poeira, lascas e faíscas saem desses eventos,
-  de `contato.*` e de `combat.impact`, pelo `MaterialDef::tipo_do_respingo`. É só desenho; as partículas do chão
+  de `contato.*`, de `combat.impact` e de `combat.toque` (golpe que encontra o cenário: `arma`, `ponto`,
+  `normal`, `direcao`, `tipo`, `material`; não marca nem empurra), pelo `MaterialDef::tipo_do_respingo`. É só desenho; as partículas do chão
   continuam respingando sozinhas na simulação.
 - Longe dos focos (`distancia_suspensao`, 45 m por padrão) e fora das regiões ativas, o corpo fica suspenso; a etiqueta ou
   propriedade viva `sempre_ativo` o mantém.

@@ -73,6 +73,7 @@ use crate::scene::{
 use crate::snapshot::EstadoAdiado;
 use crate::value::{Value, ValueMap};
 use crate::world::{ActionState, World, WorldEvent, WorldExtension};
+pub use animacao::pe_do_modelo;
 use animacao::{AvisoAnimacao, Clipes, clipe_do_papel, queda};
 use bodies::{Fase, Flexao};
 use campos::{Campos, Chave};

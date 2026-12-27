@@ -413,6 +413,7 @@ impl Efeitos {
                 }
                 "combat.explosion" => self.explosao(m, a, cache),
                 "superficie.rastro" => passagem(a, cache),
+                "combat.toque" if m.respingos => self.respingos.golpe(m, a),
                 _ => {}
             }
         }

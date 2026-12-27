@@ -12,6 +12,7 @@ use glam::{Quat, Vec3, Vec4};
 use materials::{MaterialDef, TipoRespingo as T};
 use std::collections::VecDeque;
 use std::sync::Arc;
+use world::Value;
 use world::ext::rio::Tracado;
 use world::quadro::QuadroMundo;
 use world::scene::EmissorDef;
@@ -23,6 +24,12 @@ const LONGE: f32 = 45.0;
 const RALO: f32 = 16.0;
 /// Golpes mais perto que isto no lugar e no tempo contam como um só, m e s.
 const JUNTO: (f32, f64) = (0.35, 0.09);
+/// Quanto a pisada espera, no máximo, o pé desenhado chegar ao chão, s: correndo, o corpo na tela pisa um pouco
+/// depois dos pés da simulação.
+const ESPERA: f64 = 0.16;
+/// Do tornozelo ao meio da sola, m, e a altura dele com o pé no chão, com folga, m.
+const SOLA: f32 = 0.07;
+const PE_BAIXO: f32 = 0.17;
 /// Força abaixo da qual nada se levanta.
 const FRACO: f32 = 0.04;
 /// Pé mais fundo que isto na água já não bate na superfície, m.
@@ -118,6 +125,8 @@ fn dentro(m: &[Vec3], p: Vec3) -> bool {
 #[derive(Default)]
 pub(super) struct Respingos {
     aguas: Aguas,
+    /// Pisadas à espera do pé desenhado, e onde ele estava no quadro anterior.
+    pisadas: Vec<(Acontecimento, Option<Vec3>)>,
     rajadas: VecDeque<Rajada>,
     /// Lugar, instante e jeito dos últimos golpes.
     recentes: VecDeque<(Vec3, f64, T)>,
@@ -445,6 +454,38 @@ fn receitas(g: &Golpe, tipo: T, d: &MaterialDef, molhado: bool) -> Vec<Receita> 
     out
 }
 
+/// Meio da sola do pé que pisou, como está desenhado; `None` sem esqueleto com nome de pé, ou se tem patas.
+fn pe_desenhado(q: &QuadroMundo, a: &Acontecimento) -> Option<Vec3> {
+    let i = q.entidades.indice(&a.origem)?;
+    let m = q.modelos.iter().find(|m| m.entidade == i)?;
+    let esquerdo = match a.dados.get("pe")? {
+        Value::Int(0) => true,
+        Value::Int(1) => false,
+        _ => return None,
+    };
+    if m.def
+        .personagem
+        .as_ref()?
+        .pes
+        .as_ref()
+        .is_some_and(|p| p.patas > 0.0)
+    {
+        return None;
+    }
+    let no = world::ext::rigidos::pe_do_modelo(m.modelo.as_ref()?, esquerdo)?;
+    let g = m.nos.de(&q.matrizes).get(no)?;
+    let tornozelo = m.pose.matrix().transform_point3(g.w_axis.truncate());
+    Some(tornozelo + a.vetor("rumo").unwrap_or(Vec3::ZERO) * SOLA)
+}
+
+/// O pé desenhado alcançou o lugar da pisada, ou já parou no chão.
+fn chegou(pe: Vec3, antes: Option<Vec3>, pos: Vec3, a: &Acontecimento) -> bool {
+    let rumo = a.vetor("rumo").unwrap_or(Vec3::ZERO);
+    let falta = (pos - pe).dot(rumo);
+    let baixo = pe.y - pos.y < PE_BAIXO;
+    baixo && (falta < 0.05 || antes.is_some_and(|x| (pe - x).dot(rumo) < 0.012))
+}
+
 /// Onde e em que raio sai o que salta da batida de `id`: em volta da face, se ele caiu de chapa, ou do canto que
 /// tocou.
 fn face(q: &QuadroMundo, id: &str, ponto: Vec3, normal: Vec3) -> Option<(Vec3, f32, bool)> {
@@ -469,6 +510,7 @@ fn face(q: &QuadroMundo, id: &str, ponto: Vec3, normal: Vec3) -> Option<(Vec3, f
 impl Respingos {
     pub(super) fn limpar(&mut self) {
         self.rajadas.clear();
+        self.pisadas.clear();
         self.recentes.clear();
     }
 
@@ -492,9 +534,30 @@ impl Respingos {
         self.recentes
             .retain(|(_, t, _)| (0.0..JUNTO.1).contains(&(agora - t)));
         let q = &*m.par.atual;
+        let novas = prontos.iter().filter(|a| a.tipo == "personagem.pisou");
+        self.pisadas.extend(novas.map(|a| (a.clone(), None)));
+        for (mut a, antes) in std::mem::take(&mut self.pisadas) {
+            let pe = (agora - a.tempo_s < ESPERA)
+                .then(|| pe_desenhado(q, &a))
+                .flatten();
+            match (pe, a.vetor("pos")) {
+                (Some(pe), Some(pos)) if !chegou(pe, antes, pos, &a) => {
+                    self.pisadas.push((a, Some(pe)));
+                }
+                (Some(pe), Some(pos)) => {
+                    // sai debaixo do pé que se vê
+                    let lugar = pe.with_y(pos.y);
+                    if lugar.distance(pos) < 0.35 {
+                        a.dados.insert("pos".into(), Value::Vec3(lugar));
+                    }
+                    self.pisada(m, q, &a, c);
+                }
+                _ => self.pisada(m, q, &a, c),
+            }
+        }
         for a in prontos {
             match a.tipo.as_str() {
-                "personagem.pisou" | "body.step" => self.pisada(m, q, a, c),
+                "body.step" => self.pisada(m, q, a, c),
                 "veiculo.rodou" => self.roda(m, q, a, c),
                 "contato.inicio" | "contato.mantido" => self.batida(m, q, a),
                 "physics.splash" => self.mergulho(m, q, a),
@@ -748,6 +811,37 @@ impl Respingos {
         true
     }
 
+    /// Lâmina, machado ou punho que encontrou o cenário.
+    pub(super) fn golpe(&mut self, m: &Momento<'_>, a: &Acontecimento) {
+        let q = &*m.par.atual;
+        let (Some(ponto), Some(normal), Some(d)) = (
+            a.vetor("ponto"),
+            a.vetor("normal"),
+            Self::material(q, a.texto("material")),
+        ) else {
+            return;
+        };
+        let g = Golpe {
+            de: De::Tiro,
+            ponto,
+            normal: normal.normalize_or(Vec3::Y),
+            rumo: Vec3::ZERO,
+            forca: 0.6,
+            raio: 0.03,
+            solto: false,
+            em_volta: false,
+        };
+        let t = d.tipo_do_respingo();
+        self.soltar(m, g, t, d, false);
+        // o fio em coisa dura também faísca
+        if t == T::Po
+            && a.texto("tipo") == "corte"
+            && let Some(ferro) = Self::material(q, "ferro")
+        {
+            self.soltar(m, g, T::Faiscas, ferro, false);
+        }
+    }
+
     fn soltar(&mut self, m: &Momento<'_>, g: Golpe, tipo: T, d: &MaterialDef, molhado: bool) {
         let longe = g.ponto.distance(m.pose.position);
         if tipo == T::Nenhum || g.forca < FRACO || longe > LONGE {
@@ -857,6 +951,23 @@ mod tests {
         assert!(quantas(4.0, T::Graos, &d) > normal * 3 / 2);
         d.respingo.quantidade = 0.0;
         assert_eq!(quantas(4.0, T::Graos, &d), 0);
+    }
+
+    /// Correndo, a pisada sai quando o pé que se vê chega ao lugar dela, e não antes.
+    #[test]
+    fn a_pisada_espera_o_pe_desenhado() {
+        let a = Acontecimento {
+            dados: [("rumo".to_string(), Value::Vec3(Vec3::X))].into(),
+            ..Default::default()
+        };
+        let pos = Vec3::X;
+        let pe = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+        // ainda no ar, atrás, e avançando
+        assert!(!chegou(pe(0.6, 0.25), None, pos, &a));
+        assert!(!chegou(pe(0.75, 0.12), Some(pe(0.6, 0.25)), pos, &a));
+        // no lugar, ou parado antes dele
+        assert!(chegou(pe(0.97, 0.1), Some(pe(0.85, 0.12)), pos, &a));
+        assert!(chegou(pe(0.8, 0.1), Some(pe(0.795, 0.1)), pos, &a));
     }
 
     #[test]
