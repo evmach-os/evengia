@@ -12,7 +12,8 @@
 //!   temperatura ambiente do clima da região; os corpos importantes (construções, árvores e
 //!   rochas; os articulados, só com todas as partículas abaixo de 1 m/s) ficam **congelados** fora do `Sim`
 //!   da região (não custam passo; voltam idênticos ao subir e entram guardados no resumo ao agregar). Se um
-//!   deles ainda se mexe, a região espera ativa até ele parar, por no máximo [`ESPERA_PASSOS`];
+//!   deles ainda se mexe, a região espera ativa até ele parar, por no máximo [`ESPERA_PASSOS`]; se está em chamas,
+//!   até o fogo acabar, por no máximo [`FOGO_PASSOS`], e depois segue queimando no `Sim` da região, sem congelar;
 //! - **agregado**: números por região ([`sim_lod::RegionSummary`]) evoluindo no
 //!   [`sim_lod::AggregateWorld`] com o clima do mundo ([`WorldClimateSource`]) e o terreno dos
 //!   colisores ([`ColliderTerrain`]).
@@ -896,7 +897,7 @@ struct Extra {
     /// Regiões reduzidas em que tudo dorme → temperatura do ar quando pararam, °C. Não custam
     /// passo até um evento: partícula que chega, chuva, ar mais quente ou mais frio.
     repouso: BTreeMap<RegionCoord, f32>,
-    /// Regiões ativas que já deviam descer e esperam um corpo parar → passo em que descem de qualquer jeito.
+    /// Regiões ativas que já deviam descer e esperam um corpo parar ou apagar, e reduzidas à espera de apagar → [`Espera`].
     /// Último item do blob, desde a versão 7.
     #[serde(skip)]
     esperando: BTreeMap<RegionCoord, Espera>,
@@ -931,18 +932,45 @@ const PARADO_MS: f32 = 1.0;
 /// que isto. O que nunca para (roda-d'água, pêndulo) congela na pose em que estiver.
 const ESPERA_PASSOS: u64 = 360;
 
+/// O mesmo para o corpo em chamas: três minutos. Depois disto ele vai para o `Sim` da região reduzida e continua
+/// queimando lá, e a região reduzida já pode ser agregada (o fogo só para aí, e recomeça na volta).
+const FOGO_PASSOS: u64 = 10_800;
+
 /// Passos seguidos sem movimento para o corpo contar como parado: o que sobe para no alto antes de cair.
 const CALMA_PASSOS: u64 = 30;
 
-/// Até que passo uma região espera, no máximo e se nada mais se mexer nela.
+/// Em que passo a região começou a esperar e até qual ela espera se nada mais se mexer nem queimar nela.
 type Espera = (u64, u64);
 
-/// Regiões que esperam ao mesmo tempo; as outras descem na hora, com os corpos congelados na pose.
+/// Regiões ativas que esperam ao mesmo tempo; as outras descem na hora, com os corpos congelados na pose e os em
+/// chamas no `Sim` da região.
 const ESPERA_MAX: usize = 8;
+
+/// Está em chamas, ou quente o bastante para pegar fogo.
+fn em_chamas(flags: ParticleFlags, temperatura: f32, m: &sim_core::MaterialParams) -> bool {
+    flags.contains(ParticleFlags::BURNING)
+        || (m.heat_value > 0.0 && temperatura >= m.ignition_point)
+}
+
+/// Corpos com alguma partícula [`em_chamas`].
+fn corpos_em_chamas(sim: &Sim, ids: impl Iterator<Item = u32>) -> BTreeSet<BodyId> {
+    let p = &sim.particles;
+    ids.map(|i| i as usize)
+        .filter(|&k| p.body[k].is_some())
+        .filter(|&k| {
+            em_chamas(
+                p.flags[k],
+                p.temperature[k],
+                sim.materials.get(p.material[k]),
+            )
+        })
+        .map(|k| p.body[k])
+        .collect()
+}
 
 /// Separa as partículas `ids` em (corpos importantes que congelam na pose, resto), em ordem crescente. Construção,
 /// árvore ou rocha congela mesmo em movimento: no `Sim` da região ela perderia a forma no desenho. Corpo articulado
-/// só congela parado.
+/// só congela parado, e corpo em chamas não congela: o fogo segue no `Sim` da região.
 fn split_resting(
     sim: &Sim,
     ids: &[u32],
@@ -951,14 +979,15 @@ fn split_resting(
 ) -> (Vec<u32>, Vec<u32>) {
     let imp: BTreeSet<BodyId> = importantes.iter().copied().collect();
     let p = &sim.particles;
-    let andando: BTreeSet<BodyId> = (ids.iter())
+    let mut ficam: BTreeSet<BodyId> = (ids.iter())
         .filter(|&&i| p.vel[i as usize].length() >= PARADO_MS)
         .map(|&i| p.body[i as usize])
         .filter(|b| articulados.contains(b))
         .collect();
+    ficam.extend(corpos_em_chamas(sim, ids.iter().copied()));
     ids.iter().partition(|&&i| {
         let b = p.body[i as usize];
-        b.is_some() && imp.contains(&b) && !andando.contains(&b)
+        b.is_some() && imp.contains(&b) && !ficam.contains(&b)
     })
 }
 
@@ -1638,15 +1667,27 @@ impl Estado {
                 let before = Ledger::of_summary(&s);
                 // construções, árvores e o que está parado ficam congelados, fora do `Sim`
                 let guardadas = std::mem::take(&mut s.preserved);
+                // o material da guardada é a posição na lista de nomes dela
+                let materiais: Vec<_> = (guardadas.palette.iter())
+                    .map(|m| sim.materials.get(registry.id(&m.name)))
+                    .collect();
+                let quentes: BTreeSet<BodyId> = (guardadas.particles.iter())
+                    .filter(|q| q.body.is_some())
+                    .filter(|q| em_chamas(q.flags, q.temperature, materiais[q.material as usize]))
+                    .map(|q| q.body)
+                    .collect();
                 let congelados = if guardadas.is_empty() {
                     Vec::new()
-                } else if !(guardadas.particles.iter()).any(|q| {
-                    q.vel.length() >= PARADO_MS
-                        && (!q.body.is_some() || self.articulados.contains(&q.body))
-                }) {
+                } else if quentes.is_empty()
+                    && !(guardadas.particles.iter()).any(|q| {
+                        q.vel.length() >= PARADO_MS
+                            && (!q.body.is_some() || self.articulados.contains(&q.body))
+                    })
+                {
                     vec![guardadas]
                 } else {
-                    let (resto, partes) = guardadas.partir(&|b| !self.articulados.contains(&b));
+                    let (resto, partes) = guardadas
+                        .partir(&|b| !self.articulados.contains(&b) && !quentes.contains(&b));
                     s.preserved = resto;
                     partes
                 };
@@ -2069,6 +2110,7 @@ impl Estado {
         orc: Orcamento,
         na_fila: &BTreeSet<RegionCoord>,
         agitadas: &BTreeSet<RegionCoord>,
+        fogo: &BTreeSet<RegionCoord>,
     ) -> Vec<Troca> {
         let dormentes: BTreeSet<RegionCoord> = self.extra.adormecidas.values().copied().collect();
         let mut cands: BTreeSet<RegionCoord> = self.levels.keys().copied().collect();
@@ -2121,7 +2163,7 @@ impl Estado {
                 descidas.push(t);
             }
         }
-        self.esperar_parar(&mut descidas, agitadas);
+        self.esperar_parar(&mut descidas, agitadas, fogo);
         subidas.sort_by(|a, b| a.dist.total_cmp(&b.dist).then(a.coord.cmp(&b.coord)));
         descidas.sort_by(|a, b| b.dist.total_cmp(&a.dist).then(a.coord.cmp(&b.coord)));
         let (ls, ld) = (
@@ -2135,6 +2177,55 @@ impl Estado {
         descidas.truncate(ld);
         descidas.extend(subidas);
         descidas
+    }
+
+    /// Regiões com construção, árvore ou rocha em chamas: das ativas que vão descer (`descem`) e das reduzidas que
+    /// os focos já mandam agregar.
+    fn com_fogo(
+        &self,
+        descem: &BTreeSet<RegionCoord>,
+        foci: &[Vec3],
+        sim: &Sim,
+        importantes: &[BodyId],
+    ) -> BTreeSet<RegionCoord> {
+        let mut r = BTreeSet::new();
+        if !descem.is_empty() {
+            let mut quentes = corpos_em_chamas(sim, sim.particles.alive());
+            quentes.retain(|b| importantes.contains(b));
+            r = self.regioes_dos_corpos(sim, &quentes);
+            r.retain(|c| descem.contains(c));
+        }
+        for (c, red) in &self.reduced {
+            let d = self.grid.distance_to_foci(*c, foci);
+            if self.policy.desired(d, LodLevel::Reduzido) == LodLevel::Agregado
+                && corpos_em_chamas(&red.sim, red.sim.particles.alive())
+                    .iter()
+                    .any(|b| importantes.contains(b))
+            {
+                r.insert(*c);
+            }
+        }
+        r
+    }
+
+    /// Regiões do centro de cada corpo.
+    fn regioes_dos_corpos(&self, sim: &Sim, corpos: &BTreeSet<BodyId>) -> BTreeSet<RegionCoord> {
+        if corpos.is_empty() {
+            return BTreeSet::new();
+        }
+        let p = &sim.particles;
+        let mut soma: BTreeMap<BodyId, (Vec3, u32)> = BTreeMap::new();
+        for i in p.alive() {
+            let k = i as usize;
+            if corpos.contains(&p.body[k]) {
+                let e = soma.entry(p.body[k]).or_default();
+                e.0 += p.pos[k];
+                e.1 += 1;
+            }
+        }
+        (soma.values())
+            .map(|(s, n)| self.grid.coord_of(*s / *n as f32))
+            .collect()
     }
 
     /// Regiões ativas que os focos já mandam descer.
@@ -2179,30 +2270,60 @@ impl Estado {
             .collect()
     }
 
-    /// Tira das descidas as regiões que esperam um corpo parar: no máximo [`ESPERA_MAX`], as mais perto dos focos
-    /// primeiro, e cada uma até [`CALMA_PASSOS`] sem movimento ou [`ESPERA_PASSOS`] desde que devia ter descido.
-    fn esperar_parar(&mut self, descidas: &mut Vec<Troca>, agitadas: &BTreeSet<RegionCoord>) {
+    /// Tira das descidas as regiões que esperam um corpo parar ou o fogo dele acabar: das ativas, no máximo
+    /// [`ESPERA_MAX`], as mais perto dos focos primeiro. Cada uma espera até [`CALMA_PASSOS`] sem movimento nem
+    /// fogo, ou [`ESPERA_PASSOS`] ([`FOGO_PASSOS`] com fogo) desde que devia ter descido. A ativa em chamas que não
+    /// coube na espera desce só até reduzida.
+    fn esperar_parar(
+        &mut self,
+        descidas: &mut Vec<Troca>,
+        agitadas: &BTreeSet<RegionCoord>,
+        fogo: &BTreeSet<RegionCoord>,
+    ) {
         let querem: BTreeSet<RegionCoord> = descidas.iter().map(|t| t.coord).collect();
         self.extra.esperando.retain(|c, _| querem.contains(c));
+        let ativa = |c: &RegionCoord| self.levels.get(c) == Some(&LodLevel::Ativo);
+        let mut vagas =
+            ESPERA_MAX.saturating_sub(self.extra.esperando.keys().filter(|c| ativa(c)).count());
         let mut novas: Vec<(f32, RegionCoord)> = (descidas.iter())
-            .filter(|t| agitadas.contains(&t.coord))
+            .filter(|t| agitadas.contains(&t.coord) || fogo.contains(&t.coord))
             .filter(|t| !self.extra.esperando.contains_key(&t.coord))
             .map(|t| (t.dist, t.coord))
             .collect();
         novas.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         for (_, c) in novas {
-            if self.extra.esperando.len() >= ESPERA_MAX {
-                break;
+            if ativa(&c) {
+                if vagas == 0 {
+                    continue;
+                }
+                vagas -= 1;
             }
-            (self.extra.esperando).insert(c, (self.step + ESPERA_PASSOS, 0));
+            self.extra.esperando.insert(c, (self.step, 0));
         }
         for (c, e) in &mut self.extra.esperando {
-            if agitadas.contains(c) {
+            if agitadas.contains(c) || fogo.contains(c) {
                 e.1 = self.step + CALMA_PASSOS;
             }
         }
-        let ate = &self.extra.esperando;
-        descidas.retain(|t| (ate.get(&t.coord)).is_none_or(|e| self.step >= e.0.min(e.1)));
+        for t in descidas.iter_mut() {
+            if ativa(&t.coord)
+                && fogo.contains(&t.coord)
+                && !self.extra.esperando.contains_key(&t.coord)
+            {
+                t.para = LodLevel::Reduzido;
+            }
+        }
+        let espera = &self.extra.esperando;
+        descidas.retain(|t| {
+            espera.get(&t.coord).is_none_or(|&(desde, calma)| {
+                let teto = if fogo.contains(&t.coord) {
+                    FOGO_PASSOS
+                } else {
+                    ESPERA_PASSOS
+                };
+                self.step >= calma.min(desde + teto)
+            })
+        });
     }
 
     /// Regiões que só têm entidades adormecidas (nenhum outro estado: nem partículas, nem
@@ -3510,7 +3631,13 @@ impl LodExtension {
                 disco: 0,
             };
             // aqui o nível certo vale na hora: ninguém espera corpo parar
-            let plano = est.plan(&foci, sem_limite, &BTreeSet::new(), &BTreeSet::new());
+            let plano = est.plan(
+                &foci,
+                sem_limite,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+            );
             let construidas = self.build_queue(world, &foci, true);
             if plano.is_empty() && construidas == 0 {
                 break;
@@ -3949,13 +4076,19 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
                 BTreeSet::new()
             };
             let descem = est.vao_descer(&foci);
-            let agitadas = if descem.is_empty() {
-                descem
+            let (agitadas, fogo) = if descem.is_empty() && est.reduced.is_empty() {
+                (descem, BTreeSet::new())
             } else {
                 let imp = important_bodies(world, &population_data(world).0);
-                est.com_movimento(&descem, &world.sim, &imp, &corpos_articulados(world))
+                let fogo = est.com_fogo(&descem, &foci, &world.sim, &imp);
+                let agitadas = if descem.is_empty() {
+                    descem
+                } else {
+                    est.com_movimento(&descem, &world.sim, &imp, &corpos_articulados(world))
+                };
+                (agitadas, fogo)
             };
-            est.plan(&foci, orc, &na_fila_r, &agitadas)
+            est.plan(&foci, orc, &na_fila_r, &agitadas, &fogo)
         };
         // no passo marcado, entre a chegada de um avanço e a saída do próximo: noutro, mexer na região o perderia
         let cada = u64::from(est.policy.stray_check_every);

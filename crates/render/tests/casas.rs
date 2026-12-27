@@ -3,7 +3,8 @@
 
 use glam::Vec3;
 use render::{ExtractCache, ExtractOptions, RenderScene, extract_quadro};
-use sim_core::{Aabb, Dim, Motor};
+use sim_core::{Aabb, Dim, MaterialId, Motor, ParticleFlags};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 use world::quadro::Publicador;
@@ -432,4 +433,138 @@ fn arvore_que_cai_continua_arvore_e_caida() {
         ruins.len(),
         ruins[..ruins.len().min(12)].join("\n")
     );
+}
+
+/// O estado do fogo num corpo, somado no `Sim` principal e nos das regiões reduzidas.
+#[derive(Clone, Copy, Debug, Default)]
+struct Queima {
+    /// Partículas do corpo que existem.
+    vivas: usize,
+    /// Em chamas.
+    acesas: usize,
+    /// Já viraram outro material (carvão, cinza).
+    viradas: usize,
+    /// Massa do que não está preso ao chão, kg.
+    massa: f32,
+    /// Peças no desenho.
+    pecas: usize,
+}
+
+fn queima(w: &World, id: &str, crus: &BTreeSet<MaterialId>) -> Queima {
+    let corpo = w.entities[id].corpo;
+    let l = w.lod_extension().expect("níveis");
+    let sims = std::iter::once(&w.sim).chain(l.reduced_regions().map(|(_, r)| &r.sim));
+    let mut q = Queima::default();
+    for s in sims {
+        let p = &s.particles;
+        for k in p.alive().map(|i| i as usize) {
+            if p.body[k] != corpo {
+                continue;
+            }
+            q.vivas += 1;
+            q.acesas += usize::from(p.flags[k].contains(ParticleFlags::BURNING));
+            q.viradas += usize::from(!crus.contains(&p.material[k]));
+            if p.inv_mass[k] > 0.0 {
+                q.massa += 1.0 / p.inv_mass[k];
+            }
+        }
+    }
+    q
+}
+
+/// Esquenta o pé de `id`, até `altura`, como uma chama encostada.
+fn acender(w: &mut World, id: &str, altura: f32) {
+    for i in w.entities[id].particulas.clone() {
+        let p = &mut w.sim.particles;
+        if p.is_alive(i) && p.pos[i as usize].y < altura {
+            p.temperature[i as usize] = 700.0;
+            w.sim.wake(i);
+        }
+    }
+}
+
+/// Queima `coisa` com o foco indo a 150 m (ou, sem `longe`, ficando perto) e voltando depois de cada tempo de `s`.
+/// Diz como ela estava ao sair e no fim de cada tempo.
+fn queimar(coisa: &SceneEntity, altura: f32, longe: bool, s: &[u32]) -> Vec<Queima> {
+    let id = coisa.id.as_str();
+    let nome = format!("evengia-fogo-{id}-{longe}-{}-{}", s[0], std::process::id());
+    let pasta = Pasta(std::env::temp_dir().join(nome));
+    let mut t = Cena::nova(&pasta, coisa.clone());
+    let andar = |t: &mut Cena, d: f32, passos: u32| {
+        for _ in 0..passos {
+            t.w.lod_set_focus("teste", Vec3::new(d, 1.0, 0.0));
+            t.w.step();
+        }
+    };
+    andar(&mut t, 0.0, 60);
+    let crus: BTreeSet<_> = (t.w.entities[id].particulas.iter())
+        .map(|&i| t.w.sim.particles.material[i as usize])
+        .collect();
+    acender(&mut t.w, id, altura);
+    andar(&mut t, 0.0, 120);
+    let mut r = vec![queima(&t.w, id, &crus)];
+    let mut passo = 0;
+    for fim in s {
+        while passo < fim * 60 {
+            passo += 1;
+            let d = if longe { (2 * passo).min(150) } else { 0 };
+            andar(&mut t, d as f32, 1);
+        }
+        // a volta: o corpo entra no `Sim` e o desenho o acha
+        for _ in 0..90 {
+            t.quadro(0.0);
+        }
+        // com as formas prontas, qualquer que seja o ritmo da máquina
+        let opts = ExtractOptions {
+            camera_position: Some(Vec3::new(0.0, 2.0, 8.0)),
+            esperar: true,
+            ..ExtractOptions::default()
+        };
+        t.cena = extract_quadro(&t.p.vitrine().par(), &opts, &mut t.cache);
+        let m = t.cache.mesh_stats();
+        let mut q = queima(&t.w, id, &crus);
+        q.pecas = m.pieces + m.tree_segments + m.outside_full;
+        r.push(q);
+    }
+    r
+}
+
+/// Casa e árvore em chamas: com o jogador longe por 20 e por 120 s, queima o mesmo que com ele perto, e na volta não
+/// falta peça no desenho.
+#[test]
+#[ignore = "são vários minutos de fogo simulado, demais para a integração contínua. Roda em: \
+            cargo test --release -p render --test casas -- --ignored --nocapture chamas"]
+fn o_que_esta_em_chamas_continua_queimando_longe() {
+    let arvore = vec![
+        ("especie", "Pinheiro".into()),
+        ("idade_anos", Value::Float(8.0)),
+        ("seed", Value::Int(21)),
+        ("umidade", Value::Float(0.1)),
+    ];
+    let mut casa = casa();
+    if let EntityKind::Gerador { params, .. } = &mut casa.kind {
+        for lado in ["comprimento", "largura", "altura"] {
+            (params.set_path(lado, Some(Value::Float(2.0)))).expect("lado");
+        }
+    }
+    let mut ruins = Vec::new();
+    for (coisa, altura) in [(gerador("arvore", "arvore", arvore), 3.0), (casa, 0.5)] {
+        let perto = queimar(&coisa, altura, false, &[20, 120]);
+        let saida = perto[0];
+        println!("{}: ao sair {saida:?}", coisa.id);
+        for (k, s) in [(1, 20), (2, 120)] {
+            let volta = queimar(&coisa, altura, true, &[s])[1];
+            let perto = perto[k];
+            println!("  {s} s\n    perto {perto:?}\n    longe {volta:?}");
+            let igual = |a: usize, b: usize, de: usize| a.abs_diff(b) <= de / 10;
+            if !igual(perto.vivas, volta.vivas, saida.vivas)
+                || !igual(perto.viradas, volta.viradas, saida.vivas)
+                || !igual(perto.pecas, volta.pecas, perto.pecas)
+                || (perto.massa - volta.massa).abs() > 0.1 * saida.massa
+            {
+                ruins.push(format!("{}, {s} s", coisa.id));
+            }
+        }
+    }
+    assert!(ruins.is_empty(), "queimou diferente: {ruins:?}");
 }

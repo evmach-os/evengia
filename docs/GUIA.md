@@ -634,7 +634,9 @@ janela e termina com erro se o critério não for cumprido; `--gravadas` joga as
   quando o foco se aproxima. Corpos com `especie` viram população no agregado e voltam como corpos
   novos. Construções, árvores e rochas numa região reduzida ficam **congeladas** fora do `Sim` da
   região (não custam passo e voltam idênticas). A que ainda se mexe quando o foco se afasta segura a
-  região no nível ativo até parar, por no máximo 360 passos; a que nunca para congela na pose em que está.
+  região no nível ativo até parar, por no máximo 360 passos; a que nunca para congela na pose em que está. A que
+  está em chamas segura a região até o fogo acabar, por no máximo três minutos (10 800 passos); depois disso, ou com
+  mais de oito regiões à espera, ela continua queimando no `Sim` da região reduzida. Só o nível agregado para o fogo.
 - **O mundo nasce no nível certo**: ao abrir, as entidades com partículas que ficam em regiões
   longe dos focos da cena (câmera ativa e jogador) ficam **adormecidas** — estão na lista de
   entidades, com definição e transformação, mas sem partículas nem corpo — e só são construídas
