@@ -205,11 +205,11 @@ pub enum Sangue {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModoChamas {
     /// O que queima só brilha.
-    #[default]
     Desligadas,
     /// Só a forma parada, com ruído, também nos fogos próximos.
     Simples,
     /// Os fogos próximos têm o ar em volta resolvido.
+    #[default]
     Completas,
 }
 
