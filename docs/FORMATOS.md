@@ -349,9 +349,16 @@ nascem sem `colisor` (ligue com `colisor: true`).
 
 | `especie` | porte adulto | flor ou fruto |
 | --- | --- | --- |
-| `Samambaia` | 0,5 m | não tem; as frondes de baixo secam |
+| `Samambaia` | 0,5 m | não tem; as frondes de baixo secam, as novas nascem enroladas no meio |
+| `Lavanda` | 0,55 m | espigas roxas |
+| `Cotoneaster` | 0,4 m, rasteiro | frutos vermelhos |
+| `Buxo` | 1 m | brotação verde-clara |
+| `AlecrimDoCampo` | 1,5 m | capítulos brancos e palha |
 | `Azaleia` | 1,2 m | flor rosa, vermelha ou branca, conforme a semente |
 | `Aveleira` | 3,3 m | avelãs |
+| `Hibisco` | 2,3 m | flor grande vermelha, rosa, amarela ou branca, conforme a semente |
+| `Sabugueiro` | 3 m | flores creme em prato |
+| `Bambu` | 3,5 m | não tem; um pouco de folha seca |
 
 `idade_anos` dá o porte, `seed` a forma, `vico` (0 a 1, padrão 1) quanto há de galho e folha, e `floracao` (0 a 1,
 padrão 0.5) quanto há de flor ou fruto. Os dois últimos só valem para arbustos.

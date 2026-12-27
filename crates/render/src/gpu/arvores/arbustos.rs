@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 /// Camadas por espécie; a última é a de flor, que tem cor própria em vez da cor da folha.
 pub(crate) const POR_ESPECIE: u32 = 3;
 /// Quantas espécies têm desenho.
-pub(crate) const ESPECIES: u32 = 3;
+pub(crate) const ESPECIES: u32 = 10;
 
 /// Largura da fronde da samambaia, fração do comprimento.
 pub(crate) const LARGURA_DA_FRONDE: f32 = 0.36;
@@ -19,8 +19,22 @@ pub(super) fn desenho(k: u32) -> Tela {
         (0, seca) => fronde(&mut g, seca == POR_ESPECIE - 1),
         (1, 2) => flores_da_azaleia(&mut g),
         (1, _) => ramo_da_azaleia(&mut g),
-        (_, 2) => avelas(&mut g),
-        _ => ramo_da_aveleira(&mut g),
+        (2, 2) => avelas(&mut g),
+        (2, _) => ramo_da_aveleira(&mut g),
+        (3, 2) => espiga_de_lavanda(&mut g),
+        (3, _) => ramo_de_lavanda(&mut g),
+        (4, 2) => frutos_do_cotoneaster(&mut g),
+        (4, _) => ramo_miudo(&mut g, &COTONEASTER),
+        (5, 2) => ramo_miudo(&mut g, &BUXO_NOVO),
+        (5, _) => ramo_miudo(&mut g, &BUXO),
+        (6, 2) => flores_do_alecrim(&mut g),
+        (6, _) => ramo_miudo(&mut g, &ALECRIM),
+        (7, 2) => petala_de_hibisco(&mut g),
+        (7, _) => ramo_do_hibisco(&mut g),
+        (8, 2) => flores_do_sabugueiro(&mut g),
+        (8, _) => folha_do_sabugueiro(&mut g),
+        (_, 2) => ramo_do_bambu(&mut g, true),
+        _ => ramo_do_bambu(&mut g, false),
     }
 }
 
@@ -274,6 +288,380 @@ fn avelas(g: &mut DetRng) -> Tela {
                 Vec3::new(0.66, 0.36, 0.16) * (luz + 0.35 * bico),
                 (1.0 - d) * r,
             ))
+        });
+    }
+    t
+}
+
+/// Ramo ereto de folhas estreitas aos pares, cinzentas.
+fn ramo_de_lavanda(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    let curva = g.range_f32(-0.05, 0.05);
+    let haste = |s: f32| Vec2::new(0.5 + curva * (s * PI).sin(), 0.01 + s * 0.72);
+    t.risco(haste(0.0), haste(1.0), 0.008, 0.005, Vec3::new(0.62, 0.62, 0.6));
+    for k in 0..19 {
+        let s = k as f32 / 18.0;
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let f = Folha {
+            pe: haste(0.06 + 0.94 * s),
+            dir: Vec2::from_angle(lado * g.range_f32(0.28, 0.75) * (1.15 - 0.75 * s)).rotate(Vec2::Y),
+            comp: g.range_f32(0.27, 0.42) * (1.0 - 0.3 * s),
+            arco: g.range_f32(-0.25, 0.25),
+            nervuras: 1.0,
+            cor: Vec3::new(g.range_f32(0.92, 1.1), 1.0, g.range_f32(0.88, 1.12)),
+            tom: g.range_f32(0.36, 0.66),
+        };
+        t.folha(&f, |t, _| 0.052 * (t * PI).sin().max(0.0).powf(0.45).max(0.25));
+    }
+    t
+}
+
+/// Espiga: andares de flores miúdas em volta da haste, um deles solto mais embaixo.
+fn espiga_de_lavanda(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    // esticada: um passo em x vale um terço de um passo em y
+    t.risco(Vec2::new(0.5, 0.0), Vec2::new(0.5, 0.95), 0.03, 0.02, Vec3::new(0.36, 0.42, 0.24));
+    for andar in 0..9 {
+        let y = if andar == 0 { 0.1 } else { 0.2 + 0.09 * andar as f32 };
+        let larg = 0.36 * (1.0 - (andar as f32 / 11.0).powi(3));
+        for k in 0..13 {
+            let x = (k as f32 / 12.0 - 0.5) * 2.0;
+            let pe = Vec2::new(0.5 + x * larg * 0.55, y + g.range_f32(-0.012, 0.012));
+            let alto = g.range_f32(0.05, 0.085);
+            let ponta = pe + Vec2::new(x * larg * 0.6 + g.range_f32(-0.05, 0.05), alto);
+            // cálice escuro, flor clara na boca
+            let calice = Vec3::new(0.42, 0.3, 0.6) * g.range_f32(0.7, 1.05);
+            t.risco(pe, ponta, 0.026, 0.03, calice);
+            if g.next_f32() < 0.62 {
+                let flor = Vec3::new(0.72, 0.6, 1.0) * g.range_f32(0.75, 1.0);
+                t.risco(ponta, ponta + Vec2::new(0.0, 0.008), 0.034, 0.03, flor);
+            }
+        }
+    }
+    t
+}
+
+/// Ramo de muitas folhas miúdas.
+struct Miudo {
+    /// Folhas por haste.
+    folhas: u32,
+    comp: (f32, f32),
+    /// Meia largura da folha, fração do comprimento.
+    larg: f32,
+    abre: (f32, f32),
+    /// Aos pares, uma de frente para a outra.
+    pares: bool,
+    /// Hastes de cada lado.
+    lados: u32,
+    /// Quanto a ponta da folha é redonda, 0..1.
+    redonda: f32,
+    tom: (f32, f32),
+}
+
+const COTONEASTER: Miudo = Miudo {
+    folhas: 20,
+    comp: (0.1, 0.145),
+    larg: 0.36,
+    abre: (0.75, 1.25),
+    pares: false,
+    lados: 2,
+    redonda: 0.8,
+    tom: (0.36, 0.68),
+};
+
+const BUXO: Miudo = Miudo {
+    folhas: 20,
+    comp: (0.15, 0.21),
+    larg: 0.29,
+    abre: (0.5, 1.05),
+    pares: true,
+    lados: 2,
+    redonda: 0.9,
+    tom: (0.34, 0.7),
+};
+
+const BUXO_NOVO: Miudo = Miudo {
+    folhas: 14,
+    comp: (0.16, 0.23),
+    larg: 0.27,
+    abre: (0.35, 0.8),
+    pares: true,
+    lados: 1,
+    redonda: 0.9,
+    tom: (0.55, 0.85),
+};
+
+const ALECRIM: Miudo = Miudo {
+    folhas: 17,
+    comp: (0.13, 0.22),
+    larg: 0.105,
+    abre: (0.35, 0.85),
+    pares: false,
+    lados: 2,
+    redonda: 0.0,
+    tom: (0.36, 0.72),
+};
+
+fn ramo_miudo(g: &mut DetRng, r: &Miudo) -> Tela {
+    let mut t = Tela::nova();
+    let curva = g.range_f32(-0.06, 0.06);
+    let haste = |s: f32| Vec2::new(0.5 + curva * (s * PI).sin(), 0.01 + s * 0.82);
+    let mut hastes = vec![(haste(0.0), haste(1.0), r.folhas)];
+    for k in 0..r.lados * 2 {
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let a = haste(0.16 + 0.17 * k as f32);
+        let comp = g.range_f32(0.24, 0.34) * (1.1 - 0.17 * k as f32);
+        let dir = Vec2::from_angle(-lado * g.range_f32(0.6, 0.85)).rotate(Vec2::Y);
+        hastes.push((a, a + dir * comp, r.folhas / 2));
+    }
+    for &(a, b, _) in &hastes {
+        t.risco(a, b, 0.0065, 0.0035, GALHO);
+    }
+    for &(a, b, n) in &hastes {
+        let eixo = (b - a).normalize_or(Vec2::Y);
+        for k in 0..=n {
+            // aos pares, duas seguidas saem do mesmo nó
+            let no = if r.pares { k / 2 * 2 } else { k };
+            let s = (no as f32 + 0.8) / (n as f32 + 0.8);
+            let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let abre = if k == n {
+                g.range_f32(-0.2, 0.2)
+            } else {
+                lado * g.range_f32(r.abre.0, r.abre.1)
+            };
+            let f = Folha {
+                pe: a + (b - a) * s,
+                dir: Vec2::from_angle(abre).rotate(eixo),
+                comp: g.range_f32(r.comp.0, r.comp.1) * (1.0 - 0.25 * s),
+                arco: g.range_f32(-0.2, 0.2),
+                nervuras: 4.0,
+                cor: Vec3::new(g.range_f32(0.88, 1.18), 1.0, g.range_f32(0.78, 1.1)),
+                tom: g.range_f32(r.tom.0, r.tom.1),
+            };
+            let expoente = 0.75 - 0.35 * r.redonda;
+            t.folha(&f, |t, _| {
+                let corpo = r.larg * (t.powf(1.0 + 0.25 * r.redonda) * PI).sin().max(0.0).powf(expoente);
+                corpo.max(if t < 0.1 { 0.02 } else { 0.0 })
+            });
+        }
+    }
+    t
+}
+
+/// Frutos vermelhos, redondos, com o brilho e o umbigo escuro, em cabinhos curtos.
+fn frutos_do_cotoneaster(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    for k in 0..7 {
+        let a = k as f32 * 2.4 + g.range_f32(-0.3, 0.3);
+        let c = Vec2::splat(0.5) + Vec2::from_angle(a) * (0.1 + 0.045 * k as f32);
+        t.risco(Vec2::new(0.5, 0.45), c, 0.01, 0.01, Vec3::new(0.3, 0.16, 0.1));
+        let r = g.range_f32(0.1, 0.125);
+        let luz = c + Vec2::new(-0.32, 0.36) * r;
+        t.pintar(c - Vec2::splat(r), c + Vec2::splat(r), |p| {
+            let d = (p - c).length() / r;
+            let brilho = 1.0 - smooth(0.0, 0.34, (p - luz).length() / r);
+            let umbigo = 1.0 - smooth(0.1, 0.2, (p - c - Vec2::new(0.25, -0.3) * r).length() / r);
+            let cor = Vec3::new(0.9, 0.1, 0.06) * (1.05 - 0.55 * d * d);
+            let cor = cor.lerp(Vec3::new(0.16, 0.05, 0.04), umbigo * 0.8);
+            Some((cor + Vec3::splat(0.35 * brilho), (1.0 - d) * r))
+        });
+    }
+    t
+}
+
+/// Capítulos miúdos, brancos e palha, espalhados na ponta do ramo.
+fn flores_do_alecrim(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    for k in 0..26 {
+        let s = k as f32 / 25.0;
+        let pe = Vec2::new(0.5, 0.05 + 0.72 * s);
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let c = pe + Vec2::new(lado * g.range_f32(0.06, 0.3) * (1.15 - 0.7 * s), g.range_f32(0.06, 0.18));
+        t.risco(pe, c, 0.006, 0.004, Vec3::new(0.34, 0.32, 0.2));
+        let palha = g.next_f32();
+        let cor = Vec3::new(0.92, 0.88, 0.74).lerp(Vec3::new(0.62, 0.5, 0.3), palha * 0.6);
+        for _ in 0..7 {
+            let d = Vec2::from_angle(g.range_f32(0.2, 2.94)) * g.range_f32(0.018, 0.034);
+            t.risco(c, c + d, 0.008, 0.004, cor * g.range_f32(0.8, 1.05));
+        }
+        t.risco(c - Vec2::new(0.0, 0.012), c, 0.013, 0.012, Vec3::new(0.42, 0.44, 0.22));
+    }
+    t.risco(Vec2::new(0.5, 0.0), Vec2::new(0.5, 0.8), 0.008, 0.005, Vec3::new(0.36, 0.34, 0.22));
+    t
+}
+
+/// Folhas ovadas, brilhantes, de dentes grossos, alternadas.
+fn ramo_do_hibisco(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    let curva = g.range_f32(-0.07, 0.07);
+    let haste = |s: f32| Vec2::new(0.5 + curva * (s * PI).sin(), 0.01 + s * 0.66);
+    t.risco(haste(0.0), haste(1.0), 0.0085, 0.005, GALHO);
+    for k in 0..7 {
+        let s = 0.12 + 0.88 * k as f32 / 6.0;
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let abre = if k == 6 {
+            g.range_f32(-0.2, 0.2)
+        } else {
+            lado * g.range_f32(0.75, 1.2)
+        };
+        let pe = haste(s);
+        let dir = Vec2::from_angle(abre).rotate(Vec2::Y);
+        // cabinho
+        let base = pe + dir * 0.05;
+        t.risco(pe, base, 0.005, 0.005, Vec3::new(0.7, 0.62, 0.5));
+        let f = Folha {
+            pe: base,
+            dir,
+            comp: g.range_f32(0.27, 0.36) * (1.05 - 0.35 * s),
+            arco: g.range_f32(-0.2, 0.2),
+            nervuras: 5.0,
+            cor: Vec3::new(g.range_f32(0.85, 1.12), 1.0, g.range_f32(0.75, 1.05)),
+            tom: g.range_f32(0.36, 0.66),
+        };
+        t.folha(&f, |t, _| {
+            let corpo = 0.33 * (t * 6.0).min(1.0).sqrt() * (1.0 - t.powf(1.5)).max(0.0).powf(0.95);
+            let dente = if t > 0.35 { 0.12 * (t * 9.0).fract() } else { 0.0 };
+            corpo * (0.94 + dente)
+        });
+    }
+    t
+}
+
+/// Parte da imagem do hibisco que é a pétala; o resto é a coluna de estames.
+pub(crate) const PETALA: f32 = 0.75;
+
+/// À esquerda uma pétala, do pé escuro à beirada ondulada; à direita a coluna comprida com o pólen.
+fn petala_de_hibisco(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    let meio = PETALA * 0.5;
+    let fase = g.range_f32(0.0, TAU);
+    t.pintar(Vec2::ZERO, Vec2::new(PETALA, 1.0), |p| {
+        let (x, y) = ((p.x - meio) / meio, p.y);
+        let onda = 0.035 * (x * 7.0 + fase).sin() + 0.02 * (x * 17.0).sin();
+        let topo = 0.94 - 0.2 * x * x + onda;
+        let larg = 0.13 + 0.83 * smooth(0.0, 0.62, y).powf(0.85);
+        let d = ((larg - x.abs()) * meio).min(topo - y);
+        // nervuras em leque desde o pé
+        let leque = x / larg.max(0.1);
+        let nervo = (1.0 - smooth(0.0, 0.2, (leque * 5.5 - (leque * 5.5).round()).abs())) * (0.4 + 0.6 * y);
+        let garganta = 1.0 - smooth(0.06, 0.34, y + 0.08 * (leque * 9.0).sin());
+        let luz = 0.62 + 0.24 * y + 0.05 * (leque * 23.0).sin() - 0.12 * nervo;
+        let cor = Vec3::new(1.0, 0.94, 0.94) * luz;
+        Some((cor.lerp(Vec3::new(0.42, 0.06, 0.16), garganta * 0.85), d))
+    });
+    let c = (1.0 + PETALA) * 0.5;
+    t.risco(Vec2::new(c, 0.0), Vec2::new(c, 0.9), 0.02, 0.013, Vec3::new(0.95, 0.42, 0.46));
+    for k in 0..46 {
+        let y = 0.42 + 0.5 * k as f32 / 46.0;
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let q = Vec2::new(c + lado * g.range_f32(0.03, 0.085), y + g.range_f32(0.0, 0.03));
+        t.risco(Vec2::new(c, y), q, 0.004, 0.003, Vec3::new(0.95, 0.6, 0.5));
+        t.risco(q, q, 0.011, 0.011, Vec3::new(1.0, 0.78, 0.24) * g.range_f32(0.8, 1.0));
+    }
+    t
+}
+
+/// Folha composta: cinco a sete folíolos serrilhados, aos pares e um na ponta.
+fn folha_do_sabugueiro(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    let curva = g.range_f32(-0.06, 0.06);
+    let haste = |s: f32| Vec2::new(0.5 + curva * (s * PI).sin(), 0.01 + s * 0.62);
+    t.risco(haste(0.0), haste(1.0), 0.0075, 0.004, Vec3::new(0.75, 0.62, 0.5));
+    let mut foliolos = Vec::new();
+    for par in 0..3 {
+        for lado in [-1.0f32, 1.0] {
+            let s = 0.3 + 0.27 * par as f32;
+            let abre = -lado * (1.12 - 0.12 * par as f32 + g.range_f32(-0.1, 0.1));
+            foliolos.push((s, abre, [0.27, 0.34, 0.33][par] * g.range_f32(0.9, 1.08)));
+        }
+    }
+    foliolos.push((1.0, g.range_f32(-0.12, 0.12), 0.36));
+    for (s, abre, comp) in foliolos {
+        let f = Folha {
+            pe: haste(s),
+            dir: Vec2::from_angle(abre).rotate(Vec2::Y),
+            comp,
+            arco: g.range_f32(-0.18, 0.18),
+            nervuras: 7.0,
+            cor: Vec3::new(g.range_f32(0.88, 1.12), 1.0, g.range_f32(0.75, 1.05)),
+            tom: g.range_f32(0.38, 0.64),
+        };
+        t.folha(&f, |t, _| {
+            if t < 0.05 {
+                return 0.015;
+            }
+            let u = (t - 0.05) / 0.95;
+            let corpo = 0.225 * (u * 4.0).min(1.0).sqrt() * (1.0 - u.powf(1.7)).max(0.0).powf(0.95);
+            corpo * (0.92 + 0.12 * (u * 15.0).fract())
+        });
+    }
+    t
+}
+
+/// Prato de flores miúdas cor de creme, vistas de cima, em raios que saem do meio.
+fn flores_do_sabugueiro(g: &mut DetRng) -> Tela {
+    let mut t = Tela::nova();
+    let meio = Vec2::splat(0.5);
+    let verde = Vec3::new(0.38, 0.5, 0.2);
+    let mut flores = Vec::new();
+    for k in 0..190 {
+        let a = k as f32 * 2.399_963;
+        let beirada = 1.0 + 0.1 * (a * 5.0).sin() + g.range_f32(-0.05, 0.05);
+        let r = 0.42 * ((k as f32 + 0.5) / 190.0).sqrt() * beirada;
+        flores.push(meio + Vec2::from_angle(a) * r);
+    }
+    for q in flores.iter().step_by(5) {
+        t.risco(meio, *q, 0.006, 0.003, verde);
+    }
+    for q in &flores {
+        let tom = g.range_f32(0.72, 1.0);
+        let gira = g.range_f32(0.0, TAU);
+        for p in 0..5 {
+            let d = Vec2::from_angle(gira + p as f32 * TAU / 5.0) * 0.015;
+            t.risco(*q + d, *q + d * 1.3, 0.0092, 0.0085, Vec3::new(1.0, 0.97, 0.82) * tom);
+        }
+        t.risco(*q, *q, 0.006, 0.006, Vec3::new(0.85, 0.76, 0.34) * tom);
+    }
+    t
+}
+
+/// Leque de folhas de lança na ponta de um raminho; `seca` = cor de palha.
+fn ramo_do_bambu(g: &mut DetRng, seca: bool) -> Tela {
+    let mut t = Tela::nova();
+    let curva = g.range_f32(-0.06, 0.06);
+    let haste = |s: f32| Vec2::new(0.5 + curva * (s * PI).sin(), 0.01 + s * 0.5);
+    let cabo = if seca {
+        Vec3::new(0.6, 0.5, 0.3)
+    } else {
+        Vec3::new(0.95, 0.75, 0.6)
+    };
+    t.risco(haste(0.0), haste(1.0), 0.006, 0.004, cabo);
+    for k in 0..8 {
+        let s = 0.2 + 0.8 * k as f32 / 7.0;
+        let lado = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let abre = if k == 7 {
+            g.range_f32(-0.12, 0.12)
+        } else {
+            lado * g.range_f32(0.45, 1.05)
+        };
+        let f = Folha {
+            pe: haste(s),
+            dir: Vec2::from_angle(abre).rotate(Vec2::Y),
+            comp: g.range_f32(0.36, 0.48),
+            arco: g.range_f32(-0.3, 0.3),
+            nervuras: 1.0,
+            cor: if seca {
+                Vec3::new(0.95, 0.78, 0.42)
+            } else {
+                Vec3::new(g.range_f32(0.88, 1.15), 1.0, g.range_f32(0.7, 1.0))
+            },
+            tom: g.range_f32(0.42, 0.72),
+        };
+        t.folha(&f, |t, _| {
+            if t < 0.03 {
+                return 0.01;
+            }
+            0.085 * (t * 6.0).min(1.0).sqrt() * (1.0 - t.powf(2.2)).max(0.0)
         });
     }
     t

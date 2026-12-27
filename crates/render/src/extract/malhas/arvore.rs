@@ -114,6 +114,41 @@ impl NaMata {
     }
 }
 
+/// Como a planta fica mais simples com a distância. A mesma tabela de `rareia` em `arvore.wgsl`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rareia {
+    /// Quantas vezes mais cedo que numa árvore: a folhagem é menor, e a mesma distância a deixa com menos pixels.
+    cedo: f32,
+    /// Menor fração da folhagem que aparece.
+    piso: f32,
+}
+
+impl Rareia {
+    const ARVORE: Self = Self {
+        cedo: 1.0,
+        piso: 0.0,
+    };
+
+    fn de(e: TreeSpecies) -> Self {
+        let (cedo, piso) = match e {
+            // poucas frondes, e grandes: tirar muitas mudaria a silhueta
+            TreeSpecies::Samambaia => (2.0, 0.4),
+            TreeSpecies::Azaleia => (3.0, 0.0),
+            TreeSpecies::Aveleira | TreeSpecies::Sabugueiro | TreeSpecies::Bambu => (1.4, 0.0),
+            TreeSpecies::Lavanda | TreeSpecies::Cotoneaster | TreeSpecies::Buxo => (3.0, 0.0),
+            TreeSpecies::AlecrimDoCampo => (2.5, 0.0),
+            TreeSpecies::Hibisco => (1.8, 0.0),
+            _ => return Self::ARVORE,
+        };
+        Self { cedo, piso }
+    }
+
+    fn nivel_da_copa(self, d: f32) -> usize {
+        // a folga da caixa, embutida na conta, é em metros de verdade
+        nivel_da_copa((d - 1.5) * self.cedo + 1.5)
+    }
+}
+
 /// Além disto o tronco e os galhos são poucos pixels, m.
 const UMA_LINHA: f32 = 80.0;
 
@@ -162,6 +197,7 @@ pub(super) struct Arvore {
     limites: Aabb,
     /// Galhos de poucos centímetros: a diferença de uma partícula não conta como galho partido.
     miudo: bool,
+    rareia: Rareia,
 }
 
 /// O que a copa e a casca têm de próprio em cada espécie.
@@ -521,7 +557,7 @@ fn tom_da_copa(semente: u64) -> Vec3 {
 
 /// Monta a árvore de uma definição.
 pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Option<Arvore> {
-    crate::gpu::arvores::preparar();
+    crate::gpu::arvores::preparar_especies(&[p.especie]);
     let vis = tree_visual(t, p);
     if vis.segments.is_empty() {
         return None;
@@ -533,6 +569,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let semente = semente_de(p.seed, xf.translation);
     let mut galhos = galhos_de(&vis, xf, escala);
     let e_arbusto = p.especie.arbusto();
+    let rareia = Rareia::de(p.especie);
     let tronco = galhos.first()?;
     let chao = tronco.pontos[0].y;
     let topo = galhos
@@ -632,6 +669,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         let mut g = DetRng::new(semente ^ 0xC09A);
         if e_arbusto {
             tiras = arbusto::copa(p, &galhos, (chao, alto), &mut g, dona);
+            extras = arbusto::aneis(p.especie, &galhos);
         } else {
             brotar(
                 p.especie,
@@ -659,7 +697,10 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let copa = if !tiras.is_empty() {
         CORTES
             .iter()
-            .map(|&corte| arbusto::malha(&tiras, corte, total as u32 * 2))
+            .enumerate()
+            .map(|(n, &corte)| {
+                arbusto::malha(&tiras, corte.max(rareia.piso * 1.3), n, total as u32 * 2)
+            })
             .collect()
     } else if cartoes.is_empty() {
         Vec::new()
@@ -678,6 +719,8 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             let Some((lados, aneis)) = detalhe(n, g.ordem, g.raios[0], muitos) else {
                 continue;
             };
+            // galho de poucos centímetros não precisa de arco
+            let aneis = if e_arbusto && g.ordem > 1 { 1 } else { aneis };
             Tubo {
                 pontos: &g.pontos,
                 raios: &g.raios,
@@ -723,7 +766,12 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     });
     let mut vara = Massa::default();
     let grosso = raio_do_tronco * 0.3;
-    for g in (galhos.iter().chain(&extras)).filter(|g| g.ordem == 0 || g.raios[0] > grosso) {
+    // os anéis do bambu somem de longe
+    let nos = |g: &&Galho| !(e_arbusto && g.ordem > 1);
+    for g in (galhos.iter().chain(&extras))
+        .filter(nos)
+        .filter(|g| g.ordem == 0 || g.raios[0] > grosso)
+    {
         Tubo {
             pontos: &g.pontos,
             raios: &g.raios,
@@ -764,6 +812,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         passo,
         limites,
         miudo: e_arbusto,
+        rareia,
     })
 }
 
@@ -1191,15 +1240,15 @@ impl Arvore {
         d: f32,
         menos: usize,
     ) -> impl Iterator<Item = &Arc<VisualMesh>> {
-        let madeira = (nivel_da_madeira(d) + menos).min(MADEIRA.len());
-        let copa = (nivel_da_copa(d) + menos).min(MAIS_SIMPLES);
+        let madeira = (nivel_da_madeira(d * self.rareia.cedo) + menos).min(MADEIRA.len());
+        let copa = (self.rareia.nivel_da_copa(d) + menos).min(MAIS_SIMPLES);
         std::iter::once(&self.madeira[madeira]).chain(self.copa.get(copa))
     }
 
     /// Fração dos cartões que a malha simplificada tem inteira: vai na pose (`params.w`), e o shader aumenta
     /// os que sobram para a copa não ralear.
-    pub(super) fn teto_da_copa(d: f32, menos: usize) -> f32 {
-        CORTES[(nivel_da_copa(d) + menos).min(MAIS_SIMPLES)] / 1.3
+    pub(super) fn teto_da_copa(&self, d: f32, menos: usize) -> f32 {
+        CORTES[(self.rareia.nivel_da_copa(d) + menos).min(MAIS_SIMPLES)] / 1.3
     }
 
     /// A forma para muitas árvores iguais: a aparência das `poses` (as de [`Self::paradas`]) vai para os

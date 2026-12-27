@@ -360,7 +360,7 @@ pub(in crate::extract::malhas) fn montar(
     p: &TreeParams,
     cor: impl Fn(&str) -> Vec3,
 ) -> Option<(Arvore, Vec<Pose>)> {
-    crate::gpu::arvores::preparar();
+    crate::gpu::arvores::preparar_especies(&[p.especie]);
     let e = grow_tree(p).ok()?;
     let (primeiro, ultimo) = (e.segments.first()?, e.segments.last()?);
     let (topo, alto) = (ultimo.b, ultimo.b.y);
@@ -515,6 +515,7 @@ pub(in crate::extract::malhas) fn montar(
         passo: 0.0,
         limites,
         miudo: false,
+        rareia: super::Rareia::ARVORE,
     };
     Some((forma, poses.to_vec()))
 }

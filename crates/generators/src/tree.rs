@@ -51,6 +51,20 @@ pub enum TreeSpecies {
     Azaleia,
     /// Aveleira (Corylus avellana): muitas varas de uma cepa só, de 2,5 a 3,8 m.
     Aveleira,
+    /// Lavanda (Lavandula angustifolia): almofada de hastes com espigas roxas, de 45 a 60 cm.
+    Lavanda,
+    /// Cotoneáster rasteiro (Cotoneaster horizontalis): varas deitadas com frutos vermelhos, até 40 cm.
+    Cotoneaster,
+    /// Buxo (Buxus sempervirens): fechado, de folha miúda, cerca de 1 m.
+    Buxo,
+    /// Alecrim-do-campo (Baccharis dracunculifolia): seco e fino, de campo, cerca de 1,5 m.
+    AlecrimDoCampo,
+    /// Hibisco (Hibiscus rosa-sinensis): em vaso, com flores grandes, de 2 a 2,6 m.
+    Hibisco,
+    /// Sabugueiro (Sambucus nigra): moita fechada de beira de mata, com flores em prato, cerca de 3 m.
+    Sabugueiro,
+    /// Bambu de touceira (Bambusa textilis gracilis): colmos finos juntos, cerca de 3,5 m.
+    Bambu,
 }
 
 /// Parâmetros da árvore (RON).
@@ -194,7 +208,8 @@ impl Traits {
             bark_min: 0.001,
             bark_frac: 0.08,
             wood: "madeira",
-            break_strain: 0.6,
+            // ramo verde: quem pisa na touceira o empurra para muito longe do pé, e ele volta
+            break_strain: 30.0,
         }
     }
 }
@@ -299,15 +314,19 @@ impl TreeSpecies {
             TreeSpecies::Samambaia => Traits::de_arbusto(0.5, 0.6, 0.012),
             TreeSpecies::Azaleia => Traits::de_arbusto(1.2, 0.18, 0.024),
             TreeSpecies::Aveleira => Traits::de_arbusto(3.3, 0.16, 0.055),
+            TreeSpecies::Lavanda => Traits::de_arbusto(0.55, 0.7, 0.012),
+            TreeSpecies::Cotoneaster => Traits::de_arbusto(0.38, 0.4, 0.014),
+            TreeSpecies::Buxo => Traits::de_arbusto(1.05, 0.12, 0.026),
+            TreeSpecies::AlecrimDoCampo => Traits::de_arbusto(1.5, 0.35, 0.018),
+            TreeSpecies::Hibisco => Traits::de_arbusto(2.3, 0.25, 0.034),
+            TreeSpecies::Sabugueiro => Traits::de_arbusto(3.0, 0.25, 0.045),
+            TreeSpecies::Bambu => Traits::de_arbusto(3.5, 0.5, 0.026),
         }
     }
 
     /// Tem vários caules saindo do chão, sem tronco.
     pub fn arbusto(self) -> bool {
-        matches!(
-            self,
-            TreeSpecies::Samambaia | TreeSpecies::Azaleia | TreeSpecies::Aveleira
-        )
+        self as u32 >= TreeSpecies::Samambaia as u32
     }
 
     /// Tem forma em partículas (gerador `arvore`); sem ela, só serve de `arvore_cenario`.
@@ -917,6 +936,9 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
         |x, y| {
             let (stiffness, break_strain) = match (x.tag, y.tag) {
                 (TAG_WOOD, TAG_WOOD) => (0.97, wood_break),
+                // o ramo do arbusto verga até quem passa sair de cima dele, com as folhas junto
+                (TAG_LEAF, TAG_LEAF) if arbusto => (0.15, wood_break),
+                _ if arbusto => (0.3, wood_break),
                 (TAG_LEAF, TAG_LEAF) => (0.15, 0.8),
                 _ => (0.3, 0.6),
             };

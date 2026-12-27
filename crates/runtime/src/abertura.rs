@@ -259,7 +259,8 @@ fn antecipar_arvores(projeto: &world::Project, cena: &str) {
             });
             if let Some(a) = achou {
                 let t = Instant::now();
-                render::preparar_arvores();
+                let texto = std::fs::read_to_string(projeto.raiz.join(&a)).unwrap_or_default();
+                render::preparar_arvores(&render::especies_citadas(&texto));
                 tracing::info!("texturas das árvores ({a}): {} ms", t.elapsed().as_millis());
             }
         });

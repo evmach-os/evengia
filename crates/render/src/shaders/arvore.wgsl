@@ -114,6 +114,22 @@ fn ponto_da_folha_longa(inp: AIn, m: Afim, pe: vec3<f32>, vento: vec2<f32>) -> v
     return w + x + balanco(pe, inp.color.a, vento);
 }
 
+// Quanto mais cedo que numa árvore o arbusto rareia, a menor fração da folhagem que aparece e quanto ela pode
+// crescer. A mesma tabela de `Rareia` em `extract/malhas/arvore.rs`.
+fn rareia(camada: f32) -> vec3<f32> {
+    if (camada < f32(ARBUSTOS) - 0.5) {
+        return vec3<f32>(1.0, 0.0, 1.0e6);
+    }
+    switch ((u32(camada + 0.5) - ARBUSTOS) / 3u) {
+        case 0u: { return vec3<f32>(2.0, 0.4, 1.25); }
+        case 1u: { return vec3<f32>(3.0, 0.0, 1.0e6); }
+        case 2u, 8u, 9u: { return vec3<f32>(1.4, 0.0, 1.0e6); }
+        case 3u, 4u, 5u: { return vec3<f32>(3.0, 0.0, 1.0e6); }
+        case 6u: { return vec3<f32>(2.5, 0.0, 1.0e6); }
+        default: { return vec3<f32>(1.8, 0.0, 1.0e6); }
+    }
+}
+
 // `parte` = fração dos cartões que fica além da que a distância já tira (a sombra usa menos e maiores).
 fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let p = poses[inp.base + inp.juntas.x];
@@ -122,8 +138,9 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
         return ponto_da_folha_longa(inp, m, pe, p.estado.zw);
     }
     let d = distance(pe, frame.camera_pos.xyz);
-    var f = fracao_da_copa(d);
-    var cresce = 1.0e6;
+    let jeito = rareia(inp.params.w);
+    var f = fracao_da_copa(d * jeito.x);
+    var cresce = jeito.z;
     var some = 1.0;
     if (p.params.w < 0.0) {
         // mata: `params.w` é o menor resto da copa e `cor.a` quanto o cartão pode crescer
@@ -138,6 +155,7 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     if (p.params.w > 0.0) {
         f = min(f, p.params.w);
     }
+    f = max(f, jeito.y);
     // sai quem passa de 1,3 f; até f o cartão está inteiro
     let fica = clamp((f * 1.3 - inp.params.z) / (f * 0.3), 0.0, 1.0);
     // queimando, o ramo encolhe

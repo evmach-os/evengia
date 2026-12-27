@@ -69,7 +69,7 @@ pub use extract::{
     gramado::{GramadoCena, Vegetacao},
     overview_pose, overview_pose_quadro,
 };
-pub use gpu::arvores::preparar as preparar_arvores;
+pub use gpu::arvores::{especies_citadas, preparar_especies as preparar_arvores};
 pub use gpu::{FrameStats, Renderer, RgbaImage, TempoEtapas, encode_png, scene_bounds};
 pub use hibridos::{
     EmissorCena, EstiloGota, FormaGota, FormaIcone, FormaLuz, IconeCena, LuzCena, MaterialTrocado,

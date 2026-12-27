@@ -244,7 +244,7 @@ impl ArvoreFora {
         let balanco = (c.q.entidade(id)).map_or_else(Default::default, |(_, x)| x.balanco);
         let vento = self.vento.seguir(&balanco, c.q.tempo_s);
         let d = c.distancia(&self.limites);
-        let teto = (menos > 0).then(|| Arvore::teto_da_copa(d, menos));
+        let teto = (menos > 0).then(|| self.forma.teto_da_copa(d, menos));
         let ini = s.cena.poses.len();
         s.cena.poses.extend(self.poses.iter().map(|p| {
             let mut p = *p;
@@ -1311,7 +1311,7 @@ impl Fora {
             pose.estado[2] = vento.x;
             pose.estado[3] = vento.z;
             if menos > 0 {
-                pose.params[3] = Arvore::teto_da_copa(d, menos);
+                pose.params[3] = a.teto_da_copa(d, menos);
             }
             for malha in a.malhas_simples(d, menos) {
                 let mut pose = pose;
