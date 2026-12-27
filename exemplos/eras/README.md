@@ -8,6 +8,7 @@ chuva levada pelo vento.
 | Lugar | O que acontece ali |
 | --- | --- |
 | Vila | terreiro de terra batida em partículas: cava-se, e encharcado vira lama (`materiais/terra_batida.material.ron`, `regras/terreiro.rules.ron`) |
+| Lago, ao sul | raso nas beiras e com 2,4 m no meio; o visitante só se afoga onde não dá pé |
 
 Dá para andar pelo vale com o visitante, um personagem híbrido com animação (câmera `cam_visitante`). Os
 aldeões, em pé pela marcha animada, os cervos e as lebres continuam corpos simulados de propósito: é a espécie

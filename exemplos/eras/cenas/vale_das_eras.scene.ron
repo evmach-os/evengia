@@ -62,6 +62,10 @@
                         "camadas": [
                             {"material": "terra", "espessura": 0.6, "variacao": 0.0, "inclinacao_max": 60.0, "granular": true},
                         ],
+                        "leitos": [
+                            // bacia do lago: fundo em y = 0,5 e água em 2,95 (2,4 m no meio, rasa nas beiras)
+                            {"pontos": [(x: -11.0, y: 0.5, z: 46.0), (x: -5.0, y: 0.5, z: 47.0)], "larguras": [3.0], "margem": 4.5},
+                        ],
                     },
                     "regiao_ativa": {"min": (x: -7.0, y: 2.0, z: -7.0), "max": (x: 7.0, y: 9.0, z: 9.0)},
                     // terreiro da vila: terra batida em partículas, rente ao terreno em volta
@@ -75,13 +79,13 @@
         (
             id: "lago",
             nome: "Lago da baixada",
-            transform: (translation: (-10.0, 3.6, 46.0)),
+            transform: (translation: (-8.0, 2.95, 46.5)),
             kind: Gerador(
                 tipo: "agua",
                 params: {
                     "tipo": "lago",
                     "contorno": [(x: -9.0, y: 0.0, z: 0.0), (x: -6.0, y: 0.0, z: 6.0), (x: 0.0, y: 0.0, z: 9.0), (x: 6.0, y: 0.0, z: 6.0), (x: 9.0, y: 0.0, z: 0.0), (x: 6.0, y: 0.0, z: -6.0), (x: 0.0, y: 0.0, z: -9.0), (x: -6.0, y: 0.0, z: -6.0)],
-                    "profundidade_max": 2.0,
+                    "profundidade_max": 3.0,
                     "espacamento": 0.4,
                 },
             ),
@@ -135,8 +139,8 @@
         (
             id: "visitante",
             nome: "Visitante",
-            transform: (translation: (0.0, 10.0, 6.0)),
-            tags: ["jogador"],
+            transform: (translation: (0.0, 0.0, 6.0)),
+            tags: ["jogador", "no_chao"],
             kind: Modelo((caminho: "assets/pessoas/visitante.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.0, corrida: 6.0)), animacao: Some((inicial: "parado")))),
         ),
         (
@@ -148,4 +152,63 @@
         (id: "arredores_visual", transform: (translation: (0.0, -2.7, 0.0), scale: (1600.0, 1.0, 1600.0)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.16, 0.18, 0.08, 1.0)), sem_sombra: true))),
     ],
     camera_ativa: Some("cam_vila"),
+    variaveis: {"vida": 100.0},
+    game: (
+        jogador: Some("visitante"),
+        variaveis: {"sem_ar": 0},
+        gatilhos: [
+            (
+                id: "cabeca",
+                nome: "Em volta da cabeça do visitante",
+                // acompanha o visitante, a 9/10 da altura dele (1,75 m): água aqui é cabeça debaixo d'água
+                volume: Caixa(centro: (0.0, 1.6, 0.0), meia: (0.7, 0.15, 0.7)),
+                seguir: Some("visitante"),
+            ),
+        ],
+        spawns: [
+            (id: "inicio", tipo: Jogador, modelo: Entidade(id: "visitante"), ponto: (0.0, 5.2, 6.0)),
+        ],
+        respawn: (ativo: true, atraso_s: 2.0, vida: 100.0),
+        maquinas: [
+            // Afogar no lago: só onde não dá pé, com a cabeça debaixo d'água por 7 s seguidos, e com dois avisos.
+            (
+                id: "folego",
+                inicial: "respirando",
+                estados: [
+                    (
+                        id: "respirando",
+                        ao_entrar: [DefinirVar(nome: "sem_ar", valor: 0)],
+                        transicoes: [(para: "submerso", condicao: Some("particles_in('agua', 'cabeca') > 1"))],
+                    ),
+                    (
+                        id: "submerso",
+                        ao_entrar: [
+                            DefinirVar(nome: "sem_ar", valor: 1),
+                            Falar(falante: "visitante", texto: "Aqui não dá pé!", duracao_s: 2.0),
+                        ],
+                        transicoes: [
+                            (para: "respirando", condicao: Some("particles_in('agua', 'cabeca') <= 1")),
+                            (para: "sufocando", apos_s: Some(4.0)),
+                        ],
+                    ),
+                    (
+                        id: "sufocando",
+                        ao_entrar: [
+                            DefinirVar(nome: "sem_ar", valor: 2),
+                            Falar(falante: "visitante", texto: "Estou sem ar!", duracao_s: 2.0),
+                        ],
+                        transicoes: [
+                            (para: "respirando", condicao: Some("particles_in('agua', 'cabeca') <= 1")),
+                            (para: "afogado", apos_s: Some(3.0)),
+                        ],
+                    ),
+                    (
+                        id: "afogado",
+                        ao_entrar: [DefinirVar(nome: "sem_ar", valor: 0), Matar(entidade: "visitante")],
+                        transicoes: [(para: "respirando", evento: Some("respawn"))],
+                    ),
+                ],
+            ),
+        ],
+    ),
 )
