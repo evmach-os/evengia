@@ -583,22 +583,53 @@ fn entre_corpos(a: &PInfo, b: &PInfo) -> bool {
         && (a.body != b.body || !a.body.is_some())
 }
 
+/// O par já começou o subpasso sobreposto em mais que `parte` do raio menor.
+#[inline]
+fn sobrepostos(sim: &Sim, i: usize, j: usize, parte: f32) -> bool {
+    let (a, b) = (sim.cache.info[i].radius, sim.cache.info[j].radius);
+    let p = &sim.particles;
+    a + b - p.prev[i].distance(p.prev[j]) > parte * a.min(b)
+}
+
 /// O par já começou o subpasso sobreposto.
 #[inline]
 fn ja_sobrepostos(sim: &Sim, i: usize, j: usize) -> bool {
-    let (a, b) = (sim.cache.info[i].radius, sim.cache.info[j].radius);
-    let p = &sim.particles;
-    a + b - p.prev[i].distance(p.prev[j]) > SAIU * a.min(b)
+    sobrepostos(sim, i, j, SAIU)
+}
+
+/// O par é de sólidos do mesmo corpo.
+#[inline]
+fn do_mesmo_corpo(a: &PInfo, b: &PInfo) -> bool {
+    (a.kind | b.kind) & (K_LIQUID | K_GAS | K_GRANULAR) == 0 && a.body == b.body && a.body.is_some()
+}
+
+/// As duas são do mesmo grupo rígido.
+#[inline]
+fn mesmo_grupo(sim: &Sim, i: usize, j: usize) -> bool {
+    let g = &sim.cache.group_of;
+    g.get(i)
+        .is_some_and(|&a| a != u32::MAX && g.get(j) == Some(&a))
 }
 
 /// Um dos dois foi posto dentro do outro ([`ParticleFlags::ENTRE`]). Batida não conta: quem chega andando nunca ganha a
 /// marca. No primeiro subpasso ela ainda não foi conferida, e vale a sobreposição.
+///
+/// As peças de um corpo só podem nascer umas dentro das outras ([`super::Topology::encavalada`]). No mesmo grupo rígido
+/// isso vale sempre para elas: desfeita de uma vez, a sobreposição empurrava as partículas para fora da forma até o dano
+/// partir as ligações de uma estrutura parada. A que se solta leva a marca, e não é lançada pelas que a cercavam.
 #[inline]
 fn postos_dentro(sim: &Sim, i: usize, j: usize) -> bool {
-    if !entre_corpos(&sim.cache.info[i], &sim.cache.info[j]) {
-        return false;
-    }
     let (a, b) = (sim.particles.flags[i], sim.particles.flags[j]);
+    if !entre_corpos(&sim.cache.info[i], &sim.cache.info[j]) {
+        return do_mesmo_corpo(&sim.cache.info[i], &sim.cache.info[j])
+            && if mesmo_grupo(sim, i, j) {
+                sim.cache.encavalada[i]
+                    && sim.cache.encavalada[j]
+                    && sobrepostos(sim, i, j, PECA_DENTRO)
+            } else {
+                a.with(b).contains(ParticleFlags::ENTRE) && ja_sobrepostos(sim, i, j)
+            };
+    }
     a.with(b).contains(ParticleFlags::ENTRE)
         || (a.contains(ParticleFlags::POSTA) || b.contains(ParticleFlags::POSTA))
             && ja_sobrepostos(sim, i, j)
@@ -1054,6 +1085,9 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
     let confere =
         p.flags[i].contains(ParticleFlags::POSTA) || p.flags[i].contains(ParticleFlags::ENTRE);
     let mut entre = false;
+    // peça que se soltou de um corpo e ainda está dentro das outras dele
+    let marcada = p.flags[i].contains(ParticleFlags::ENTRE);
+    let mut na_peca = false;
     if ki & K_GRID != 0 {
         let listas = cache.listas();
         if liquid_i {
@@ -1184,6 +1218,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
                 return;
             }
             entre |= confere && entre_corpos(&cache.info[i], pj) && ja_sobrepostos(sim, i, j);
+            if marcada && do_mesmo_corpo(&cache.info[i], pj) && !mesmo_grupo(sim, i, j) {
+                entre |= ja_sobrepostos(sim, i, j);
+                na_peca |= sobrepostos(sim, i, j, PECA_DENTRO);
+            }
             if grao {
                 let e = 0.5 * (mi.restitution + pj.rest);
                 let s = (1.0 + e) * wi / (wi + pj.w);
@@ -1426,7 +1464,10 @@ fn velocity_gather(sim: &Sim, i: usize, sub: Sub, acum: &[AtomicI64]) -> VelOut 
         flags.remove(ParticleFlags::POSTA.with(ParticleFlags::ENTRE));
         // (num corpo rígido ela acaba quando o corpo inteiro sai: [`devolver_grupos`])
         if dentro > SAIU * ri || entre || de_grupo {
-            let falta = if p.flags[i].contains(ParticleFlags::POSTA) {
+            let falta = if na_peca && p.flags[i].contains(ParticleFlags::POSTA) {
+                // acabou de se soltar e ainda está dentro das outras: sem prazo, porque no fim dele seria lançada
+                saindo
+            } else if p.flags[i].contains(ParticleFlags::POSTA) {
                 (1.0 / h + 0.5).floor().min(4094.0) as u32
             } else {
                 saindo - 1

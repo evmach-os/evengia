@@ -227,6 +227,8 @@ pub struct SolverCache {
     pub(crate) lotes: Vec<Lote>,
     /// Partículas de ilhas de restrições (as demais são soltas) e se a ilha pediu mais subpassos.
     pub(crate) presa: Vec<u8>,
+    /// Montadas dentro de uma vizinha do mesmo grupo rígido ([`Topology::encavalada`]).
+    pub(crate) encavalada: Vec<bool>,
     /// Ilha de cada partícula pelas ligações inteiras (a menor partícula móvel dela; a solta é a própria), e a
     /// topologia e as quebras de que ela saiu.
     pub(crate) ilha_de: Vec<u32>,
@@ -711,6 +713,9 @@ pub(crate) struct Topology {
     pub group_bonds: Vec<u32>,
     pub lotes: Vec<Lote>,
     pub presa: Vec<u8>,
+    /// Partículas que um grupo fraturável tem ligadas a menos que a soma dos raios menos [`PECA_DENTRO`]: a escala
+    /// achatou a construção, e umas nasceram dentro das outras.
+    pub encavalada: Vec<bool>,
     /// Sobras do mundo todo (a GPU resolve cada uma num despacho): rígidas, moles e músculos.
     pub sobras: [Sobra; 3],
 }
@@ -751,6 +756,7 @@ pub(crate) fn compute_topology(
         }
     }
     // ligações internas dos grupos fraturáveis
+    t.encavalada.resize(n, false);
     for (k, d) in c.distance.iter().enumerate() {
         if !d.kind.joins_fracture_groups() {
             continue;
@@ -762,6 +768,10 @@ pub(crate) fn compute_topology(
         let ga = t.group_of[a];
         if ga != u32::MAX && ga == t.group_of[b] && c.shape[ga as usize].allow_fracture {
             t.fracture_bonds.push((k as u32, ga));
+            let (ra, rb) = (p.radius[a], p.radius[b]);
+            if d.rest < ra + rb - PECA_DENTRO * ra.min(rb) {
+                (t.encavalada[a], t.encavalada[b]) = (true, true);
+            }
         }
     }
     // ligações de fratura por grupo (CSR, índices crescentes)
@@ -822,6 +832,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
     if cache.topo_valid && ligadas.is_some_and(|k| k == cache.topo_ligadas) {
         cache.group_of.resize(n, u32::MAX);
         cache.presa.resize(n, 0);
+        cache.encavalada.resize(n, false);
         let faces = cache.aero_offsets.last().copied().unwrap_or(0);
         cache.aero_offsets.resize(n + 1, faces);
         let p = &sim.particles;
@@ -830,6 +841,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
                 && !is_fixed(p.flags[i], p.inv_mass[i])
                 && sim.subpassos.contains_key(&p.body[i]);
             cache.presa[i] = 2 * u8::from(pede);
+            cache.encavalada[i] = false;
         }
         cache.topo_key = key;
         return;
@@ -846,6 +858,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
     cache.group_bonds = t.group_bonds;
     cache.lotes = t.lotes;
     cache.presa = t.presa;
+    cache.encavalada = t.encavalada;
     cache.sobras = t.sobras;
     // cada sobra conta como uma cor (uma passada)
     let passadas = cache.sobras[..2].iter().filter(|s| !s.is_empty()).count();
@@ -2302,6 +2315,7 @@ mod testes_ilhas {
             let c = &sim.cache;
             assert_eq!(t.group_of, c.group_of);
             assert_eq!(t.presa, c.presa);
+            assert_eq!(t.encavalada, c.encavalada);
             assert_eq!(t.aero_offsets, c.aero_offsets);
             assert_eq!(format!("{:?}", t.lotes), format!("{:?}", c.lotes));
         };

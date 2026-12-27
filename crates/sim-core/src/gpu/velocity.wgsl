@@ -79,6 +79,9 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let marcas = pd[i].flags;
     let confere = (marcas & F_POSTA) == F_POSTA || (marcas & F_ENTRE) != 0u;
     var entre = false;
+    // peça que se soltou de um corpo e ainda está dentro das outras dele (contact.rs)
+    let marcada = (marcas & F_ENTRE) != 0u;
+    var na_peca = false;
     let ni = ccount[i];
     if ((ki & K_GRID) != 0u) {
         let base = neighbors_start(i);
@@ -145,6 +148,10 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             var n = fallback_normal(i, j);
             if (dist > 1e-6 * rsum) { n = d / dist; }
             if (confere && entre_corpos(i, j, ki, kj) && ja_sobrepostos(i, j)) { entre = true; }
+            if (marcada && do_mesmo_corpo(i, j, ki, kj) && !mesmo_grupo(i, j)) {
+                entre = entre || ja_sobrepostos(i, j);
+                na_peca = na_peca || sobrepostos(i, j, PECA_DENTRO);
+            }
             if (grao) {
                 let e = 0.5 * (mi.restitution + mat_of(pd[j].material).restitution);
                 let s = (1.0 + e) * wi / (wi + wa(j));
@@ -352,7 +359,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     // sólido apoiado e quase parado volta para onde estava (o atrito de uma passada deixa um resto)
     let mu_i = particle_mu(mi, pd[i].moisture);
     // (a carga só conta para grãos: num corpo, travar partículas uma a uma briga com as restrições)
-    if (pd[i].solta == 0u) { carga = 0.0; }
+    if ((pd[i].solta & 1u) == 0u) { carga = 0.0; }
     let parada = (ki & (K_LIQUID | K_GAS)) == 0u && apoios > 0u && !levada
         && length(v) < REST_FACTOR * mu_i * max(length(P.gravity.xyz) * h, 0.5 * carga);
     // (já parada: é com ela assim que a média do corpo conta, k_vel_grupo)
@@ -363,6 +370,8 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         // (num corpo rígido ela acaba quando o corpo inteiro sai: k_vel_grupo)
         if (dentro > SAIU * ri || entre || de_grupo) {
             falta = select(saindo - 1u, u32(min(floor(1.0 / h + 0.5), 4094.0)), saindo == (F_POSTA >> F_SAINDO));
+            // acabou de se soltar e ainda está dentro das outras peças: sem prazo
+            if (na_peca && saindo == (F_POSTA >> F_SAINDO)) { falta = saindo; }
         }
         pd[i].flags = (pd[i].flags & ~(F_POSTA | F_ENTRE)) | (falta << F_SAINDO)
             | select(0u, F_DENTRO, de_grupo && (entre || dentro > SAIU * ri))

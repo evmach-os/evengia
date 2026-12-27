@@ -54,18 +54,37 @@ fn entre_corpos(i: u32, j: u32, ki: u32, kj: u32) -> bool {
     return ((ki | kj) & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u && (pd[i].body != pd[j].body || pd[i].body == 0u);
 }
 
-// o par já começou o subpasso sobreposto
-fn ja_sobrepostos(i: u32, j: u32) -> bool {
+// o par já começou o subpasso sobreposto em mais que `parte` do raio menor
+fn sobrepostos(i: u32, j: u32, parte: f32) -> bool {
     let a = pd[i].radius;
     let b = pd[j].radius;
-    return a + b - distance(prev[i].xyz, prev[j].xyz) > SAIU * min(a, b);
+    return a + b - distance(prev[i].xyz, prev[j].xyz) > parte * min(a, b);
+}
+
+fn ja_sobrepostos(i: u32, j: u32) -> bool {
+    return sobrepostos(i, j, SAIU);
+}
+
+// o par é de sólidos do mesmo corpo
+fn do_mesmo_corpo(i: u32, j: u32, ki: u32, kj: u32) -> bool {
+    return ((ki | kj) & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u && pd[i].body == pd[j].body && pd[i].body != 0u;
+}
+
+fn mesmo_grupo(i: u32, j: u32) -> bool {
+    return group_of[i] != NONE_U && group_of[i] == group_of[j];
 }
 
 // um dos dois foi posto dentro do outro; batida não conta
 fn postos_dentro(i: u32, j: u32, ki: u32, kj: u32) -> bool {
-    if (!entre_corpos(i, j, ki, kj)) { return false; }
     let a = pd[i].flags;
     let b = pd[j].flags;
+    if (!entre_corpos(i, j, ki, kj)) {
+        if (!do_mesmo_corpo(i, j, ki, kj)) { return false; }
+        if (mesmo_grupo(i, j)) {
+            return (pd[i].solta & pd[j].solta & 2u) != 0u && sobrepostos(i, j, PECA_DENTRO);
+        }
+        return ((a | b) & F_ENTRE) != 0u && ja_sobrepostos(i, j);
+    }
     if (((a | b) & F_ENTRE) != 0u) { return true; }
     return ((a & F_POSTA) == F_POSTA || (b & F_POSTA) == F_POSTA) && ja_sobrepostos(i, j);
 }

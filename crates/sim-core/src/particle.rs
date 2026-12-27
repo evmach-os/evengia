@@ -65,7 +65,8 @@ impl ParticleFlags {
     pub const SAINDO: u32 = 20;
 
     /// Foi posta dentro de outro corpo sólido e ainda não saiu: os dois se afastam devagar, em vez de a sobreposição
-    /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela.
+    /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela. A peça que se parte de um corpo rígido
+    /// nasce com as duas marcas inteiras, e o prazo só começa quando ela sai de dentro das outras dele.
     pub const ENTRE: Self = Self(1 << 18);
 
     /// Tem todos os bits de `other`.

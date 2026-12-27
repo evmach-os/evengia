@@ -174,6 +174,9 @@ pub const DEPENETRATION_SPEED: f32 = 1.0;
 pub const GRAIN_SLACK: f32 = 0.3;
 /// Sobreposição com um colisor parado, em raios, abaixo da qual quem foi posto dentro dele já saiu.
 pub const SAIU: f32 = 0.01;
+/// Sobreposição entre partículas do mesmo corpo, em raios, a partir da qual elas nasceram uma dentro da outra: tábuas e
+/// pregos de uma construção que a escala esticou. Menos que isso é o aperto de duas peças encostadas.
+pub const PECA_DENTRO: f32 = 0.1;
 /// Fração por segundo com que o que não escoa sai da sobreposição que já tinha com um colisor parado: inteira a cada
 /// subpasso até 240 por segundo (4 a 60 Hz) e, com subpassos mais curtos, no mesmo ritmo. Inteira também neles, ela
 /// viraria uma velocidade tanto maior quanto mais curto o subpasso, e um muro parado pularia ao subir de subpassos.
@@ -292,6 +295,7 @@ pub fn wgsl_constants() -> String {
         ("DEPENETRATION_SPEED", DEPENETRATION_SPEED),
         ("GRAIN_SLACK", GRAIN_SLACK),
         ("SAIU", SAIU),
+        ("PECA_DENTRO", PECA_DENTRO),
         ("DEPENETRATION_RATE", DEPENETRATION_RATE),
         ("REST_FACTOR", REST_FACTOR),
         ("CAMPO_PASSO", CAMPO_PASSO),

@@ -163,6 +163,12 @@ posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separ
 é igual dos dois lados, e o atrito segue o da sobreposição inteira. Ela acaba quando os corpos se separam, ou junto com
 `POSTA`. Batida comum nunca a ganha e segue como antes.
 
+**Peças de um corpo só não se lançam.** Tábuas e pregos de uma construção com escala desigual nascem uns dentro dos outros
+(ligados a menos que a soma dos raios, com mais de `PECA_DENTRO`, 10% do raio, de sobra). Entre esses, no mesmo grupo rígido, a
+sobreposição é sempre desfeita a até 1 m/s: de uma vez, ela gastava as ligações da estrutura parada até rompê-las. O pedaço que
+se parte deles nasce com `POSTA` e `ENTRE` e sai de dentro dos outros no mesmo ritmo; o prazo de 1 s só começa quando ele já
+saiu. Construção sem peças encavaladas não muda.
+
 **Corpo parado na ladeira fica parado.** O atrito com colisores parados age em cada partícula que toca, e o que ele não
 consegue passar à forma rígida é completado no corpo inteiro no fim do subpasso, até o que sobra do atrito estático do
 apoio e sem passar do peso do corpo (`segurar_grupos`, `k_vel_segura`). Abaixo do ângulo de atrito o corpo não desce e dorme; acima, desliza com o

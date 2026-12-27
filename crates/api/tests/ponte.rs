@@ -205,6 +205,48 @@ fn o_meio_cortado_dos_dois_lados_cai() {
     assert!(depois < antes - 0.8, "o meio não caiu");
 }
 
+/// Parada e cortada ao meio, a de madeira não se desfaz sozinha segundos depois, nem lança as peças que se soltam.
+#[test]
+fn madeira_cortada_nao_salta() {
+    let c = cena(
+        -1.5,
+        Some("madeira"),
+        Vec3::new(92.0, -1.5, 91.0),
+        MARGENS[0],
+    );
+    // chão plano: nada enterrado
+    let c = c.replace("alturas\": [0.3,", "alturas\": [-1.5,");
+    let c = c
+        .replace(",0.3,0.3", ",-1.5,-1.5")
+        .replace(",0.3,", ",-1.5,");
+    let mut j = Jogo::novo(&c);
+    j.passos(200);
+    assert!(!j.dormindo(), "a ponte não acordou");
+    let topo = |w: &World<GameRules>| -> f32 {
+        let p = &w.sim.particles;
+        (w.entity_particles("ponte").into_iter())
+            .filter(|&i| p.is_alive(i))
+            .map(|i| p.pos[i as usize].y)
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let antes = topo(&j.w);
+    cortar(&mut j, std::slice::from_ref(&(95.5..96.5)));
+    let (mut alto, mut rapido) = (antes, 0.0f32);
+    for _ in 0..420 {
+        j.passos(1);
+        alto = alto.max(topo(&j.w));
+        let p = &j.w.sim.particles;
+        rapido = (j.w.entity_particles("ponte").into_iter())
+            .filter(|&i| p.is_alive(i))
+            .map(|i| p.vel[i as usize].length())
+            .fold(rapido, f32::max);
+    }
+    println!("topo de {antes:.2} a {alto:.2} m, a até {rapido:.2} m/s");
+    // o tabuleiro está a 3 m do chão: nada cai mais depressa que isso
+    let queda = (2.0f32 * 9.81 * (antes + 1.5)).sqrt();
+    assert!(alto < antes + 0.1 && rapido < queda, "uma peça foi lançada");
+}
+
 #[test]
 fn ponte_cortada_deixa_de_ser_caminho() {
     let perto = MARGENS[0] + Vec3::new(4.0, 0.0, 14.0);
