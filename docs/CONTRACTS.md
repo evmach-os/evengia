@@ -329,6 +329,8 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   `corrente` conta como água no rio inteiro, e a ponte que dorme como chão (gerador `construcao` com `montagem`
   `ponte`, ou a etiqueta `passagem` em qualquer entidade de partículas). Quem tem personagem e não acha caminho a pé
   procura a nado.
+  A rota parte do piso em que a pessoa está (o mais alto até um degrau acima dos pés; na água, o fundo), e nunca do que a
+  cobre: tabuleiro, andar de cima, marquise. O destino ainda se ajusta ao piso mais perto, até 2,5 m acima ou abaixo.
   As cabeceiras de uma ponte enterradas no terreno nascem presas a ele, como a fundação de uma casa. Limites: escavar em
   volta não as solta, e a ponte de pedra cortada só no meio pode ficar com as duas metades em balanço (cortada dos dois
   lados, o meio cai). Além de 256 m não há garantia de caminho: o grafo de regiões distantes usa os resumos dos níveis de

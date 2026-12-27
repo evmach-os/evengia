@@ -239,8 +239,8 @@ fn ponte_cortada_volta_a_dormir() {
     j.ir("viajante", Vec3::new(94.0, 0.6, 96.6), 60)
         .expect("na ponte");
     cortar(&mut j, std::slice::from_ref(&(93.0..99.0)));
-    // sem a ponte embaixo dele, a correnteza o leva
-    j.passos(1500);
+    // sem a ponte embaixo dele, ele cai na água, ao lado e embaixo do que sobrou: a rota não pode partir de cima
+    j.passos(240);
     j.ir("viajante", Vec3::new(12.0, 0.3, 12.0), 120)
         .expect("longe");
     assert!(j.dormindo(), "a ponte continua no `Sim`");
