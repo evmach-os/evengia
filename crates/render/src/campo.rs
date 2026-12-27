@@ -614,9 +614,26 @@ pub(crate) struct Campo {
     folga: [usize; 3],
     /// Células do campo quando o resto sai por coluna.
     so: Option<Vec<bool>>,
+    /// Quanto cada coluna é a borda que acaba no chão, de 0 a 1 (vazio = não há borda).
+    beira: Vec<f32>,
 }
 
 impl Campo {
+    /// Quanto `p` está na borda que acaba no chão, de 0 a 1.
+    pub(crate) fn beira_em(&self, p: Vec3) -> f32 {
+        if self.beira.is_empty() {
+            return 0.0;
+        }
+        let [nx, _, nz] = self.g.n;
+        let q = ((p - self.g.origem) / self.g.cell).max(Vec3::ZERO);
+        let (x, z) = ((q.x as usize).min(nx - 2), (q.z as usize).min(nz - 2));
+        let (u, v) = ((q.x - x as f32).min(1.0), (q.z - z as f32).min(1.0));
+        let em = |x: usize, z: usize| self.beira[z * nx + x];
+        let a = em(x, z) + (em(x + 1, z) - em(x, z)) * u;
+        let b = em(x, z + 1) + (em(x + 1, z + 1) - em(x, z + 1)) * u;
+        a + (b - a) * v
+    }
+
     /// Malha das células globais em `[de, ate)`.
     pub(crate) fn malha(
         &self,
@@ -842,7 +859,13 @@ pub(crate) fn campo_do_liquido(
         espalhar(&g, &mut dens, &soma, pontos, &vizinhos, params.iso, vistas);
     }
     let so = colunas.map(|c| c.deitar_no_campo(&g, &mut dens, params.iso));
-    Some(Campo { g, dens, folga, so })
+    Some(Campo {
+        g,
+        dens,
+        folga,
+        so,
+        beira: Vec::new(),
+    })
 }
 
 /// Malha de uma gota longe de todo o resto: a mesma forma que ela teria no campo.
@@ -863,6 +886,7 @@ pub(crate) fn malha_da_gota(a: &Amostra, params: &SurfaceParams) -> (Vec<Surface
         dens,
         folga,
         so: None,
+        beira: Vec::new(),
     };
     campo.malha([-TUDO; 3], [TUDO; 3], params)
 }
@@ -1777,6 +1801,462 @@ fn rasar(g: &Grade, dens: &mut [f32], solidos: &[Perto<'_>], iso: f32, lama: &[b
     }
 }
 
+// ---------------------------------------------------------------- a borda do que tem grão
+
+/// Ângulo da borda sobre o piso (tangente): 37 graus.
+const BORDA: f32 = 0.75;
+
+/// Até quantos raios de grão a camada desce inteira em ângulo, e a partir de quantos é um barranco, que só ganha um pé.
+const BARRANCO: (f32, f32) = (4.5, 6.5);
+
+/// Altura do pé do barranco, em raios.
+const PE: f32 = 2.0;
+
+/// Até quantas células da margem a terra úmida chega arredondada.
+const FIRME: (f32, f32) = (3.0, 5.0);
+
+/// Até quantas células em volta se olha para dizer que um buraco é uma marca no material, e não o fim dele.
+const MARCA: usize = 8;
+
+/// Células que a borda anda para fora da margem.
+const FORA: usize = 5;
+
+/// Terra e areia encostam no piso em ângulo: em volta da margem a espessura sobre o piso de fora desce em linha reta
+/// até zero, metade para dentro e metade para fora. `vale` = quanto disso vale em cada coluna, de 0 a 1; `raio`, o do
+/// maior grão; `redonda`, até quantas células da margem a camada chega arredondada. Devolve quanto cada coluna é a
+/// borda sobre o terreno.
+fn assentar(
+    g: &Grade,
+    dens: &mut [f32],
+    solidos: &[Perto<'_>],
+    iso: f32,
+    vale: &[f32],
+    raio: f32,
+    redonda: (f32, f32),
+) -> Vec<f32> {
+    let [nx, ny, nz] = g.n;
+    let cell = g.cell;
+    let onde: Vec<bool> = vale.iter().map(|v| *v > 0.0).collect();
+    if !onde.contains(&true) || raio <= 0.0 {
+        return Vec::new();
+    }
+    // só em volta do material: de resto a grade é água ou ar
+    let olha = crescer(&onde, nx, nz, FORA + 1 + MARCA);
+    if !(0..nx * nz).any(|i| olha[i] && g.no_fim(i)) {
+        return Vec::new();
+    }
+    let perto = |i: usize, r: usize| {
+        let (x, z) = (i % nx, i / nx);
+        (z.saturating_sub(r)..(z + r + 1).min(nz))
+            .flat_map(move |b| (x.saturating_sub(r)..(x + r + 1).min(nx)).map(move |a| b * nx + a))
+    };
+    let em = |i: usize, y: f32| g.ponto(i % nx, 0, i / nx).with_y(y);
+    let dist = |p: Vec3| {
+        (solidos.iter())
+            .filter(|s| !s.longe(p, cell))
+            .map(|s| (s.signed_distance(p), s.e_chao()))
+            .fold(((f32::INFINITY, Vec3::Y), false), |a, b| {
+                if b.0.0 < a.0.0 { b } else { a }
+            })
+    };
+    // piso da coluna de `alto` para baixo, com a normal; dentro de um sólido não há
+    let piso = |i: usize, alto: f32, fundo: f32| -> Option<Piso> {
+        let passo = 0.5 * cell;
+        let (mut y, ((mut d, _), _)) = (alto, dist(em(i, alto)));
+        if d < 0.0 {
+            return None;
+        }
+        while y > alto - fundo {
+            let ((e, n), terreno) = dist(em(i, y - passo));
+            if e < 0.0 {
+                let y = y - passo * d / (d - e).max(1e-6);
+                return (n.y > 0.5).then_some(Piso { y, n, terreno });
+            }
+            (y, d) = (y - passo, e);
+        }
+        None
+    };
+    let fundo = (BARRANCO.1 + 2.0) * raio + 4.0 * cell;
+    // parede entre dois pontos do piso, um palmo de célula acima dele: o outro lado não conta
+    let so_chao = solidos.iter().all(Perto::e_chao);
+    let separa = |i: usize, a: &Piso, k: usize, b: &Piso| -> bool {
+        if so_chao {
+            return false;
+        }
+        let (p, q) = (em(i, a.y) + a.n * 0.6 * cell, em(k, b.y) + b.n * 0.6 * cell);
+        let n = ((q - p).length() / cell * 8.0).ceil() as u32;
+        (1..n).any(|t| {
+            let p = p.lerp(q, t as f32 / n as f32);
+            (solidos.iter())
+                .any(|s| !s.e_chao() && !s.longe(p, 0.0) && s.signed_distance(p).0 < 0.0)
+        })
+    };
+    // espessura da camada sobre o piso, na normal dele
+    let espessura = |i: usize, c: &Piso| -> f32 {
+        let p = em(i, c.y);
+        let v = |t: f32| g.ler(dens, p + c.n * t);
+        let mut t = 0.3 * cell;
+        let mut a = v(t);
+        if a < iso {
+            return 0.0;
+        }
+        while t < fundo {
+            let b = v(t + 0.5 * cell);
+            if b < iso {
+                return t + 0.5 * cell * (a - iso) / (a - b).max(1e-6);
+            }
+            (t, a) = (t + 0.5 * cell, b);
+        }
+        t
+    };
+    // ---- o piso debaixo da camada e, anel por anel, o de fora
+    let largo = FORA + 1;
+    let com: Vec<Option<f32>> = (0..nx * nz)
+        .into_par_iter()
+        .map(|i| {
+            if !olha[i] {
+                return None;
+            }
+            let v = |y: usize| dens[i / nx * nx * ny + y * nx + i % nx];
+            let a = (0..ny).find(|y| v(*y) >= iso)?;
+            let b = (a..ny).find(|y| v(*y) < iso)?;
+            let (c, d) = (v(b - 1), v(b));
+            let y = g.origem.y + (b as f32 - 1.0 + (c - iso) / (c - d).max(1e-6)) * cell;
+            // o campo continua para dentro do sólido: o que não passa dele não é camada
+            (dist(em(i, y - 0.15 * cell)).0.0 > 0.0).then_some(y)
+        })
+        .collect();
+    // só interessa perto de onde há e não há
+    let mut anel: Vec<usize> = (0..nx * nz)
+        .into_par_iter()
+        .filter(|&i| {
+            com[i].is_some() && onde[i] && perto(i, largo).any(|k| com[k].is_none() || !onde[k])
+        })
+        .collect();
+    let mut na_beira = vec![false; nx * nz];
+    anel.iter().for_each(|i| na_beira[*i] = true);
+    let mut pisos: Vec<Option<Piso>> = vec![None; nx * nz];
+    let mut visto = vec![false; nx * nz];
+    for volta in 0..=largo + 1 {
+        let achados: Vec<(usize, Option<Piso>)> = anel
+            .par_iter()
+            .map(|&i| {
+                if let Some(alto) = com[i] {
+                    return (i, piso(i, alto + 0.5 * cell, fundo));
+                }
+                let c = perto(i, 1).find_map(|k| {
+                    // do topo da vizinha; ladeira acima, o piso passa dele
+                    let do_topo = com[k].map(|y| (y, fundo));
+                    let do_piso = pisos[k].map(|c| (c.em(em(i, 0.0) - em(k, 0.0)), 4.0 * cell));
+                    let (y, ate) = do_topo.or(do_piso)?;
+                    let c = [0.75, 2.5]
+                        .iter()
+                        .find_map(|a| piso(i, y + a * cell, ate + a * cell))?;
+                    // numa cova cheia, a vizinha é vista do nível de fora, e não do fundo
+                    let nivel = y.min(c.y);
+                    let da_vizinha = Piso {
+                        y: pisos[k].map_or(nivel, |p| p.y.max(nivel)),
+                        ..c
+                    };
+                    (!separa(i, &c, k, &da_vizinha)).then_some(c)
+                });
+                (i, c)
+            })
+            .collect();
+        for (i, c) in &achados {
+            visto[*i] = true;
+            pisos[*i] = *c;
+        }
+        if volta == largo + 1 {
+            break;
+        }
+        let mut novo: Vec<usize> = (achados.iter())
+            .filter(|(i, c)| com[*i].is_some() || c.is_some())
+            .flat_map(|(i, _)| perto(*i, 1))
+            .filter(|&i| com[i].is_none() && !visto[i])
+            .collect();
+        novo.sort_unstable();
+        novo.dedup();
+        anel = novo;
+    }
+    let mut seca: Vec<bool> = (0..nx * nz)
+        .into_par_iter()
+        .map(|i| pisos[i].is_some_and(|c| espessura(i, &c) < 0.2 * cell))
+        .collect();
+    // só o piso em que a camada se apoia: o que está embaixo de um monte em cima da mesa, não. E a marca cercada de
+    // material (pegada, sulco) guarda a forma dela
+    let marca = |i: usize| {
+        // em ladeira a camada pende por cima do piso de fora: vale o que se apoia nele
+        let ha = |x: usize, z: usize| com[z * nx + x].is_some() && !seca[z * nx + x];
+        let cheias = perto(i, MARCA).filter(|k| ha(k % nx, k / nx)).count();
+        let parte = cheias as f32 / perto(i, MARCA).count() as f32;
+        parte > 0.7 || parte > 0.5 && cercada(i % nx, i / nx, nx, nz, ha)
+    };
+    let apoia = |i: usize| {
+        pisos[i].is_some_and(|c| {
+            perto(i, 2).filter(|k| com[*k].is_some()).any(|k| {
+                let aqui = Piso {
+                    y: c.em(em(k, 0.0) - em(i, 0.0)),
+                    ..c
+                };
+                espessura(k, &aqui) >= 0.2 * cell
+            })
+        }) && !marca(i)
+    };
+    let mut frente: Vec<usize> = (0..nx * nz)
+        .into_par_iter()
+        .filter(|&i| seca[i] && apoia(i))
+        .collect();
+    let mut apoiadas = vec![false; nx * nz];
+    for _ in 0..=largo + 1 {
+        frente.iter().for_each(|i| apoiadas[*i] = true);
+        let mut novo: Vec<usize> = (frente.iter())
+            .flat_map(|&i| perto(i, 1).map(move |k| (i, k)))
+            .filter(|&(_, k)| seca[k] && !apoiadas[k])
+            .filter(|&(i, k)| {
+                let (Some(a), Some(b)) = (&pisos[i], &pisos[k]) else {
+                    return false;
+                };
+                (a.em(em(k, 0.0) - em(i, 0.0)) - b.y).abs() < 1.5 * cell
+            })
+            .map(|(_, k)| k)
+            .collect();
+        novo.sort_unstable();
+        novo.dedup();
+        frente = novo;
+    }
+    seca = apoiadas;
+    if !seca.contains(&true) {
+        return Vec::new();
+    }
+    // ---- a camada vista do piso de fora: a espessura sobre ele e a distância até a margem
+    let ate = |i: usize, k: usize, c: &Piso| {
+        let d = em(k, 0.0) - em(i, 0.0);
+        d.with_y(c.em(d) - c.y).length()
+    };
+    // quanto o piso da coluna está abaixo do de fora
+    let fundura = |i: usize, fora: &Piso| pisos[i].map_or(f32::MAX, |c| fora.y - c.y);
+    let dentro: Vec<Option<Dentro>> = {
+        let mut v: Vec<Option<Dentro>> = Vec::new();
+        v.resize_with(nx * nz, || None);
+        // ladeira acima, a camada pode estar na normal de um piso sem nada na vertical dele
+        let achadas: Vec<(usize, Option<Dentro>)> = (0..nx * nz)
+            .into_par_iter()
+            .filter(|&i| !seca[i] && (na_beira[i] || com[i].is_none() && pisos[i].is_some()))
+            .map(|i| {
+                let q = perto(i, largo)
+                    .filter(|k| seca[*k])
+                    .filter_map(|k| {
+                        let c = pisos[k]?;
+                        let piso = Piso {
+                            y: c.em(em(i, 0.0) - em(k, 0.0)),
+                            ..c
+                        };
+                        (!separa(i, &piso, k, &c)).then(|| (ate(k, i, &c), piso))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(longe, piso)| Dentro {
+                        piso,
+                        longe: longe - 0.5 * cell,
+                        espessura: espessura(i, &piso),
+                    })
+                    // a marca que passa do nível de fora fica como está
+                    .filter(|q| q.espessura > 0.0 || fundura(i, &q.piso) <= cell);
+                (i, q)
+            })
+            .collect();
+        achadas.into_iter().for_each(|(i, q)| v[i] = q);
+        v
+    };
+    // a espessura da camada longe do arredondado da beira
+    let cheia = |i: usize| -> f32 {
+        let (mut s, mut p) = (0.0, 0.0);
+        for k in perto(i, largo) {
+            let Some(q) = &dentro[k] else {
+                continue;
+            };
+            let d = em(i, 0.0).distance_squared(em(k, 0.0)) / (cell * cell);
+            let w = (1.0 - d / ((largo + 1) * (largo + 1)) as f32).max(0.0)
+                * (0.02 + degrau(1.0, 3.0, q.longe / cell));
+            s += q.espessura * w;
+            p += w;
+        }
+        if p > 0.0 { s / p } else { 0.0 }
+    };
+    let cheias: Vec<f32> = (0..nx * nz)
+        .into_par_iter()
+        .map(|i| if dentro[i].is_some() { cheia(i) } else { 0.0 })
+        .collect();
+    // ---- a espessura nova
+    let novas: Vec<Option<Nova>> = (0..nx * nz)
+        .into_par_iter()
+        .map(|i| {
+            if let Some(q) = &dentro[i] {
+                let e = cheias[i];
+                let barranco = degrau(BARRANCO.0, BARRANCO.1, e / raio);
+                let ate = 0.5 * e / BORDA + 1.5 * cell;
+                let linha = 0.5 * e + BORDA * q.longe;
+                let pe = PE * raio + BORDA * q.longe;
+                let linha = linha + (pe - linha) * barranco;
+                // só junto da margem ela sobe até a linha: mais para dentro, o que é fundo é marca no material
+                let sobe = 1.0 - degrau(redonda.0, redonda.1, q.longe / cell);
+                let fina = linha.min(q.espessura + (e - q.espessura).max(0.0) * sobe);
+                let quanto = 1.0 - degrau(ate, ate + 2.0 * cell, q.longe);
+                // no barranco, só o que falta para o pé
+                let falta = degrau(0.0, 0.3 * raio, fina - q.espessura);
+                return Some(Nova {
+                    piso: q.piso,
+                    antes: q.espessura,
+                    fina,
+                    quanto: (quanto + (falta - quanto) * barranco) * vale[i],
+                });
+            }
+            let c = pisos[i].filter(|_| seca[i])?;
+            let (longe, k) = perto(i, largo)
+                .filter(|k| {
+                    dentro[*k]
+                        .as_ref()
+                        .is_some_and(|q| !separa(i, &c, *k, &q.piso))
+                })
+                .map(|k| (ate(i, k, &c) - 0.5 * cell, k))
+                .min_by(|a, b| a.0.total_cmp(&b.0))?;
+            let e = cheias[k];
+            let barranco = degrau(BARRANCO.0, BARRANCO.1, e / raio);
+            let pe = 0.5 * e + (PE * raio - 0.5 * e) * barranco;
+            Some(Nova {
+                piso: c,
+                // em ladeira forte a camada pende por cima do piso de fora
+                antes: e * degrau(0.15, 0.3, 1.0 - c.n.y),
+                fina: pe - BORDA * longe,
+                quanto: vale[k],
+            })
+        })
+        .collect();
+    // a margem anda de coluna em coluna: a média tira os degraus dela
+    let mut finas: Vec<f32> = (novas.iter())
+        .map(|n| n.as_ref().map_or(f32::NAN, |n| n.fina))
+        .collect();
+    for _ in 0..2 {
+        let antes = finas.clone();
+        for (i, v) in finas.iter_mut().enumerate().filter(|(_, v)| !v.is_nan()) {
+            let (mut s, mut p) = (0.0, 0.0);
+            for k in perto(i, 1).filter(|k| !antes[*k].is_nan()) {
+                let lado = |a: usize, b: usize| if a == b { 2.0 } else { 1.0 };
+                let w = lado(k % nx, i % nx) * lado(k / nx, i / nx);
+                s += antes[k] * w;
+                p += w;
+            }
+            *v = s / p;
+        }
+    }
+    // ---- no campo, na normal do piso: em ladeira a borda tomba para fora da coluna dela
+    let mut beira = vec![0.0; nx * nz];
+    let velho = dens.to_vec();
+    for i in 0..nx * nz {
+        let Some(n) = &novas[i] else {
+            continue;
+        };
+        if n.piso.terreno {
+            beira[i] = (1.0 - degrau(0.3, 1.5, finas[i] / raio)) * n.quanto;
+        }
+        if !g.no_fim(i) {
+            continue;
+        }
+        let (x, z) = (i % nx, i / nx);
+        for iy in 0..ny {
+            let y = g.origem.y + iy as f32 * cell;
+            let alto = (y - n.piso.y) * n.piso.n.y;
+            if alto < -DENTRO * cell || alto > fundo {
+                continue;
+            }
+            // o ponto do piso embaixo deste, na normal
+            let pe = (em(i, 0.0) - n.piso.n * alto - g.origem) / cell;
+            let (a, b) = (pe.x.max(0.0), pe.z.max(0.0));
+            let (x0, z0) = ((a as usize).min(nx - 2), (b as usize).min(nz - 2));
+            let (u, v) = ((a - x0 as f32).min(1.0), (b - z0 as f32).min(1.0));
+            let (mut s, mut p, mut quanto, mut antes) = (0.0, 0.0, 0.0, 0.0f32);
+            for (k, w) in [
+                (z0 * nx + x0, (1.0 - u) * (1.0 - v)),
+                (z0 * nx + x0 + 1, u * (1.0 - v)),
+                (z0 * nx + nx + x0, (1.0 - u) * v),
+                (z0 * nx + nx + x0 + 1, u * v),
+            ] {
+                if let Some(q) = &novas[k] {
+                    s += finas[k] * w;
+                    quanto += q.quanto * w;
+                    antes = antes.max(q.antes);
+                    p += w;
+                }
+            }
+            // o que está solto acima da camada fica
+            if p < 1e-3 || alto > antes.max(s / p) + 2.0 * cell {
+                continue;
+            }
+            let k = g.em(x, iy, z);
+            let rampa = (iso + 0.5 * (s / p - alto) / cell).clamp(0.0, 1.2);
+            // debaixo do piso de fora, numa cova cheia, o que já havia continua: cheio ou furado
+            let novo = if alto < -0.5 * cell && !seca[i] {
+                if fundura(i, &n.piso) > cell {
+                    velho[k]
+                } else {
+                    velho[k].max(rampa)
+                }
+            } else {
+                rampa
+            };
+            dens[k] = velho[k] + (novo - velho[k]) * quanto;
+        }
+    }
+    beira
+}
+
+/// Há material em quase toda direção em volta da coluna, a até [`MARCA`] colunas: é uma marca nele, e não o fim dele.
+fn cercada(x: usize, z: usize, nx: usize, nz: usize, ha: impl Fn(usize, usize) -> bool) -> bool {
+    let n = (0..16)
+        .filter(|&k| {
+            let (a, b) = (k as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+            (1..=MARCA).any(|l| {
+                let (x, z) = (x as f32 + b * l as f32, z as f32 + a * l as f32);
+                let dentro = x >= 0.0 && z >= 0.0;
+                let (x, z) = (x.round() as usize, z.round() as usize);
+                dentro && x < nx && z < nz && ha(x, z)
+            })
+        })
+        .count();
+    n >= 15
+}
+
+/// O piso numa coluna: altura e normal.
+#[derive(Clone, Copy)]
+struct Piso {
+    y: f32,
+    n: Vec3,
+    /// É do terreno, e não de uma mesa ou pedra.
+    terreno: bool,
+}
+
+impl Piso {
+    /// Altura dele prolongado `d` na horizontal.
+    fn em(&self, d: Vec3) -> f32 {
+        self.y - (self.n.x * d.x + self.n.z * d.z) / self.n.y
+    }
+}
+
+/// Coluna com material perto da margem: o piso de fora prolongado até ela, a distância até a margem e a espessura.
+struct Dentro {
+    piso: Piso,
+    longe: f32,
+    espessura: f32,
+}
+
+/// Coluna refeita: a espessura que ela tinha, a nova e quanto a nova vale.
+struct Nova {
+    piso: Piso,
+    antes: f32,
+    fina: f32,
+    quanto: f32,
+}
+
 // ---------------------------------------------------------------- montes de grãos
 
 /// Meia largura da média do monte, em células, e quantas vezes ela passa.
@@ -1938,10 +2418,39 @@ fn escorrer(g: &Grade, seco: &mut Vec<f32>, solidos: &[Perto<'_>]) {
     *seco = f;
 }
 
+/// Média de `valor`, um por ponto, em volta de cada coluna; 1 longe de todos.
+fn por_coluna(g: &Grade, pontos: &[Amostra], valor: &[f32], h: f32) -> Vec<f32> {
+    let [nx, _, nz] = g.n;
+    if valor.iter().all(|v| *v >= 1.0) {
+        return vec![1.0; nx * nz];
+    }
+    let mut soma = vec![(0.0f32, 0.0f32); nx * nz];
+    for (a, v) in pontos.iter().zip(valor).filter(|(a, _)| a.p.is_finite()) {
+        let q = (a.p - g.origem) / g.cell;
+        let l = h / g.cell;
+        let faixa = |c: f32, m: usize| {
+            let de = (c - l).ceil().max(0.0) as usize;
+            de..((c + l).floor().min(m as f32 - 1.0) + 1.0).max(0.0) as usize
+        };
+        for z in faixa(q.z, nz) {
+            for x in faixa(q.x, nx) {
+                let d = (x as f32 - q.x).powi(2) + (z as f32 - q.z).powi(2);
+                let w = (1.0 - d / (l * l)).max(0.0);
+                let s = &mut soma[z * nx + x];
+                *s = (s.0 + v * w, s.1 + w);
+            }
+        }
+    }
+    (soma.iter())
+        .map(|(s, p)| if *p > 0.0 { s / p } else { 1.0 })
+        .collect()
+}
+
 /// Superfície de um monte de material solto: alisada, com a encosta no ângulo de repouso e a borda que
-/// termina no chão.
+/// termina no chão. `firmeza`, um por ponto: 0 = quase lama, que guarda a beira que tem.
 pub(crate) fn campo_do_monte(
     pontos: &[Amostra],
+    firmeza: &[f32],
     params: &SurfaceParams,
     min: Vec3,
     max: Vec3,
@@ -1985,11 +2494,25 @@ pub(crate) fn campo_do_monte(
         }
         dens.iter_mut().zip(d).for_each(|(a, b)| *a = a.max(b));
     }
+    let beira = if vizinhos.is_empty() {
+        Vec::new()
+    } else {
+        let maior = pontos.iter().map(|a| a.r).fold(0.0, f32::max);
+        let vale = por_coluna(&g, pontos, firmeza, h);
+        // o monte seco já vem alisado: nele a volta da borda é larga, e não há marca a guardar
+        let redonda = if pontos.iter().any(|a| a.seca) {
+            (1e3, 1e4)
+        } else {
+            FIRME
+        };
+        assentar(&g, &mut dens, &vizinhos, params.iso, &vale, maior, redonda)
+    };
     Some(Campo {
         g,
         dens,
         folga: f,
         so: None,
+        beira,
     })
 }
 
@@ -2050,7 +2573,7 @@ mod tests {
         max: Vec3,
         s: &[StaticCollider],
     ) -> (Vec<SurfaceVertex>, Vec<u32>) {
-        campo_do_monte(p, q, min, max, s)
+        campo_do_monte(p, &vec![1.0; p.len()], q, min, max, s)
             .map_or_else(Default::default, |c| c.malha(TUDO.0, TUDO.1, q))
     }
 
@@ -2556,6 +3079,246 @@ mod tests {
         assert!((redonda.y - 2.0 * R).abs() < R, "{redonda}");
         let fio = gota(Vec3::Y * 2.5 * R);
         assert!(fio.y > 2.0 * fio.x, "{fio}");
+    }
+
+    /// A borda de uma camada de terra ou areia, por material: maior degrau até três raios de altura (trecho mais
+    /// íngreme que 55 graus sobre o piso), o mesmo só no primeiro raio, e maior vão até o piso, em raios de grão. `cova`
+    /// = as partículas enchem um buraco do terreno e passam um raio dele, como o solo de uma região ativa.
+    fn borda(graus: f32, camadas: i32, cova: bool, tipo: &str) -> (f32, f32, f32) {
+        let gira = Quat::from_rotation_z(graus.to_radians());
+        let bloco = |c: Vec3, m: Vec3| StaticCollider {
+            shape: Collider::Box {
+                center: gira * c,
+                half: m,
+                rotation: gira,
+            },
+            material: MaterialId::default(),
+        };
+        let fundo = if cova { 6.0 * R } else { 0.0 };
+        let meio = 8.0 * R;
+        let mut s = vec![bloco(
+            Vec3::new(0.0, -0.5 - fundo, 0.0),
+            Vec3::new(3.0, 0.5, 3.0),
+        )];
+        if cova {
+            for k in 0..4 {
+                let v = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_2) * Vec3::X;
+                let l = Vec3::Z.cross(v).abs().max_element();
+                let ao_longo = if l > 0.5 {
+                    Vec3::new(1.0, 0.0, 3.0)
+                } else {
+                    Vec3::new(3.0, 0.0, 1.0)
+                };
+                s.push(bloco(
+                    v * (meio + 1.0) - Vec3::Y * 0.5,
+                    ao_longo.with_y(0.5),
+                ));
+            }
+        }
+        let n = if cova { camadas + 3 } else { camadas };
+        let mut p = Vec::new();
+        for z in -4..4 {
+            for y in 0..n {
+                for x in -4..4 {
+                    let k = p.len() as f32;
+                    let t = |m: f32| ((k * m).sin() * 43758.547).fract() * 0.2 * R;
+                    let q = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) * 2.0 * R
+                        - Vec3::Y * fundo
+                        + Vec3::new(t(12.9898), t(78.233).abs(), t(37.719));
+                    p.push(Amostra {
+                        p: gira * q,
+                        r: R,
+                        fio: Vec3::ZERO,
+                        seca: tipo == "seca",
+                        rala: false,
+                    });
+                }
+            }
+        }
+        let mut q = params();
+        let (a, b) = (Vec3::splat(-1.3), Vec3::splat(1.3));
+        q.cell_size = R * 0.7;
+        q.kernel_radius = R * 3.5;
+        q.iso = 0.42;
+        let (v, t) = monte_da_caixa(&p, &q, a, b, &s);
+        assert!(!t.is_empty());
+        // por fatia em volta: as alturas em que há face íngreme à vista
+        let local = |i: u32| gira.inverse() * Vec3::from(v[i as usize].position);
+        let mut ingreme = [[false; 200]; 24];
+        let mut baixo = [f32::MAX; 24];
+        for f in t.chunks(3) {
+            let [a, b, c] = [local(f[0]), local(f[1]), local(f[2])];
+            let m = (a + b + c) / 3.0;
+            let k = ((m.z.atan2(m.x) / std::f32::consts::TAU + 0.5) * 23.99) as usize;
+            let (de, ate) = (a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
+            baixo[k] = baixo[k].min(de);
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            // debaixo do piso ninguém vê
+            if ate > 0.0 && n.y < 0.57 {
+                let em = |y: f32| ((y / (0.05 * R)).max(0.0) as usize).min(200);
+                ingreme[k][em(de)..em(ate)].fill(true);
+            }
+        }
+        let conta = |ate: usize| {
+            (ingreme.iter())
+                .map(|f| f[..ate].iter().filter(|x| **x).count() as f32 * 0.05)
+                .fold(0.0, f32::max)
+        };
+        (
+            conta(60),
+            conta(20),
+            baixo.iter().copied().fold(f32::MIN, f32::max).max(0.0) / R,
+        )
+    }
+
+    #[test]
+    fn borda_da_terra_e_da_areia_acaba_no_chao_em_angulo() {
+        let mut ruins = Vec::new();
+        for tipo in ["terra", "seca"] {
+            for (cova, camadas) in [(true, 1), (false, 1), (false, 2), (false, 4)] {
+                for graus in [0.0, 15.0, 30.0, 50.0] {
+                    // tanto material solto não para numa ladeira dessas
+                    if graus > 45.0 && camadas > 1 {
+                        continue;
+                    }
+                    let (degrau, pe, vao) = borda(graus, camadas, cova, tipo);
+                    println!(
+                        "{tipo} cova {cova} {camadas} camadas {graus} graus: degrau {degrau:.2} r, no pé {pe:.2} r, \
+                         vão {vao:.2} r"
+                    );
+                    // o barranco continua barranco: só o pé dele deita no piso
+                    let labio = if camadas > 2 { pe } else { degrau };
+                    if labio.max(vao) > 0.2 {
+                        ruins.push(format!(
+                            "{tipo} {cova} {camadas} {graus}: {labio:.2} {vao:.2}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(ruins.is_empty(), "{ruins:#?}");
+    }
+
+    /// Da terra firme à quase lama, a borda volta aos poucos à forma de antes: sem salto quando ela vira lama.
+    #[test]
+    fn terra_que_encharca_perde_a_borda_em_angulo_aos_poucos() {
+        let chao = [caixa(Vec3::new(0.0, -0.5, 0.0), Vec3::new(3.0, 0.5, 3.0))];
+        let p: Vec<Amostra> = (0..64)
+            .map(|k| Amostra {
+                p: Vec3::new((k % 8) as f32 - 3.5, 0.5, (k / 8) as f32 - 3.5) * 2.0 * R,
+                r: R,
+                fio: Vec3::ZERO,
+                seca: false,
+                rala: false,
+            })
+            .collect();
+        let q = SurfaceParams {
+            cell_size: R * 0.7,
+            kernel_radius: R * 3.5,
+            iso: 0.42,
+            ..params()
+        };
+        let campo = |firme: f32| {
+            let f = vec![firme; p.len()];
+            let c = campo_do_monte(&p, &f, &q, Vec3::splat(-0.8), Vec3::splat(0.8), &chao);
+            c.expect("campo")
+        };
+        // altura da superfície em cada coluna
+        let topos = |c: &Campo| -> Vec<f32> {
+            let [nx, ny, nz] = c.g.n;
+            (0..nx * nz)
+                .map(|i| {
+                    let v = |y: usize| c.dens[c.g.em(i % nx, y, i / nx)];
+                    let em = |y: usize| {
+                        y as f32 - 1.0 + (v(y - 1) - q.iso) / (v(y - 1) - v(y)).max(1e-6)
+                    };
+                    let alto = (1..ny).rev().find(|y| v(y - 1) >= q.iso && v(*y) < q.iso);
+                    alto.map_or(0.0, |y| (c.g.origem.y + em(y) * c.g.cell).max(0.0))
+                })
+                .collect()
+        };
+        let mut antes = topos(&campo(1.0));
+        let mut maior = 0.0f32;
+        for k in (0..25).rev() {
+            let agora = topos(&campo(k as f32 / 25.0));
+            let salto = antes
+                .iter()
+                .zip(&agora)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            maior = maior.max(salto / R);
+            antes = agora;
+        }
+        println!("maior salto de um passo de umidade: {maior:.2} r");
+        assert!(maior < 0.35, "salto de {maior} r");
+        assert!(
+            campo(0.0).beira.iter().all(|b| *b == 0.0),
+            "sobrou borda na quase lama"
+        );
+    }
+
+    /// Encostada numa parede fina, a camada chega a ela com a altura que tem, e nada aparece do outro lado.
+    #[test]
+    fn terra_encostada_na_parede_nao_afina_nem_a_atravessa() {
+        for (tipo, graus) in [("terra", 0.0f32), ("terra", 30.0)] {
+            let gira = Quat::from_rotation_z(graus.to_radians());
+            let caixa = |c: Vec3, m: Vec3| StaticCollider {
+                shape: Collider::Box {
+                    center: gira * c,
+                    half: m,
+                    rotation: gira,
+                },
+                material: MaterialId::default(),
+            };
+            let s = [
+                caixa(Vec3::new(0.0, -0.5, 0.0), Vec3::new(3.0, 0.5, 3.0)),
+                // parede de 2 cm em pé no lado de cima
+                caixa(Vec3::new(8.2 * R, 0.5, 0.0), Vec3::new(0.2 * R, 0.5, 3.0)),
+            ];
+            let mut p = Vec::new();
+            for k in 0..8 * 8 * 2 {
+                let q = Vec3::new(
+                    (k % 8) as f32 - 3.5,
+                    (k / 64) as f32 + 0.5,
+                    (k / 8 % 8) as f32 - 3.5,
+                ) * 2.0
+                    * R;
+                p.push(Amostra {
+                    p: gira * q,
+                    r: R,
+                    fio: Vec3::ZERO,
+                    seca: false,
+                    rala: false,
+                });
+            }
+            let (a, b) = (Vec3::splat(-1.3), Vec3::splat(1.3));
+            let q = SurfaceParams {
+                cell_size: R * 0.7,
+                kernel_radius: R * 3.5,
+                iso: 0.42,
+                ..params()
+            };
+            let (v, _) = monte_da_caixa(&p, &q, a, b, &s);
+            let v: Vec<Vec3> = (v
+                .iter()
+                .map(|v| gira.inverse() * Vec3::from(v.position) / R))
+            .filter(|p| p.y > 0.1)
+            .collect();
+            let fora = v.iter().map(|p| p.x).fold(f32::MIN, f32::max);
+            let alto = |de: f32, ate: f32| {
+                (v.iter()
+                    .filter(|p| p.z.abs() < 3.0 && (de..ate).contains(&p.x))
+                    .map(|p| p.y))
+                .fold(0.0, f32::max)
+            };
+            let (meio, junto) = (alto(3.0, 5.0), alto(7.3, 8.1));
+            println!("{tipo} {graus}: até {fora:.2} r, meio {meio:.2}, junto da parede {junto:.2}");
+            assert!(fora < 8.4 + 0.2, "{tipo}: passou da parede, até {fora} r");
+            assert!(
+                junto > meio - 0.6,
+                "{tipo}: afinou na parede, {junto} de {meio} r"
+            );
+        }
     }
 
     #[test]
@@ -3173,6 +3936,7 @@ mod tests {
                 dens: d,
                 folga,
                 so: None,
+                beira: Vec::new(),
             };
             std::hint::black_box(c.malha(TUDO.0, TUDO.1, &q));
             marca(&mut ms, 5);

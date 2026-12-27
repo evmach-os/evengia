@@ -46,6 +46,10 @@ pub(crate) trait Ponto: Copy + Send + Sync + 'static {
     fn em_graos(&self) -> bool {
         false
     }
+    /// 1 = a borda acaba no chão em ângulo; 0 = quase lama, que guarda a beira dela.
+    fn firmeza(&self) -> f32 {
+        1.0
+    }
     /// Identidade estável entre quadros. A lista de entrada vem em ordem crescente dela.
     fn id(&self) -> u32;
     /// Posição, m.
@@ -76,6 +80,7 @@ pub(crate) trait Ponto: Copy + Send + Sync + 'static {
         ids: &[u32],
         params: &SurfaceParams,
         graos: &[(u32, u32)],
+        beira: &[f32],
         colunas: Option<&Colunas>,
     ) -> Option<Arc<Self::Malha>>;
 }
@@ -639,7 +644,7 @@ fn malhas_dos_pingos<P: Ponto>(
                 v.extend(w);
                 t.extend(u.into_iter().map(|i| i + n));
             }
-            (k, P::malha(v, t, pontos, &ids, params, &[], None))
+            (k, P::malha(v, t, pontos, &ids, params, &[], &[], None))
         })
         .collect()
 }
@@ -781,7 +786,11 @@ fn malhas_do_grupo<P: Ponto>(
             });
         }
         if P::EM_GRAOS {
-            campo_do_monte(&amostras, params, de, ate, &solidos.lista)
+            let firmeza: Vec<f32> = (ids.iter().enumerate())
+                .filter(|(k, _)| na_superficie(*k))
+                .map(|(_, i)| pontos[*i as usize].firmeza())
+                .collect();
+            campo_do_monte(&amostras, &firmeza, params, de, ate, &solidos.lista)
         } else {
             campo_do_liquido(&amostras, params, de, ate, &solidos.lista, vistas, colunas)
         }
@@ -809,7 +818,15 @@ fn malhas_do_grupo<P: Ponto>(
                 .map(|(n, i)| (*i, if *n < ISOLADA { 14 } else { 5 }))
                 .collect();
             let nada = t.is_empty() && graos.is_empty();
-            let m = (!nada).then(|| P::malha(v, t, pontos, &listas[b], params, &graos, colunas));
+            // só o que tem grão troca de cor na borda
+            let beira: Vec<f32> =
+                (campo.as_ref().filter(|_| P::EM_GRAOS)).map_or_else(Vec::new, |c| {
+                    v.iter()
+                        .map(|x| c.beira_em(Vec3::from_array(x.position)))
+                        .collect()
+                });
+            let m = (!nada)
+                .then(|| P::malha(v, t, pontos, &listas[b], params, &graos, &beira, colunas));
             (*b, m.flatten())
         })
         .collect()
@@ -920,6 +937,7 @@ impl Ponto for Gota {
         ids: &[u32],
         params: &SurfaceParams,
         _graos: &[(u32, u32)],
+        _beira: &[f32],
         colunas: Option<&Colunas>,
     ) -> Option<Arc<MalhaAgua>> {
         let primeira = gotas[ids[0] as usize];

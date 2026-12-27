@@ -324,9 +324,19 @@ fn fs_mesh(in: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     var translucido = 0.0;
     if (tipo >= 2) {
         // malha visual: cor já tingida pelo estado (molhado, queimado, congelado)
-        let a = acabamento(tipo, base, in.params.x, in.local, n, px);
+        var a = acabamento(tipo, base, in.params.x, in.local, n, px);
         n = a.normal;
         translucido = a.translucido;
+        // a borda da terra solta se pinta como o terreno em volta, e a emenda some
+        let como_o_chao = clamp(-in.color.a, 0.0, 1.0);
+        if (como_o_chao > 0.01) {
+            let xz = in.world.xz;
+            let fino = mix(noise2(xz * 9.0), 0.5, smoothstep(15.0, 60.0, distance(in.world, frame.camera_pos.xyz)));
+            let tom = cor_do_chao(base, fbm2(xz * 0.021 + vec2<f32>(3.1, 8.4), 3), fbm2(xz * 0.47, 3), fino);
+            a.albedo = mix(a.albedo, tom, como_o_chao);
+            a.rough = mix(a.rough, in.params.x, como_o_chao);
+            n = normalize(mix(n, ng, como_o_chao));
+        }
         // chuva molha o que está virado para cima
         if (n.y > 0.3) {
             wet = max(wet, molhado_em(in.world) * 0.6 * smoothstep(0.3, 0.8, n.y));
