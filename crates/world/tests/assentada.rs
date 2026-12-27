@@ -587,3 +587,43 @@ fn chuva_molha_a_casa_que_dorme_e_pedra_a_acorda() {
         }
     }
 }
+
+/// Amarras (ligações entre a lona e a madeira) no começo e depois de 6 s de vento.
+fn amarras(vento: f32, dt: f32) -> (usize, usize) {
+    let mut c = cena(vec![gerador(
+        "alvo",
+        "construcao",
+        &[("montagem", "tenda".into()), ("material", "pinho".into())],
+    )]);
+    c.sim.dt = dt;
+    c.sim.substeps = 8;
+    c.ambiente.vento.velocidade = vento;
+    c.ambiente.vento.rajada = 0.5 * vento;
+    let mut w = mundo(c, WorldOptions::default());
+    let quem = corpo(&w, "alvo");
+    let conta = |w: &World| {
+        let p = &w.sim.particles;
+        (w.sim.constraints.distance.iter())
+            .filter(|d| !d.broken && p.body[d.a as usize] == quem)
+            .filter(|d| p.material[d.a as usize] != p.material[d.b as usize])
+            .count()
+    };
+    let antes = conta(&w);
+    w.step_n((6.0 / dt) as u32);
+    (antes, conta(&w))
+}
+
+#[test]
+fn tenda_aguenta_a_brisa_e_o_vento_forte_a_derruba() {
+    for dt in [1.0 / 60.0, 0.033] {
+        let (antes, depois) = amarras(2.5, dt);
+        println!(
+            "brisa, passo de {:.1} ms: {depois} de {antes} amarras",
+            dt * 1000.0
+        );
+        assert!(antes >= 24 && depois == antes, "{depois} de {antes}");
+    }
+    let (antes, depois) = amarras(25.0, 1.0 / 60.0);
+    println!("vento de 25 m/s: {depois} de {antes} amarras");
+    assert!(depois < antes / 2);
+}

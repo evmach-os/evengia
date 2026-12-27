@@ -43,7 +43,14 @@ pub fn rigidez_de_k(k: f32) -> f32 {
 
 /// Uma ligação com força de ruptura `f` (N) e comprimento `l` (m).
 fn criar(a: u32, b: u32, f: f32, l: f32, def: &LiganteDef) -> LigacaoCriada {
-    let eps = def.deformacao_ruptura.clamp(1e-3, 1.0);
+    // a amarração é uma volta de corda em torno das duas peças: quem estica é a volta, pi vezes a distância entre
+    // os centros, e não a distância
+    let volta = if def.tipo == materials::TipoLigante::Amarracao {
+        std::f32::consts::PI
+    } else {
+        1.0
+    };
+    let eps = (def.deformacao_ruptura * volta).clamp(1e-3, 1.0);
     let k = f.max(1e-3) / (eps * l.max(1e-4));
     LigacaoCriada {
         a,
