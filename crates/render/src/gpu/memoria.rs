@@ -22,14 +22,15 @@ pub(crate) struct MemoriaGpu {
 /// As camadas que o desenho lê, na ordem dos bytes da palavra.
 fn empacotar(m: &Memoria, b: Option<&Bloco>, v: &mut [u8]) {
     v.fill(0);
+    let celulas = v.as_chunks_mut::<PALAVRA>().0;
     let bytes = |nome| b?.bytes(m.camada(nome)?);
     if let Some(d) = bytes(DEITADO) {
-        for (p, x) in v.chunks_exact_mut(PALAVRA).zip(d.chunks_exact(2)) {
+        for (p, x) in celulas.iter_mut().zip(d.as_chunks::<2>().0) {
             p[..2].copy_from_slice(x);
         }
     }
     if let Some(d) = bytes(PISOTEIO) {
-        for (p, x) in v.chunks_exact_mut(PALAVRA).zip(d) {
+        for (p, x) in celulas.iter_mut().zip(d) {
             p[2] = *x;
         }
     }

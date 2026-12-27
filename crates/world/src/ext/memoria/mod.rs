@@ -322,8 +322,8 @@ impl Memoria {
                             .then(|| b.camadas.get(&(P as u16)))
                             .flatten();
                         let fica = (-tempo / def.some_s).exp();
-                        for (i, x) in v.chunks_exact_mut(2).enumerate() {
-                            let r = rumo([x[0], x[1]]);
+                        for (i, x) in v.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                            let r = rumo(*x);
                             let l = r.length();
                             let piso =
                                 presa.map_or(0.0, |p| (f32::from(p[i]) / 255.0).sqrt() * SEGURA);
@@ -331,7 +331,7 @@ impl Memoria {
                                 let novo = piso + (l - piso) * fica;
                                 // a sobra menor que um degrau some, senão o arredondamento a segura para sempre
                                 let novo = if novo - piso < SOBRA { piso } else { novo };
-                                x.copy_from_slice(&de_rumo(r / l * novo));
+                                *x = de_rumo(r / l * novo);
                             }
                         }
                     }

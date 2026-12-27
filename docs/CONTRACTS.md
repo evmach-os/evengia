@@ -291,8 +291,9 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
     comprimento de 0 a 1), tempo em que some e teto de blocos. O bloco só guarda as camadas que têm algo nele.
   - Camadas da engine: `deitado` (para onde e quanto o que cresce está deitado), `prensado` (o quanto disso não levanta;
     vem da pressão do contato e some em minutos) e `pisoteio` (a trilha; some em dezenas de minutos). Escrevem nelas pés,
-    pneus, corpos e partículas de corpos que passam, explosões e jatos de ar, só em terreno que cria vegetação. Quem anda
-    longe, só pela navegação, não marca.
+    pneus, corpos e partículas de corpos que passam, explosões e jatos de ar. Quem anda longe, só pela navegação, não
+    marca. **Só destas três camadas**: valem em terreno que cria vegetação e no que passa a até 35 cm do chão. As outras
+    não herdam nenhuma das duas regras: quem escreve decide onde.
   - Leitura: `World::memoria_em(ponto, camada)` e `Memoria::em` no Rust; `memoria_em(p, camada)` em `common.wgsl`, com
     `MEMORIA_DEITADO` e `MEMORIA_PISOTEIO`, até uns 60 m da câmera. O desenho recebe `QuadroMundo::memoria`, reenviada à
     placa só nos blocos que mudaram. A grama (`world::grama`) só lê.

@@ -1,5 +1,7 @@
-//! Quem escreve nas camadas da engine: pés, pneus, corpos que passam, explosões e jatos de ar. Só marca quem tem corpo
-//! ou partículas na simulação, e só em terreno que cria vegetação.
+//! Quem escreve em `deitado`, `prensado` e `pisoteio`: pés, pneus, corpos que passam, explosões e jatos de ar.
+//!
+//! Duas regras são destas três camadas, e não da memória: só marcam terreno que cria vegetação, e só o que passa a até
+//! [`ALCANCE`] metros do chão. Outra camada escreve onde quiser.
 
 use super::{BLOCO, CELULA, D, Memoria, P, T, de_rumo};
 use crate::ext::rigidos::RigidosExtension;
