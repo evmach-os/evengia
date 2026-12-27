@@ -86,7 +86,7 @@
                     "tipo": "lago",
                     "contorno": [(x: -9.0, y: 0.0, z: 0.0), (x: -6.0, y: 0.0, z: 6.0), (x: 0.0, y: 0.0, z: 9.0), (x: 6.0, y: 0.0, z: 6.0), (x: 9.0, y: 0.0, z: 0.0), (x: 6.0, y: 0.0, z: -6.0), (x: 0.0, y: 0.0, z: -9.0), (x: -6.0, y: 0.0, z: -6.0)],
                     "profundidade_max": 3.0,
-                    // abre quase parada: em degraus, a água saltaria e balançaria por vários segundos
+                    // assenta enquanto a cena carrega e abre parada
                     "nivelada": true,
                     "espacamento": 0.4,
                 },

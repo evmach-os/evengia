@@ -1598,7 +1598,7 @@ pub const RIO_CORRENTE: &str = "corrente";
 /// até a superfície. `espacamento` (padrão 0,25 m) cresce sozinho se passar de
 /// `max_particulas` (padrão 20 000); só o que estiver dentro dos limites da simulação. Com `nivelada`,
 /// as camadas são contadas da superfície para baixo, iguais em todas as colunas, e nenhuma partícula nasce
-/// dentro do barranco: a água abre quase parada, em vez de saltar e balançar por vários segundos.
+/// dentro do barranco; depois a água assenta à parte, sobre o terreno, e abre parada.
 fn build_water(
     ctx: &mut BuildContext,
     e: &SceneEntity,
@@ -1680,6 +1680,7 @@ fn build_water(
             };
             plano.is_some() || !(1..=4).any(|k| anel(s * 0.12 * k as f32))
         });
+        crate::assento::assentar_agua(ctx.sim, ctx.registry, &mut asset);
     }
     let corpo = ctx.corpo;
     ctx.corpo = BodyId::NONE;

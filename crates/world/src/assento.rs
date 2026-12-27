@@ -6,6 +6,8 @@
 //!
 //! Vale para a que se apoia só na própria fundação (partículas fixas): aí a pose não depende do lugar nem do
 //! terreno, e casas iguais dividem a mesma conta.
+//!
+//! O lago `nivelada` também assenta à parte ([`assentar_agua`]), sobre os colisores que já estão no mundo.
 
 use crate::scene::{EntityKind, SceneEntity};
 use crate::tarefa::Tarefa;
@@ -131,4 +133,73 @@ pub(crate) fn sim_a_parte(mundo: &sim_core::SimConfig) -> Sim {
     let mut s = Sim::new(config(mundo));
     s.definir_motor(Motor::Cpu);
     s
+}
+
+/// Passos de assentamento da água, no máximo.
+const PASSOS_AGUA: u32 = 900;
+/// Velocidade que sobra de um passo para o outro na água. Mais freio que isto esconde a acomodação que ela ainda
+/// faria sozinha, e o lago abre andando.
+const AMORTECE_AGUA: f32 = 0.95;
+/// Água assentada: velocidade média quadrática abaixo desta, m/s, por [`QUIETOS`] passos seguidos.
+const AGUA_QUIETA_MS: f32 = 0.02;
+/// Lagos lembrados: reabrir a cena não refaz a conta.
+const LAGOS: usize = 8;
+/// Onde cada gota parou; `None` se a água não parou.
+type Lagos = Vec<([u8; 32], Option<Vec<Vec3>>)>;
+
+/// Deixa a água parar antes de ela entrar no mundo, sobre os colisores de `mundo`. O que não é colisor (gente,
+/// pedra solta) entra depois e a move como sempre.
+pub(crate) fn assentar_agua(
+    mundo: &Sim,
+    registro: &materials::MaterialRegistry,
+    agua: &mut generators::ParticleAsset,
+) {
+    static MEMORIA: Mutex<Lagos> = Mutex::new(Vec::new());
+    let mut sim = sim_a_parte(&mundo.config);
+    sim.config.bounds = mundo.config.bounds;
+    sim.materials = registro.table();
+    sim.colliders = mundo.colliders.clone();
+    let opcoes = generators::SpawnOptions {
+        self_collide: true,
+        ..Default::default()
+    };
+    let nascidas = agua
+        .spawn_with(
+            &mut sim,
+            registro,
+            &sim_core::Transform::IDENTITY,
+            BodyId::NONE,
+            &opcoes,
+        )
+        .particles;
+    if nascidas.len() != agua.particles.len() {
+        return;
+    }
+    let chave = postcard::to_allocvec(&sim).map(|b| *blake3::hash(&b).as_bytes());
+    let Ok(chave) = chave else { return };
+    let mut m = MEMORIA.lock();
+    if !m.iter().any(|(c, _)| *c == chave) {
+        let mut quietos = 0;
+        for _ in 0..PASSOS_AGUA {
+            sim.step();
+            let v = &mut sim.particles.vel;
+            let rms = (v.iter().map(|v| v.length_squared()).sum::<f32>() / v.len() as f32).sqrt();
+            quietos = if rms < AGUA_QUIETA_MS { quietos + 1 } else { 0 };
+            if quietos >= QUIETOS {
+                break;
+            }
+            v.iter_mut().for_each(|v| *v *= AMORTECE_AGUA);
+        }
+        if m.len() >= LAGOS {
+            m.remove(0);
+        }
+        // a que não para (escorre para fora da bacia) se resolve à vista, no mundo
+        let pos = nascidas.iter().map(|&i| sim.particles.pos[i as usize]);
+        m.push((chave, (quietos >= QUIETOS).then(|| pos.collect())));
+    }
+    if let Some((_, Some(pos))) = m.iter().find(|(c, _)| *c == chave) {
+        for (p, x) in agua.particles.iter_mut().zip(pos) {
+            p.pos = *x;
+        }
+    }
 }
