@@ -11,7 +11,8 @@ chuva levada pelo vento.
 
 Dá para andar pelo vale com o visitante, um personagem híbrido com animação (câmera `cam_visitante`). Os
 aldeões, em pé pela marcha animada, os cervos e as lebres continuam corpos simulados de propósito: é a espécie
-deles que vira população no nível agregado e atravessa as eras. Eles custam mais por
+deles que vira população no nível agregado e atravessa as eras. A roupa e o rosto dos três aldeões são só desenho
+(`aparencia`, modelos de `assets/pessoas`): quem anda, cai e se machuca é o corpo simulado. Eles custam mais por
 passo; a meta de 60 fps vale para a vista longe da vila, onde ficam agregados.
 
 ## Acelerar e reabrir

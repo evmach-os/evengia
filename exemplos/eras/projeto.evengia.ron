@@ -6,9 +6,9 @@
     versao_engine: "0.1.0",
     formatos: (cena: 2, material: 1, snapshot: 1, replay: 2, ui: 1, corpo: 1, pacote: 1),
     dependencias_externas: {
-        "blender": (usada: false, uso: "Não usado"),
+        "blender": (usada: false, uso: "Não usado para abrir: só para refazer as pessoas de assets/pessoas"),
         "claude_code": (usada: true, uso: "Edição assistida pelo servidor MCP da engine (.mcp.json)"),
-        "mpfb": (usada: false, uso: "Não usado: os corpos vêm do gerador de corpos"),
+        "mpfb": (usada: false, uso: "Não usado para abrir: a roupa e o rosto dos aldeões já estão em assets/pessoas, feitos por templates/ferramentas/gente"),
         "opensim": (usada: false, uso: "Não usado"),
     },
     cena_inicial: "cenas/vale_das_eras.scene.ron",
