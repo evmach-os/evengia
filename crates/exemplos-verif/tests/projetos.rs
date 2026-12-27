@@ -430,3 +430,35 @@ fn arma_solta_nasce_onde_cabe() {
     assert!(!log.contains("girou"), "{log}");
     assert_eq!(refeita, 0, "a arma foi refeita");
 }
+
+/// Um material próprio do projeto que queima precisa de regra que o acenda: as regras citam cada material pelo
+/// nome, e a cópia de uma folha da engine fica de fora sem aviso nenhum.
+#[test]
+fn material_que_queima_tem_regra_que_acende() {
+    let mut sem = Vec::new();
+    for p in exemplos().into_iter().chain(modelos_de_jogo()) {
+        let lib =
+            materials::MaterialLibrary::load_with_builtin(&[p.join("materiais"), p.join("regras")]);
+        let acende: Vec<&String> = (lib.rules().rules.iter())
+            .filter(|r| {
+                (r.then.iter()).any(|a| matches!(a, materials::rules::Action::Ignite { .. }))
+            })
+            .flat_map(|r| &r.materials)
+            .collect();
+        for d in lib.registry().defs() {
+            let do_projeto = p
+                .join("materiais")
+                .join(format!("{}.material.ron", d.name))
+                .is_file();
+            let f = &d.physics;
+            if do_projeto
+                && f.ignition_point.is_finite()
+                && f.heat_value > 0.0
+                && !acende.contains(&&d.name)
+            {
+                sem.push(format!("{}: {}", p.display(), d.name));
+            }
+        }
+    }
+    assert!(sem.is_empty(), "nunca acendem: {sem:?}");
+}
