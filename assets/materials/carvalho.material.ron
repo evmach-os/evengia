@@ -57,4 +57,7 @@ Material(
         segura: 0.6, // 0 escorre .. 1 encharca
         seca_em_s: 600.0,
     ),
+    queima: (
+        carboniza: true, // escurece ao queimar
+    ),
 )

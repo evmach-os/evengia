@@ -324,6 +324,8 @@ pub(crate) struct MatVisual {
     pub fusao: f32,
     /// Já é produto da queima (brasa, cinza): a cor própria representa o estado.
     pub produto_queima: bool,
+    /// Escurece ao queimar, em vez de ficar claro ([`materials::QueimaDef::carboniza`]).
+    pub carboniza: bool,
     /// Queima (temperatura de ignição finita).
     pub combustivel: bool,
     /// Pó: cinza, farinha, fuligem. Nunca aparece como esfera.
@@ -489,6 +491,7 @@ pub(crate) fn material_table(
             },
             produto_queima: matches!(nome, "brasa" | "cinza" | "carvao"),
             combustivel: f.ignition_point.is_finite(),
+            carboniza: d.queima.carboniza,
             solta_grao: f.granular
                 && !["lama", "barro", "argila", "argamassa", "neve"]
                     .iter()
@@ -528,6 +531,23 @@ fn incandescencia(t: f32) -> Vec3 {
         }
     }
     PONTOS[4].1
+}
+
+/// Madeira que queimou a parte `d`: marrom-escura, depois preta. A brasa fica na frente do fogo, no que acabou de
+/// acender, e num ponto ou outro do carvão. Devolve cor e emissão.
+fn carvao(c: Vec3, d: f32, k: usize) -> (Vec3, f32) {
+    const MARROM: Vec3 = Vec3::new(0.055, 0.026, 0.012);
+    const PRETO: Vec3 = Vec3::new(0.008, 0.007, 0.007);
+    let c =
+        (c.lerp(MARROM, (0.4 + d * 3.0).min(1.0))).lerp(PRETO, ((d - 0.15) / 0.35).clamp(0.0, 1.0));
+    let ponto = (k as u32).wrapping_mul(2_654_435_761) >> 29 == 0;
+    let brasa = (1.0 - d / 0.25)
+        .max(0.0)
+        .max(if ponto { 0.45 } else { 0.0 });
+    (
+        c.lerp(Vec3::new(0.9, 0.13, 0.015), 0.75 * brasa),
+        1.6 * brasa,
+    )
 }
 
 /// Converte a partícula `k` da simulação.
@@ -585,12 +605,15 @@ fn particula(
     c = c.lerp(mv.burnt, burnt);
     c = c.lerp(mv.frozen, frozen);
     let mut emissao = mv.emissive * 6.0;
-    if t > inicio_incandescencia {
+    if queimando && mv.carboniza && solido {
+        let d = p.dano[k].clamp(0.0, 1.0);
+        (c, emissao) = carvao(c, d, k);
+    } else if t > inicio_incandescencia {
         let g = ((t - inicio_incandescencia) / 900.0).clamp(0.0, 1.0);
         c = c.lerp(incandescencia(t), (g * 1.5).min(1.0));
         emissao = emissao.max(g * 1.5 + g * g * 7.0);
     }
-    if queimando {
+    if queimando && !(mv.carboniza && solido) {
         c = c.lerp(Vec3::new(1.0, 0.42, 0.08), 0.55);
         emissao = emissao.max(3.0);
     }

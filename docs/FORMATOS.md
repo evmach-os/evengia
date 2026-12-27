@@ -984,6 +984,7 @@ que não absorve água.
 | `area_por_kg` | 0 | área das folhas por kg, contando as duas faces, m²/kg: quem representa um tufo recebe a radiação e os gases quentes por ela, e não pela esfera da partícula (0 = a esfera). Folha de verdade: 10 a 40 |
 | `altura_da_chama` | 1 | altura da chama em relação à padrão, que é baixa por ter sido calibrada com capim denso; 7,8 = a correlação de Heskestad inteira |
 | `massa_do_tufo` | 0 | massa de folhagem que uma partícula representa para o fogo, kg, seja qual for o espaçamento das partículas (0 = a dela) |
+| `carboniza` | `false` | só no desenho: o que queima escurece até o preto, com brasa na frente do fogo, em vez de ficar claro (ligado nas madeiras e na casca) |
 
 A seção não vai no save: vale a do projeto aberto, pelo nome do material.
 

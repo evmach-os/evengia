@@ -9,6 +9,7 @@
 //! arvores --madeira <pasta> [--projeto <raiz>] [--tempos 0,30,60]   tora fina e grossa acesas numa ponta
 //! arvores --fardo <pasta> [--projeto <raiz>] [--feno grama]   fardo comprido aceso só na ponta esquerda
 //! arvores --fogueira <pasta>   seis toras acesas no pé, a cada 3 s
+//! arvores --casa <pasta> [--projeto <raiz>]   casinha de madeira acesa por dentro, aos 0, 20, 40 e 60 s
 //! arvores --esqueletos
 //! arvores --maduras [--idade 30]   partículas, custo e o que saiu do lugar, por espaçamento
 //! ```
@@ -95,11 +96,23 @@ fn mundo_com(arvores: &[(TreeSpecies, f32, u64, Vec3)], espacamento: f32) -> Res
         c.entidades
             .push(gerador(&format!("arvore_{k}"), "arvore", v, p));
     }
-    let o = WorldOptions {
-        materiais: Some(materials::MaterialRegistry::builtin()),
-        ..WorldOptions::default()
+    let o = if arg("--projeto").is_some() {
+        do_projeto()
+    } else {
+        WorldOptions {
+            materiais: Some(materials::MaterialRegistry::builtin()),
+            ..WorldOptions::default()
+        }
     };
     Ok(World::from_scene(c, o)?)
+}
+
+/// Opções do mundo com as regras e os materiais do projeto em `--projeto`, se houver.
+fn do_projeto() -> WorldOptions {
+    WorldOptions {
+        raiz: arg("--projeto").map(PathBuf::from),
+        ..WorldOptions::default()
+    }
 }
 
 fn camera(olho: Vec3, alvo: Vec3) -> CameraPose {
@@ -259,7 +272,8 @@ fn fogo(pasta: &Path) -> Result<(), Erro> {
                 .filter(|&i| p.material[i] == cinza)
                 .collect();
             println!(
-                "fogo;{e:?};{s};ainda folha {};ardendo {};cinza {};no chão {}",
+                "fogo;{e:?};{s};estado {};ainda folha {};ardendo {};cinza {};no chão {}",
+                w.state_hash_hex(),
                 p.alive()
                     .filter(|&i| p.material[i as usize] == folha)
                     .count(),
@@ -403,7 +417,7 @@ fn fogueira(pasta: &Path) -> Result<(), Erro> {
         }
         c.entidades.push(e);
     }
-    let mut w: World = World::from_scene(c, WorldOptions::default())?;
+    let mut w: World = World::from_scene(c, do_projeto())?;
     w.step_n(30);
     let quentes: Vec<u32> = (w.sim.particles.alive())
         .filter(|&i| w.sim.particles.pos[i as usize].y < 0.2)
@@ -428,7 +442,8 @@ fn fogueira(pasta: &Path) -> Result<(), Erro> {
         std::fs::write(pasta.join(format!("fogueira-{s:02}.png")), foto)?;
         let p = &w.sim.particles;
         println!(
-            "fogueira;{s};ardendo {}",
+            "fogueira;{s};estado {};ardendo {}",
+            w.state_hash_hex(),
             p.alive()
                 .filter(|&i| p.flags[i as usize].contains(sim_core::ParticleFlags::BURNING))
                 .count()
@@ -534,6 +549,70 @@ fn madeira(pasta: &Path) -> Result<(), Erro> {
         q.environment.cloud_cover = 0.2;
         let foto = r.render_to_png(&q, &pose, 640, 480)?;
         std::fs::write(pasta.join(format!("madeira-{s:03}.png")), foto)?;
+        println!("madeira;{s};estado {}", w.state_hash_hex());
+    }
+    Ok(())
+}
+
+/// Casinha de madeira do gerador com o assoalho aceso no meio da sala.
+fn casa(pasta: &Path) -> Result<(), Erro> {
+    std::fs::create_dir_all(pasta)?;
+    let mut r = renderer()?;
+    let mut c = Scene::new("Casa", Dim::D3);
+    c.seed = 3;
+    let gerador = |id: &str, tipo: &str, params: Value| {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+    };
+    let spec = generators::ConstrucaoSpec {
+        material: "madeira".into(),
+        comprimento: 2.6,
+        largura: 2.4,
+        altura: 2.2,
+        com_chamine: false,
+        seed: 7,
+        ..generators::ConstrucaoSpec::default()
+    };
+    c.entidades = vec![
+        gerador("chao", "plano", Value::map_from([("material", "terra")])),
+        gerador("casa", "construcao", Value::from_serialize(&spec)?),
+    ];
+    let mut w: World = World::from_scene(c, do_projeto())?;
+    w.step_n(30);
+    let quentes: Vec<u32> = (w.sim.particles.alive())
+        .filter(|&i| w.sim.particles.pos[i as usize].distance(Vec3::Y * 0.5) < 0.9)
+        .collect();
+    let madeira = w.materiais.id("madeira");
+    let mut cache = ExtractCache::new();
+    let pose = camera(Vec3::new(3.2, 2.6, 4.6), Vec3::Y * 1.1);
+    let mut antes = 0;
+    for s in [0u32, 20, 40, 60] {
+        while antes < s {
+            for &i in quentes.iter() {
+                let p = &mut w.sim.particles;
+                if p.is_alive(i) && p.material[i as usize] == madeira {
+                    p.temperature[i as usize] = p.temperature[i as usize].max(900.0);
+                }
+            }
+            w.step_n(60);
+            antes += 1;
+        }
+        let opts = ExtractOptions {
+            esperar: true,
+            ..ExtractOptions::default()
+        }
+        .with_camera(&pose);
+        let mut q = extract_scene(&w, &opts, &mut cache);
+        q.environment.time_of_day = 11.0;
+        q.environment.cloud_cover = 0.2;
+        let foto = r.render_to_png(&q, &pose, 640, 560)?;
+        std::fs::write(pasta.join(format!("casa-{s:02}.png")), foto)?;
+        println!("casa;{s};estado {}", w.state_hash_hex());
     }
     Ok(())
 }
@@ -848,6 +927,9 @@ fn main() -> Result<(), Erro> {
     }
     if let Some(p) = arg("--madeira") {
         return madeira(Path::new(&p));
+    }
+    if let Some(p) = arg("--casa") {
+        return casa(Path::new(&p));
     }
     if let Some(p) = arg("--fogueira") {
         return fogueira(Path::new(&p));

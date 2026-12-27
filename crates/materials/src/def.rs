@@ -184,6 +184,8 @@ pub struct QueimaDef {
     /// qual for o espaçamento das partículas, mas o peso delas não: sem isto a mesma árvore, com partículas
     /// menores, soltaria menos calor e o fogo não andaria.
     pub massa_do_tufo: f32,
+    /// Só no desenho: o que queima escurece até o preto, com brasa na frente do fogo, em vez de ficar claro.
+    pub carboniza: bool,
 }
 
 impl Default for QueimaDef {
@@ -192,6 +194,7 @@ impl Default for QueimaDef {
             area_por_kg: 0.0,
             altura_da_chama: 1.0,
             massa_do_tufo: 0.0,
+            carboniza: false,
         }
     }
 }
