@@ -245,13 +245,14 @@ pub(crate) fn aero_forces(sim: &mut Sim) {
     let fields = &sim.force_fields;
     let rho = sim.config.air_density;
     let faces = &sim.constraints.aero;
+    let salas = &sim.cache.salas;
     par_fill(&mut sim.cache.face_force, PAR_LIGHT, |fi| {
         face_force(
             &faces[fi],
             &p.pos,
             &p.vel,
             |k| p.is_alive(k),
-            |x| wind_at(gw, fields, x),
+            |x| wind_at(gw, fields, x + salas.centro(faces[fi].p[0] as usize)),
             rho,
         )
     });
@@ -311,7 +312,7 @@ pub(crate) fn predict(sim: &mut Sim, sub: Sub) {
         } else {
             Vec3::ZERO
         };
-        let wind = wind_at(cfg.wind, fields, *x);
+        let wind = wind_at(cfg.wind, fields, *x + cache.salas.centro(i));
         if cache.kind[i] & K_GAS != 0 {
             let t_k = (temperature[i] + 273.15).max(1.0);
             let ta_k = (cfg.ambient_temperature + 273.15).max(1.0);

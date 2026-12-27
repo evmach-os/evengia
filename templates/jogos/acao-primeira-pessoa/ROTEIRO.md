@@ -17,7 +17,7 @@ pela "Conferência".
 | `scripts/AjudaDinamica.cs` | kit e balas extras depois de duas mortes |
 | `ui/tema.ui.ron` | título, cores e a cena do botão "Novo jogo" |
 | `ui/*.ui.ron` | telas; todas são carregadas juntas |
-| `assets/*.glb` | personagens e baú, gerados por `templates/ferramentas/gerar_modelos.py` da engine |
+| `assets/*.glb`, `assets/tex/` | pessoas, de `templates/ferramentas/gente` da engine; o baú, de `gerar_modelos.py` |
 | `assets/cenario/*` | árvores, pedras, casas, revestimento das caixas e chão pintado, de `templates/ferramentas/vestir_cenas.py` |
 | `testes/*.partida.ron` | partidas automáticas: uma que vence e uma que perde por fase |
 

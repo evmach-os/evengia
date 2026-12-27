@@ -86,8 +86,13 @@ fn modelos_importados_olham_para_a_frente_da_engine() {
                     .find(|x| x.nome == n)
                     .map(|x| x.local.translation)
             };
-            if let Some(braco) = no("braco_d") {
-                assert!(braco.x > 0.0, "{rel}: braço direito em {braco}");
+            if let Some(mut i) = m.nos.iter().position(|x| x.nome == "hand_r") {
+                let mut mao = m.nos[i].local.matrix();
+                while let Some(pai) = m.nos[i].pai {
+                    i = pai as usize;
+                    mao = m.nos[i].local.matrix() * mao;
+                }
+                assert!(mao.w_axis.x > 0.0, "{rel}: mão direita em {}", mao.w_axis);
                 vistos += 1;
             }
             if let Some(roda) = no("roda_fd") {

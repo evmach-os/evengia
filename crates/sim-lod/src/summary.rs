@@ -469,6 +469,19 @@ impl PreservedSet {
             out.push(idx);
         }
         self.ligar(sim, &out);
+        if self
+            .particles
+            .iter()
+            .any(|p| p.flags.contains(ParticleFlags::SLEEPING))
+        {
+            let soltas = crate::reduced::loose_mask(sim);
+            let ids: Vec<u32> = out
+                .iter()
+                .copied()
+                .filter(|&i| soltas[i as usize])
+                .collect();
+            sim.continuar_dormindo(&ids);
+        }
         out
     }
 

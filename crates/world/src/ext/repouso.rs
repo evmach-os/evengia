@@ -13,6 +13,7 @@ use crate::scene::{EntityKind, SceneEntity, SceneGame};
 use crate::world::{World, WorldExtension};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
+use sim_core::solver::params::AIR_DRAG_CD as ARRASTO;
 use sim_core::sono::CALOR_SEM_SONO;
 use sim_core::{Aabb, BodyId, ForceField, ParticleFlags as F, Phase, Sim};
 use std::collections::BTreeMap;
@@ -36,6 +37,8 @@ const DERIVA_MS: f32 = 0.08;
 const DESCIDA_MS: f32 = 0.02;
 /// Vento que verga de verdade, m/s: volta a ser simulado.
 pub const VENTO_FORTE_MS: f32 = 9.0;
+/// Solta do chão, acorda com o vento que empurra alguma parte dela com esta fração do peso: a lona, sim; a pedra, não.
+const VENTO_LEVA: f32 = 0.2;
 /// Alcance do calor de uma partícula em chamas, m.
 const FOGO_M: f32 = 1.5;
 /// Partículas de líquido junto do pé que contam como enchente, por partícula fixa.
@@ -121,9 +124,30 @@ fn vento_em(sim: &Sim, p: Vec3) -> Vec3 {
         })
 }
 
+/// O vento forte empurra alguma partícula móvel do corpo com mais de [`VENTO_LEVA`] do peso dela (a mesma conta de
+/// arrasto do solver).
+fn vento_leva(sim: &Sim, ids: &[u32], corpo: BodyId, centro: Vec3) -> bool {
+    let v2 = vento_em(sim, centro).length_squared();
+    if v2 <= VENTO_FORTE_MS * VENTO_FORTE_MS {
+        return false;
+    }
+    let p = &sim.particles;
+    let por_area = 0.5 * sim.config.air_density * ARRASTO * std::f32::consts::PI * v2;
+    ids.iter().map(|&i| i as usize).any(|k| {
+        p.is_alive(k as u32)
+            && p.body[k] == corpo
+            && por_area * p.radius[k] * p.radius[k] * p.inv_mass[k]
+                > VENTO_LEVA * sim.config.gravity.length()
+    })
+}
+
 /// A entidade é planta: balança ao vento.
 pub(crate) fn balanca(e: &SceneEntity) -> bool {
-    matches!(&e.kind, EntityKind::Gerador { tipo, .. } if tipo == "arvore")
+    use crate::build::{ARVORE_CENARIO, MATA};
+    let EntityKind::Gerador { tipo, .. } = &e.kind else {
+        return false;
+    };
+    ["arvore", ARVORE_CENARIO, MATA].contains(&tipo.as_str())
 }
 
 /// Balanço de uma planta que não está no `Sim` (longe): inteiro, em volta da origem dela.
@@ -308,6 +332,19 @@ impl<G: SceneGame> WorldExtension<G> for RepousoExtension {
         NAME
     }
 
+    /// Antes do passo: a rajada que chega acorda quem repousa no mesmo instante, e não na próxima conferência.
+    fn antes_da_fisica(&mut self, world: &mut World<G>) {
+        let agora = world.sim.time;
+        for (id, planta) in self.plantas.iter_mut().filter(|(_, p)| p.repousa) {
+            if vento_em(&world.sim, planta.centro).length() > VENTO_FORTE_MS
+                && let Some(e) = world.entities.get(id)
+            {
+                planta.trocar(false, agora);
+                world.sim.acordar_particulas(&e.particulas);
+            }
+        }
+    }
+
     /// Logo depois do passo: quem foi tocado em qualquer ponto acorda inteiro, antes de o quadro sair.
     fn depois_da_fisica(&mut self, world: &mut World<G>) {
         let agora = world.sim.time;
@@ -358,6 +395,9 @@ impl<G: SceneGame> WorldExtension<G> for RepousoExtension {
             // só quem está preso ao chão; o resto o sono comum resolve
             if v.fixas == 0 || v.livres == 0 {
                 self.plantas.remove(&id);
+                if v.dormindo > 0 && vento_leva(&world.sim, &particulas, corpo, v.centro) {
+                    world.sim.acordar_particulas(&particulas);
+                }
                 continue;
             }
             let nova = !self.plantas.contains_key(&id);

@@ -98,6 +98,7 @@ fn main() {
         .as_ref()
         .map(|i| (BalanceController::new(i), MuscleDriver::for_body(i)));
     sim.config.sono = args.iter().any(|a| a == "--sono");
+    #[cfg_attr(not(feature = "gpu"), allow(unused_mut))]
     let mut placa = "CPU".to_string();
     if gpu {
         #[cfg(feature = "gpu")]

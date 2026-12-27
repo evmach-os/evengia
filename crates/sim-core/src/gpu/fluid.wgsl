@@ -1,13 +1,14 @@
 // Position Based Fluids (solver/fluid.rs): densidade e λ por partícula, correção de posição.
 
 // densidade (w) e gradiente (xyz) que os colisores em volta dão ao líquido (fluid.rs::contorno)
-fn contorno(x: vec3<f32>, r: f32, h: f32) -> vec4<f32> {
+fn contorno(x: vec3<f32>, r: f32, h: f32, sala: u32) -> vec4<f32> {
     let alcance = (FLUID_KERNEL_FACTOR - 1.0) * r;
     var soma = vec4<f32>(0.0);
     var normais: array<vec3<f32>, 3>;
     var n = 0u;
     for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
         var c = cols[k];
+        if (c.sala != sala) { continue; }
         if (k >= P.n_colliders) {
             c = col_em(c, ctrl.t + h);
         } else if (col_longe(c, x, x, alcance)) {
@@ -46,7 +47,7 @@ fn k_pbf_lambda(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     let mi = pmass(pd[i].inv_mass);
     let s_i = fluid_rest(ri);
     var rho = poly6(0.0, FLUID_KERNEL_FACTOR * ri) / s_i;
-    let borda = contorno(xi, ri, h_de(ki));
+    let borda = contorno(xi, ri, h_de(ki), pd[i].sala);
     rho = rho + borda.w;
     delta[i] = borda;
     var grad_i = borda.xyz;
@@ -112,6 +113,14 @@ fn k_pbf_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
     let rh_i = rheo_at(mat_of(pd[i].material), pd[i].moisture);
     let coh_i = rh_i.x * sup_i * capilar(ri);
     let el_i = rh_i.w;
+    // filme raso com algo sólido embaixo (fluid.rs)
+    var filme = 0.0;
+    if (any(delta[i].xyz != vec3<f32>(0.0)) && el_i <= 0.0
+        && rheo_yield_at(mat_of(pd[i].material), pd[i].moisture) <= 0.0) {
+        let h = h_de(ki);
+        let raso = clamp((FILM_DENSITY - density[i]) / LIQUID_SURFACE_DENSITY, 0.0, 1.0);
+        filme = raso * FILM_PULL * max(dot(P.gravity.xyz, normalize(delta[i].xyz)), 0.0) * h * h / ri;
+    }
     var acc = delta[i].xyz * li;
     var coh = vec3<f32>(0.0);
     let base = neighbors_start(i);
@@ -142,8 +151,10 @@ fn k_pbf_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
             let wq2 = wq * wq;
             let scorr = -PBF_SCORR_K * wq2 * wq2 / (wi * g_i);
             let rs = ri + rj;
+            let share = wi / max(wi + wa(j), 1e-12);
+            let folga = max(r - rs * FILM_REST, 0.0) + min(r - rs, 0.0);
+            coh = coh - d * (folga / r * filme * share);
             if (r > rs) {
-                let share = wi / max(wi + wa(j), 1e-12);
                 let rh_j = rheo_at(mat_of(pd[j].material), pd[j].moisture);
                 // tensão superficial (superfície, alcance curto) + elasticidade (volume);
                 // frações por SHAPE_REF_DT convertidas para o subpasso (ver fluid.rs)

@@ -12,7 +12,7 @@
 | `scripts/AtalhosDaNaufraga.cs` | teclas de fabricar, comer, beber e curar |
 | `scripts/RelogioDaIlha.cs` | hora na tela (`ui/relogio.ui.ron`) e avisos de fome e sede |
 | `testes/vencer.partida.ron`, `testes/perder.partida.ron` | do naufrágio ao resgate; e a morte por não fazer nada |
-| `assets/` | personagens, bancada e baú (gerados por código, ver `assets/procedencia.ron`) |
+| `assets/` | pessoas (texturas em `assets/tex/`), bancada e baú; a origem de cada um está em `assets/procedencia.ron` |
 
 O terreno é plano em `y = 0`, de -31 a 31 m entre os paredões. Acampamento no centro, poço a leste, mirante em
 `(0, 0, -22)`. Para um personagem olhar na direção `d`, o giro em Y é `atan2(-d.x, -d.z)`; sem rotação, olha para -Z.

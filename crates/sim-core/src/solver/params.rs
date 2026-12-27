@@ -55,6 +55,22 @@ pub const LIQUID_COHESION: f32 = 0.05;
 /// `RheologyPoint::elasticity`: fração da folga além do contato fechada por `SHAPE_REF_DT`.
 /// Gelatina, lama que segura a forma; a água tem elasticidade 0.
 pub const LIQUID_ELASTICITY: f32 = 0.3;
+/// Filme: água rasa encostada em algo sólido se mantém junta. Cada vizinha do kernel puxa (se passa de [`FILM_REST`]) ou
+/// empurra (se está mais perto que o contato) com esta aceleração, em múltiplos da gravidade por raio de folga. Fraca de
+/// propósito: a lâmina rompe fácil.
+pub const FILM_PULL: f32 = 1.0;
+/// Distância, em contatos, até onde o filme puxa. Puxadas até o contato, as gotas ocupavam menos chão do que cobriram ao
+/// se espalhar, e o que faltava virava um vazio no meio da poça.
+pub const FILM_REST: f32 = 1.3;
+/// Densidade (relativa ao repouso) abaixo da qual a camada do chão é água rasa: a do fundo de um recipiente fica
+/// logo abaixo de 1 e não pode ser puxada para os lados.
+pub const FILM_DENSITY: f32 = 0.9;
+/// Atrito do filme no que ele molha, parte turbulenta: tensão `FILM_DRAG × ρ v²`. É o do chão liso (0,004) numa lâmina de
+/// 2,7 mm, que é o que uma partícula sozinha no chão representa, e não uma camada de `2r`.
+pub const FILM_DRAG: f32 = 0.15;
+/// Parte viscosa, 1/s: `3 ν / e²` da mesma lâmina de 2,7 mm. Cai com o quadrado da altura da água, `(2r / H)²`: segura o
+/// miolo da poça, que corre devagar, e some sozinha em água funda.
+pub const FILM_FRICTION: f32 = 0.4;
 /// Densidade relativa abaixo da qual uma partícula de líquido conta como superfície: a tensão
 /// superficial cresce de 0 (densidade 1) até o máximo (densidade 1 − este valor).
 pub const LIQUID_SURFACE_DENSITY: f32 = 0.35;
@@ -218,6 +234,11 @@ pub fn wgsl_constants() -> String {
         ("XSPH_BASE", XSPH_BASE),
         ("XSPH_VISCOSITY", XSPH_VISCOSITY),
         ("LIQUID_COHESION", LIQUID_COHESION),
+        ("FILM_PULL", FILM_PULL),
+        ("FILM_DENSITY", FILM_DENSITY),
+        ("FILM_REST", FILM_REST),
+        ("FILM_DRAG", FILM_DRAG),
+        ("FILM_FRICTION", FILM_FRICTION),
         ("GRANULAR_COHESION", GRANULAR_COHESION),
         ("CONTACT_OMEGA", CONTACT_OMEGA),
         ("STATIC_FRICTION_FACTOR", STATIC_FRICTION_FACTOR),

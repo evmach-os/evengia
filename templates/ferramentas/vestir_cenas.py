@@ -61,6 +61,50 @@ def grava_peca(arq, m, jpg=None, uv=None):
     g.gravar(arq, doc)
 
 
+# ---- árvores ---------------------------------------------------------------------------------
+# São as da engine (gerador `arvore_cenario`: o mesmo desenho da `arvore`, sem partículas). As de mesmos parâmetros
+# partilham a malha: por isso as idades e as sementes são poucas, e giro, escala e tom da copa fazem a variedade.
+
+ARVORES = {
+    # espécie, altura da peça em escala 1 (m) e o que muda nos parâmetros
+    "arvore_a": ("Carvalho", 6.4, {}),
+    "arvore_b": ("Betula", 7.6, {}),
+    "arvore_c": ("Carvalho", 5.0, {}),
+    "pinheiro_a": ("Pinheiro", 7.4, {}),
+    "pinheiro_b": ("Pinheiro", 9.5, {}),
+    "pinheiro_c": ("Pinheiro", 5.4, {}),
+    "outono_a": ("Carvalho", 6.4, {"material_folha": "folha_outono"}),
+    "arvore_seca": ("Carvalho", 4.7, {"folhas": False}),
+    "coqueiro_a": ("Coqueiro", 6.5, {}),
+    "coqueiro_b": ("Coqueiro", 5.2, {}),
+}
+IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24), "Coqueiro": (8, 12)}
+# altura pela idade: a curva de `TreeSpecies::height_at_age`
+CURVA = {"Carvalho": (28.0, 0.03, 1.3), "Betula": (25.0, 0.06, 1.2), "Pinheiro": (30.0, 0.035, 1.4), "Coqueiro": (20.0, 0.045, 1.2)}
+SEMENTES = 2
+
+
+def altura_aos(especie, idade):
+    h, k, p = CURVA[especie]
+    return h * (1 - math.exp(-k * idade)) ** p
+
+
+def arvore(peca, escala, n, colisor):
+    """Gerador da árvore que tem a altura de `peca` nessa escala, e a escala que sobra."""
+    especie, h, extra = ARVORES[peca]
+    alvo = h * escala
+    idade = min(IDADES[especie], key=lambda i: abs(math.log(altura_aos(especie, i) / alvo)))
+    p = {"especie": especie, "idade_anos": float(idade)}
+    if especie == "Coqueiro":
+        # sem partículas para espaçar; a curva do tronco vem da semente
+        p |= {"seed": 1 + n % 3}
+    else:
+        p |= {"seed": 1 + n % SEMENTES, "espacamento": 0.2, "folhas_por_ponta": 1}
+    p |= {**extra, "colisor": colisor}
+    ron = ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else str(v).lower()) for k, v in p.items())
+    return f'Gerador(tipo: "arvore_cenario", params: {{{ron}}})', alvo / altura_aos(especie, idade)
+
+
 class Cena:
     def __init__(self, jogo, cena, semente):
         self.pasta = JOGOS / jogo
@@ -130,29 +174,20 @@ class Cena:
         self.linhas = fica
 
     def arvore_de(self, tronco, peca, escala=1.0):
-        """Tronco (cilindro com colisão) + copa solta viram uma árvore; o tronco segue colidindo."""
-        i, c, (w, h, d) = self.medida_tronco(tronco)
-        cam = self.modelo(peca)
+        """Tronco (cilindro com colisão) + copa solta viram uma árvore; o tronco dela segue colidindo."""
+        i = self._achar(tronco)
         l = self.linhas[i]
-        g = num(self.r.uniform(0, 1))
+        c = [float(x) for x in re.search(r"translation: \(([^)]*)\)", l)[1].split(",")]
+        self.r.uniform(0, 1)
         q = self.r.uniform(0, math.pi)
-        l = re.sub(r"transform: \(.*?\)\), (?=(tags|kind))", f"transform: (translation: {vetor((c[0], 0, c[2]))}, rotation: {vetor((0, math.sin(q), 0, math.cos(q)))}, scale: {vetor((escala,) * 3)}), ", l)
-        l = re.sub(r'caminho: "[^"]*"', f'caminho: "{cam}"', l)
-        l = re.sub(r"cor: Some\(\([^)]*\)\), ", "", l)
-        k = w / 2 / escala
-        alto = h / 2 / escala
-        corpo = f"forma: Caixa({vetor((k * 0.8, alto, k * 0.8))}), centro: {vetor((0, alto, 0))}"
-        l = re.sub(r"tipo: Estatico(, forma: Caixa\(\([^)]*\)\), centro: \([^)]*\))?", f"tipo: Estatico, {corpo}", l)
-        self.linhas[i] = l
+        kind, e = arvore(peca, escala, sum(map(ord, tronco)), True)
+        l = re.sub(r"transform: \(.*?\)\), (?=(tags|kind))", f"transform: (translation: {vetor((c[0], 0, c[2]))}, rotation: {vetor((0, math.sin(q), 0, math.cos(q)))}, scale: {vetor((e,) * 3)}), ", l)
+        self.linhas[i] = re.sub(r"kind: .*$", lambda _: f"kind: {kind}),", l)
 
     def medida_tronco(self, ident):
         i = self._achar(ident)
         l = self.linhas[i]
         c = [float(x) for x in re.search(r"translation: \(([^)]*)\)", l)[1].split(",")]
-        if "assets/cenario/" in l:
-            e = float(re.search(r"scale: \(([^,)]*)", l)[1])
-            f = [float(x) for x in re.search(r"forma: Caixa\(\(([^)]*)\)\)", l)[1].split(",")]
-            return i, c, (f[0] * 2 * e / 0.8, f[1] * 2 * e, f[2] * 2 * e / 0.8)
         return i, c, [float(x) for x in re.search(r"scale: \(([^)]*)\)", l)[1].split(",")]
 
     # ---- acréscimos --------------------------------------------------------------------
@@ -162,9 +197,17 @@ class Cena:
         n = self.contas[base] = self.contas.get(base, 0) + 1
         return f"{base}_{n}"
 
+    def agua(self, nome, x, z, y, forma):
+        """Água de cenário (gerador `agua_cenario`): só a superfície, com o visual da água da engine."""
+        self.novas.append(f'        (id: "{self._id(nome)}", transform: (translation: {vetor((x, y, z))}), kind: Gerador(tipo: "agua_cenario", params: {{{forma}}})),')
+
     def por(self, peca, x, z, y=0.0, olha=None, giro=None, escala=1.0, faz=None, sombra=True):
         """Acrescenta uma peça só visual."""
-        cam = self.modelo(peca, faz)
+        nome = self._id(peca)
+        if peca in ARVORES:
+            kind, escala = arvore(peca, escala, self.contas["cen_" + peca], False)
+        else:
+            kind = f'Modelo((caminho: "{self.modelo(peca, faz)}"{"" if sombra else ", sem_sombra: true"}))'
         if olha:
             giro = math.degrees(math.atan2(-olha[0], -olha[1]))
         t = [f"translation: {vetor((x, y, z))}"]
@@ -173,8 +216,7 @@ class Cena:
             t.append(f"rotation: {vetor((0, math.sin(a), 0, math.cos(a)))}")
         if escala != 1.0:
             t.append(f"scale: {vetor((escala,) * 3)}")
-        s = "" if sombra else ", sem_sombra: true"
-        self.novas.append(f'        (id: "{self._id(peca)}", transform: ({", ".join(t)}), kind: Modelo((caminho: "{cam}"{s}))),')
+        self.novas.append(f'        (id: "{nome}", transform: ({", ".join(t)}), kind: {kind}),')
 
     def luz(self, nome, x, y, z, cor, intensidade, alcance, sombra=False):
         self.novas.append(
@@ -656,8 +698,7 @@ def ilha(c):
         .disco(3, 1, 2.6, TERRA, 1.6, 0.75)
         .areia_na_borda(27.0, 32.0, AREIA)), 1152)
     # mar, praia e ilhotas
-    c.modelo("mar", _mar)
-    c.por("mar", 0, 0, y=-0.95, sombra=False)
+    c.agua("mar", 0, 0, -0.95, MAR)
     c.modelo("praia", _praia)
     c.por("praia", 0, 0, y=0.0, sombra=False)
     c.por("serra_perto", 40, -60, y=-3, escala=1.7, sombra=False)
@@ -699,17 +740,11 @@ def _duna(w, h, d):
     return m
 
 
-def _mar():
-    m = kit.Peca()
-    n = 48
-    for i in range(n):
-        a, b = 6.2832 * i / n, 6.2832 * (i + 1) / n
-        m.tri("agua_longe", (0, 0, 0), (420 * math.cos(b), 0, 420 * math.sin(b)), (420 * math.cos(a), 0, 420 * math.sin(a)))
-    return espessar(m, (0, -0.5, 0))
+MAR = '"raio": 420.0'
 
 
 def _praia():
-    """Areia que desce do fim do terreno (36 m) até dentro do mar, com a linha da espuma."""
+    """Areia que desce do fim do terreno (36 m) até o fundo do mar: a água encosta nela."""
     m, r = kit.Peca(), random.Random(3)
     n = 64
     p = []
@@ -717,18 +752,17 @@ def _praia():
         g = 6.2832 * i / n
         q = 35.6 / max(abs(math.cos(g)), abs(math.sin(g)))
         larg = 7 + 4 * math.sin(3 * g + 1) + r.uniform(-1, 1)
-        p.append([(x * math.cos(g), y, x * math.sin(g)) for x, y in ((q, -0.02), (q + larg * 0.6, -0.55), (q + larg * 0.95, -0.92), (q + larg * 1.12, -0.93), (q + larg * 2.2, -2.4))])
+        p.append([(x * math.cos(g), y, x * math.sin(g)) for x, y in ((q - 0.1, 0.025), (q + 0.7, 0.02), (q + larg * 0.6, -0.55), (q + larg * 1.1, -1.05), (q + larg * 2.2, -2.4), (q + larg * 4.0, -5.5))])
     for i in range(n):
         a, b = p[i], p[(i + 1) % n]
-        for k, mat in enumerate(("areia", "areia", "branco", "areia")):
-            m.quad(mat, a[k], b[k], b[k + 1], a[k + 1])
+        for k in range(5):
+            m.quad("areia", a[k], b[k], b[k + 1], a[k + 1])
     return espessar(m, (0, -0.3, 0))
 
 
 def ilha_menu(c):
     c.chao("chao", lambda C: C(9, AREIA, AREIA_B, 0.2).mancha(GRAMA, 0.12, 0.60, 0.12).disco(0, 0, 2.2, (0.30, 0.23, 0.15), 1.5, 0.8), 768, "palha")
-    c.modelo("mar", _mar)
-    c.por("mar", 0, 0, y=-0.9, sombra=False)
+    c.agua("mar", 0, 0, -0.9, MAR)
     c.por("destroco", 9.0, -15.0, y=-0.3, giro=-20)
     for x, z in ((-9, -9), (-12, -4), (-6.5, -13), (11, -7), (13, 2), (-14, 4), (4.5, -13)):
         c.por(c.r.choice(["coqueiro_a", "coqueiro_b"]), x, z, giro=c.r.uniform(0, 360), escala=c.r.uniform(0.9, 1.15))
@@ -745,8 +779,7 @@ def ilha_menu(c):
 
 def _represa(c, x, z0, z1, piso_y=-4.0):
     """Fora das salas: paredão ao fundo, lago embaixo, pilares e canos ao longo das galerias."""
-    c.modelo("lago", _mar)
-    c.por("lago", 0, (z0 + z1) / 2, y=piso_y - 5.0, sombra=False)
+    c.agua("lago", 0, (z0 + z1) / 2, piso_y - 5.0, MAR)
     # o render estende um chão logo abaixo do corpo mais baixo da cena: este bloco o leva para o fundo do lago
     c.novas.append(f'        (id: "fundo_do_lago", transform: (translation: (0.0, {piso_y - 6.5}, {(z0 + z1) / 2}), scale: (1.0, 0.4, 1.0)), kind: Modelo((caminho: "forma:caixa", cor: Some((0.05, 0.07, 0.07, 1.0)), material: "pedra", fisica: Some((tipo: Estatico))))),')
     c.por("barragem", 0, z1 - 34, y=piso_y - 5.0, olha=(0, 1), faz=lambda: kit.barragem(120.0, 30.0))
@@ -942,22 +975,30 @@ def pista1(c):
     c.por("arquibancada", -4, -56.0, olha=(0, 1), escala=1.25)
     c.por("arquibancada", 14, -56.0, olha=(0, 1), escala=1.25)
     c.por("torre_controle", 26, -57.0, olha=(0, 1))
-    c.modelo("lago", _lago)
-    c.por("lago", 6, 0, y=0.03, sombra=False)
+    c.modelo("margem_do_lago", _margem_do_lago)
+    c.por("margem_do_lago", 6, 0, sombra=False)
+    beira = ", ".join(f"(x: {num(1.02 * x)}, y: 0.0, z: {num(1.02 * z)})" for x, z in _contorno_do_lago())
+    c.agua("lago", 6, 0, 0.2, f'"contorno": [{beira}]')
     for i in range(14):
         g = 6.2832 * i / 14
         c.por("juncos" if i % 3 else "rocha_b", 6 + 24.5 * math.cos(g), 13.5 * math.sin(g), escala=1.2)
 
 
-def _lago():
-    m, r = kit.Peca(), random.Random(6)
-    n = 40
-    p = [((23 + r.uniform(-1.5, 1.5)) * math.cos(6.2832 * i / n), (12 + r.uniform(-1, 1)) * math.sin(6.2832 * i / n)) for i in range(n)]
-    for i in range(n):
-        a, b = p[i], p[(i + 1) % n]
-        m.tri("agua_longe", (0, 0.02, 0), (b[0], 0.02, b[1]), (a[0], 0.02, a[1]))
-        k = 1.10
-        m.quad("areia", (a[0], 0.02, a[1]), (b[0], 0.02, b[1]), (b[0] * k, -0.02, b[1] * k), (a[0] * k, -0.02, a[1] * k))
+def _contorno_do_lago(n=40):
+    r = random.Random(6)
+    return [((23 + r.uniform(-1.5, 1.5)) * math.cos(6.2832 * i / n), (12 + r.uniform(-1, 1)) * math.sin(6.2832 * i / n)) for i in range(n)]
+
+
+def _margem_do_lago():
+    """Fundo de lodo e uma beira baixa de areia em volta: o chão da pista é plano, então o lago fica sobre ele."""
+    m, p = kit.Peca(), _contorno_do_lago()
+    perfil = ((0.78, 0.02), (0.90, 0.08), (1.04, 0.25), (1.08, 0.24), (1.17, -0.03))
+    for i in range(len(p)):
+        a, b = p[i], p[(i + 1) % len(p)]
+        k, y = perfil[0]
+        m.tri("lodo", (0, y, 0), (b[0] * k, y, b[1] * k), (a[0] * k, y, a[1] * k))
+        for ((k, y), (l, w)), mat in zip(zip(perfil, perfil[1:]), ("lodo", "areia", "areia", "areia")):
+            m.quad(mat, (a[0] * k, y, a[1] * k), (b[0] * k, y, b[1] * k), (b[0] * l, w, b[1] * l), (a[0] * l, w, a[1] * l))
     return espessar(m, (0, -0.2, 0))
 
 
@@ -980,6 +1021,7 @@ def corrida_menu(c):
 
 
 kit.CORES["areia"] = (AREIA, 0.95, 0.0)
+kit.CORES["lodo"] = ((0.075, 0.062, 0.038), 0.95, 0.0)
 
 CENAS = {
     ("acao-primeira-pessoa", "fase1"): fps_fase1, ("acao-primeira-pessoa", "fase2"): fps_fase2, ("acao-primeira-pessoa", "menu"): fps_menu,
@@ -993,7 +1035,7 @@ CENAS = {
 def procedencia(jogo):
     """Junta as peças de `assets/cenario` ao registro de origem do projeto e tira as que sobraram."""
     pasta = JOGOS / jogo
-    citadas = set(re.findall(r'assets/cenario/[^"]+\.glb', "".join(p.read_text(encoding="utf-8") for p in pasta.rglob("*.ron") if p.name != "procedencia.ron")))
+    citadas = set(re.findall(r'assets/cenario/[^"]+\.glb', "".join(p.read_text(encoding="utf-8") for p in pasta.rglob("*.ron") if p.name != "procedencia.ron" and ".evengia" not in p.parts)))
     for g in (pasta / "assets" / "cenario").glob("*.glb"):
         if f"assets/cenario/{g.name}" not in citadas:
             g.unlink()

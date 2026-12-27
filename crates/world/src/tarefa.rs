@@ -153,6 +153,18 @@ impl<T> Tarefa<T> {
         self.interno.valor.get()
     }
 
+    /// Como [`Tarefa::esperar`], ficando com o resultado: só copia se outro clone da tarefa ainda o tem.
+    pub fn tomar(self) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.esperar()?;
+        match Arc::try_unwrap(self.interno) {
+            Ok(i) => i.valor.into_inner(),
+            Err(i) => i.valor.get().cloned(),
+        }
+    }
+
     /// O resultado, esperando se preciso. `None` só se o cálculo falhou com pânico.
     pub fn esperar(&self) -> Option<&T> {
         if self.interno.valor.get().is_none() {

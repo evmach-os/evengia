@@ -276,8 +276,93 @@ fn matrizes(
     ini..cena.matrizes.len() as u32
 }
 
+/// Nome do objeto na mão, como nos nós e poses do personagem: `assets/arma_arco.glb` = `arco`.
+fn nome_da_arma(caminho: &str) -> &str {
+    let nome = caminho.rsplit(['/', '\\']).next().unwrap_or_default();
+    let nome = nome.split('.').next().unwrap_or_default();
+    nome.strip_prefix("arma_").unwrap_or(nome)
+}
+
+/// Escala própria do nó, de 0 a 1: os clipes ligam e desligam por ela.
+fn escala_do_no(modelo: &Modelo, globais: &[Mat4], i: usize) -> f32 {
+    let pai = modelo.nos[i]
+        .pai
+        .map_or(1.0, |p| globais[p as usize].x_axis.length());
+    (globais[i].x_axis.length() / pai.max(1e-6)).clamp(0.0, 1.0)
+}
+
+/// Nós da arma com a corda puxada até `mao` (no espaço da arma): `corda_cima` e `corda_baixo` nascem nas pontas do arco e
+/// se encontram no meio; cada metade gira e estica até a mão. `None` = arma sem corda separada, desenhada em repouso.
+fn puxar_corda(arma: &Modelo, mao: Vec3) -> Option<Vec<Mat4>> {
+    let pontas = [arma.no("corda_cima")?, arma.no("corda_baixo")?];
+    let mut globais = globais_dos_nos(arma, None);
+    let origem = pontas.map(|i| globais[i].w_axis.truncate());
+    let meio = (origem[0] + origem[1]) * 0.5;
+    for (i, o) in pontas.into_iter().zip(origem) {
+        let (Some(de), Some(para)) = ((meio - o).try_normalize(), (mao - o).try_normalize()) else {
+            continue;
+        };
+        let estica = (mao - o).length() / (meio - o).length();
+        // a metade corre no eixo Y do nó
+        let escala = Mat4::from_scale(Vec3::new(1.0, estica, 1.0));
+        let giro = Mat4::from_quat(glam::Quat::from_rotation_arc(de, para));
+        let mut linear = globais[i];
+        linear.w_axis = Vec3::ZERO.extend(1.0);
+        globais[i] = Mat4::from_translation(o) * giro * linear * escala;
+    }
+    Some(globais)
+}
+
+/// Fecha as mãos no objeto `nome`, se o personagem traz a pose: `pega_<nome>` são os dedos e `bracos_<nome>` os braços, que
+/// valem quanto a escala do nó `segura` (os clipes que usam os braços a encolhem). `bracos_<nome>_longe`, se houver, toma o
+/// lugar de `bracos_<nome>` quanto a escala do nó `afasta`: é a pose de correr e agachar, quando as pernas sobem até as
+/// mãos. Sem objeto, `pega_vazia` abre a mão.
+fn pegar(modelo: &Modelo, globais: &mut [Mat4], nome: &str) {
+    let pose = |nome: String| {
+        let mut giros = vec![None; modelo.nos.len()];
+        let canais = modelo.clipe(&nome).map(|i| &modelo.clipes[i].canais);
+        for c in canais.into_iter().flatten() {
+            if let (visual::Valores::Rotacao(v), Some(g)) =
+                (&c.valores, giros.get_mut(c.no as usize))
+            {
+                *g = v.first().copied();
+            }
+        }
+        giros
+    };
+    let bracos = pose(format!("bracos_{nome}"));
+    let dedos = pose(format!("pega_{nome}"));
+    if bracos.iter().chain(&dedos).all(Option::is_none) {
+        return;
+    }
+    let longe = pose(format!("bracos_{nome}_longe"));
+    let afasta = modelo
+        .no("afasta")
+        .map_or(0.0, |i| escala_do_no(modelo, globais, i));
+    let braco = modelo
+        .no("segura")
+        .map_or(1.0, |i| escala_do_no(modelo, globais, i));
+    let antes = globais.to_vec();
+    for (i, no) in modelo.nos.iter().enumerate() {
+        let pai = no.pai.map(|p| p as usize);
+        let local = pai.map_or(antes[i], |p| antes[p].inverse() * antes[i]);
+        let giro = dedos[i].map(|g| (g, 1.0)).or_else(|| {
+            let perto = bracos[i]?;
+            Some((longe[i].map_or(perto, |l| perto.slerp(l, afasta)), braco))
+        });
+        let local = match giro {
+            Some((giro, peso)) => {
+                let (e, r, t) = local.to_scale_rotation_translation();
+                Mat4::from_scale_rotation_translation(e, r.slerp(giro, peso), t)
+            }
+            None => local,
+        };
+        globais[i] = pai.map_or(local, |p| globais[p] * local);
+    }
+}
+
 /// Some com a arma que vem no corpo e devolve onde fica a que está na mão, no espaço do modelo.
-/// `None` = o corpo não tem o nó [`NO_DA_ARMA`].
+/// `None` = o corpo não tem o nó [`NO_DA_ARMA`]. O nó `arma_mao_<nome>`, se houver, vale para aquele objeto.
 fn empunhar(
     cena: &mut RenderScene,
     modelo: &Modelo,
@@ -286,54 +371,51 @@ fn empunhar(
     na_mao: &NaMao,
 ) -> Option<Mat4> {
     let no = modelo.no(NO_DA_ARMA)?;
-    let repouso = |cena: &mut RenderScene, v: Vec<Mat4>| {
-        let ini = cena.matrizes.len() as u32;
-        cena.matrizes.extend(v);
-        ini..cena.matrizes.len() as u32
+    let nome = na_mao
+        .objeto
+        .as_ref()
+        .map_or("vazia", |o| nome_da_arma(&o.caminho));
+    let mut globais = if nos.start == nos.end {
+        globais_dos_nos(modelo, None)
+    } else {
+        fatia(&cena.matrizes, nos).to_vec()
     };
-    if nos.start == nos.end {
-        *nos = repouso(cena, globais_dos_nos(modelo, None));
-    }
-    let mao = *fatia(&cena.matrizes, nos).get(no)?;
-    if pele.start == pele.end {
-        let globais = fatia(&cena.matrizes, nos).to_vec();
-        let juntas = modelo.esqueletos.iter().flat_map(|e| {
-            e.juntas
-                .iter()
-                .zip(&e.inversas)
-                .map(|(j, inv)| globais.get(*j as usize).copied().unwrap_or_default() * *inv)
-        });
-        *pele = repouso(cena, juntas.collect());
-    }
+    pegar(modelo, &mut globais, nome);
+    let encaixe = modelo.no(&format!("{NO_DA_ARMA}_{nome}")).unwrap_or(no);
+    let mao = *globais.get(encaixe)?;
     // o nó e o que está pendurado nele encolhem até sumir, como nas quedas
     let mut dentro = vec![false; modelo.nos.len()];
     for (i, n) in modelo.nos.iter().enumerate() {
         dentro[i] = i == no || n.pai.is_some_and(|p| dentro.get(p as usize) == Some(&true));
     }
     let some = Mat4::from_scale(Vec3::splat(1e-3));
-    for (m, _) in cena.matrizes[nos.start as usize..nos.end as usize]
-        .iter_mut()
-        .zip(&dentro)
-        .filter(|x| *x.1)
-    {
-        *m *= some;
-    }
-    let juntas = modelo
-        .esqueletos
-        .iter()
-        .flat_map(|e| e.juntas.iter().zip(&e.inversas));
-    for (m, (_, inv)) in cena.matrizes[pele.start as usize..pele.end as usize]
-        .iter_mut()
-        .zip(juntas)
-        .filter(|(_, (j, _))| dentro.get(**j as usize) == Some(&true))
-    {
-        *m *= inv.inverse() * some * *inv;
-    }
-    Some(if na_mao.de_tiro {
-        mao * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
-    } else {
-        mao
-    })
+    let ini = cena.matrizes.len() as u32;
+    cena.matrizes.extend(
+        modelo
+            .esqueletos
+            .iter()
+            .flat_map(|e| e.juntas.iter().zip(&e.inversas))
+            .map(|(j, inv)| {
+                let m = globais.get(*j as usize).copied().unwrap_or_default();
+                if dentro.get(*j as usize) == Some(&true) {
+                    m * some * *inv
+                } else {
+                    m * *inv
+                }
+            }),
+    );
+    *pele = ini..cena.matrizes.len() as u32;
+    let ini = cena.matrizes.len() as u32;
+    cena.matrizes.extend(
+        globais
+            .iter()
+            .zip(&dentro)
+            .map(|(m, d)| if *d { *m * some } else { *m }),
+    );
+    *nos = ini..cena.matrizes.len() as u32;
+    // o importador virou os dois modelos para -Z: a frente da arma (-Z) vai para onde o nó aponta em -Y e o alto, que é
+    // a lâmina na de golpe, para -Z
+    Some(mao * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2))
 }
 
 /// Destaque das entidades pedidas e das filhas.
@@ -582,7 +664,20 @@ pub(super) fn extrair(
         };
         if let Some(modelo) = acervo.modelo(&objeto.caminho, opts.esperar) {
             let corpo = &cena.modelos[cena.modelos.len() - 1];
+            // o nó `corda` do corpo, enquanto os dedos a seguram
+            let globais = fatia(&cena.matrizes, &corpo.nos);
+            let corda = corpo
+                .modelo
+                .no("corda")
+                .filter(|i| escala_do_no(&corpo.modelo, globais, *i) > 0.5)
+                .and_then(|i| {
+                    let mao = globais[i].w_axis.truncate();
+                    puxar_corda(&modelo, na_mao.inverse().transform_point3(mao))
+                });
+            let ini = cena.matrizes.len() as u32;
+            cena.matrizes.extend(corda.into_iter().flatten());
             let arma = ModeloCena {
+                nos: ini..cena.matrizes.len() as u32,
                 chave: chave_do_id(id_de(m.entidade)).wrapping_add(1),
                 sem_sombra: corpo.sem_sombra,
                 so_sombra: corpo.so_sombra,
@@ -990,7 +1085,7 @@ mod testes {
     use super::*;
 
     /// Corpo com a mão a 1 m e a arma dela, que é uma junta: a de dentro do corpo some, a mão fica onde estava e a
-    /// arma de tiro aponta para onde o antebraço aponta.
+    /// arma aponta para onde o antebraço aponta, com a lâmina (o alto dela) para a frente.
     #[test]
     fn a_arma_do_corpo_da_lugar_a_da_mao() {
         let no = |nome: &str, pai| visual::No {
@@ -1026,8 +1121,8 @@ mod testes {
         };
         let m = empunhar(&mut cena, &modelo, &mut nos, &mut pele, &na_mao).expect("tem o nó");
         assert!((m.transform_point3(Vec3::ZERO) - 2.0 * Vec3::X).length() < 1e-6);
-        assert!((m.transform_vector3(Vec3::Z) + Vec3::Y).length() < 1e-6);
-        assert!((m.transform_vector3(Vec3::Y) - Vec3::Z).length() < 1e-6);
+        assert!((m.transform_vector3(Vec3::NEG_Z) + Vec3::Y).length() < 1e-6);
+        assert!((m.transform_vector3(Vec3::Y) + Vec3::Z).length() < 1e-6);
         let pele = fatia(&cena.matrizes, &pele);
         let ponta = Vec3::new(2.0, -0.5, 0.0);
         assert!((pele[0].transform_point3(ponta) - ponta).length() < 1e-6);
@@ -1035,5 +1130,108 @@ mod testes {
         // sem o nó, nada muda
         let liso = Modelo::default();
         assert!(empunhar(&mut cena, &liso, &mut (0..0), &mut (0..0), &na_mao).is_none());
+    }
+
+    /// Dedo e braço vão para a pose do objeto; com `segura` encolhido, o clipe fica com o braço.
+    #[test]
+    fn a_mao_fecha_no_objeto() {
+        let no = |nome: &str, pai| visual::No {
+            nome: nome.into(),
+            pai,
+            local: sim_core::Transform {
+                translation: Vec3::X,
+                ..Default::default()
+            },
+            malha: None,
+            esqueleto: None,
+            luz: None,
+            pesos: Vec::new(),
+        };
+        let giro = |no, graus: f32| visual::Canal {
+            no,
+            interpolacao: visual::Interpolacao::Linear,
+            tempos: vec![0.0],
+            valores: visual::Valores::Rotacao(vec![glam::Quat::from_rotation_z(
+                graus.to_radians(),
+            )]),
+        };
+        let clipe = |nome: &str, canais| visual::Clipe {
+            nome: nome.into(),
+            duracao: 0.0,
+            canais,
+        };
+        let modelo = Modelo {
+            nos: vec![
+                no("braco", None),
+                no("dedo", Some(0)),
+                no("ponta", Some(1)),
+                no("segura", None),
+                no("afasta", None),
+            ],
+            clipes: vec![
+                clipe("pega_arco", vec![giro(1, 90.0)]),
+                clipe("bracos_arco", vec![giro(0, 90.0)]),
+                clipe("bracos_arco_longe", vec![giro(0, 180.0)]),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(nome_da_arma("assets/arma_arco.glb"), "arco");
+        let solto = globais_dos_nos(&modelo, None);
+        let ponta_a = |escala: f32, afasta: f32, nome: &str| {
+            let mut g = solto.clone();
+            g[3] *= Mat4::from_scale(Vec3::splat(escala));
+            g[4] *= Mat4::from_scale(Vec3::splat(afasta));
+            pegar(&modelo, &mut g, nome);
+            g[2].w_axis.truncate()
+        };
+        let ponta = |escala: f32, nome: &str| ponta_a(escala, 1e-3, nome);
+        // braço em (1,0,0) virado para +Y, dedo em (1,1,0) virado para -X
+        assert!((ponta(1.0, "arco") - Vec3::new(0.0, 1.0, 0.0)).length() < 5e-3);
+        // sem o braço: dedo em (2,0,0) virado para +Y
+        assert!((ponta(1e-3, "arco") - Vec3::new(2.0, 1.0, 0.0)).length() < 5e-3);
+        assert!((ponta(1.0, "espada") - Vec3::new(3.0, 0.0, 0.0)).length() < 1e-5);
+        // afastado: braço virado para -X, dedo em (0,0,0) virado para -Y
+        let longe = ponta_a(1.0, 1.0, "arco");
+        assert!((longe - Vec3::new(0.0, -1.0, 0.0)).length() < 1e-5);
+    }
+
+    /// A corda vai até a mão nas duas metades, fica reta com a mão no meio, e arma sem corda separada não muda.
+    #[test]
+    fn a_corda_acompanha_a_mao() {
+        let no = |nome: &str, y| visual::No {
+            nome: nome.into(),
+            pai: None,
+            local: sim_core::Transform {
+                translation: Vec3::new(0.0, y, -0.2),
+                ..Default::default()
+            },
+            malha: None,
+            esqueleto: None,
+            luz: None,
+            pesos: Vec::new(),
+        };
+        let arco = Modelo {
+            nos: vec![
+                no("arma", 0.0),
+                no("corda_cima", 0.5),
+                no("corda_baixo", -0.5),
+            ],
+            ..Default::default()
+        };
+        let mao = Vec3::new(0.05, 0.02, 0.3);
+        let g = puxar_corda(&arco, mao).expect("tem corda");
+        for (i, fim) in [(1, -0.5), (2, 0.5)] {
+            assert!((g[i].transform_point3(Vec3::Y * fim) - mao).length() < 1e-5);
+            assert!((g[i].w_axis.truncate() - arco.nos[i].local.translation).length() < 1e-6);
+        }
+        let repouso = globais_dos_nos(&arco, None);
+        assert_eq!(g[0], repouso[0]);
+        let reta = puxar_corda(&arco, Vec3::new(0.0, 0.0, -0.2)).expect("tem corda");
+        assert!(
+            reta.iter()
+                .zip(&repouso)
+                .all(|(a, b)| a.abs_diff_eq(*b, 1e-5))
+        );
+        assert!(puxar_corda(&Modelo::default(), mao).is_none());
     }
 }

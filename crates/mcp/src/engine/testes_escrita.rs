@@ -459,7 +459,7 @@ async fn kit_se_lista_se_coloca_e_leva_a_procedencia() {
     b.sem_protagonista().await;
     let (texto, _) = b.certo("kit_listar", json!({})).await;
     assert!(
-        texto.contains("personagens: ") && texto.contains("arvore_a"),
+        texto.contains("personagens: ") && texto.contains("carvalho"),
         "{texto}"
     );
     let r = b
@@ -513,7 +513,19 @@ async fn kit_se_lista_se_coloca_e_leva_a_procedencia() {
         json!({ "modelo": "kit:casa_a", "id": "casa", "posicao": [8, 0, 0] }),
     )
     .await;
+    // a árvore é da engine: vai por gerador, na altura pedida, sem arquivo no projeto
+    b.certo(
+        "modelo_colocar",
+        json!({ "modelo": "kit:pinheiro", "id": "pinheiro", "posicao": [-8, 0, 0], "altura": 10 }),
+    )
+    .await;
+    let (_, v) = b
+        .certo("entidade_inspecionar", json!({ "id": "pinheiro" }))
+        .await;
+    let g = &v["definicao"]["kind"]["Gerador"];
+    assert_eq!(g["tipo"], "arvore_cenario", "{v}");
     let p = std::fs::read_to_string(b.base.join("projeto/assets/procedencia.ron")).unwrap();
+    assert!(!p.contains("pinheiro"), "{p}");
     assert!(
         p.contains("assets/kit/casa_a.glb") && p.contains("proprio"),
         "{p}"

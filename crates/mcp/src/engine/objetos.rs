@@ -101,6 +101,11 @@ pub(super) async fn colocar_modelo(c: &Ctx, ctx: &ToolContext, mut a: Value) -> 
         }
     };
     let mut do_kit = None;
+    if let Some(p) =
+        (pedido.strip_prefix(super::kit::PREFIXO)).and_then(|n| super::kit::de_gerador(n.trim()))
+    {
+        return colocar_gerador(c, a, &p).await;
+    }
     if let Some(nome) = pedido.strip_prefix(super::kit::PREFIXO) {
         let (rel, peca) = super::kit::trazer(ctx, nome.trim())?;
         pedido = rel;
@@ -243,6 +248,43 @@ pub(super) async fn colocar_modelo(c: &Ctx, ctx: &ToolContext, mut a: Value) -> 
         feito.push_str(&format!("; peça `{n}` do kit"));
     }
     adicionar_entidade(c, &a, &nome_base(&nome), kind, etiquetas(&a), &feito).await
+}
+
+/// Peça do kit que a engine desenha (árvore): parada na cena, sem arquivo.
+async fn colocar_gerador(c: &Ctx, mut a: Value, p: &super::kit::Peca) -> ToolResult {
+    let falha = |m: String| ToolError::new(format!("kit ilegível: {m}"));
+    let mut params = p.argumentos["params"].clone();
+    if ler_fisica(a.get("fisica"))?.is_none() {
+        params["colisor"] = json!(false);
+    }
+    let kind = EntityKind::Gerador {
+        tipo: texto(&p.argumentos, "tipo")?.to_string(),
+        params: valor_world(&params, "params").map_err(|e| falha(e.mensagem))?,
+    };
+    let alto = p.medidas.get(1).copied().unwrap_or(1.0);
+    let escala = (a.get("altura").and_then(Value::as_f64)).map_or(1.0, |h| h as f32 / alto);
+    if escala <= 0.0 {
+        return Err(ToolError::new("`altura` deve ser positiva"));
+    }
+    let pos = match a.get("posicao") {
+        Some(v) if !v.is_null() => vec3_de(v, "posicao")?,
+        _ => glam::Vec3::ZERO,
+    };
+    // cada lugar vira a árvore para um lado: iguais, lado a lado, elas se repetiriam
+    let giro = numero_ou(
+        &a,
+        "giro_graus",
+        f64::from((pos.x * 37.0 + pos.z * 61.0).rem_euclid(360.0)),
+    );
+    a["posicao"] = vec3_json(pos);
+    a["escala"] = json!(escala);
+    a["rotacao_graus"] = json!([0.0, giro, 0.0]);
+    let feito = format!(
+        "peça `{}` do kit colocada, com {:.1} m",
+        p.nome,
+        alto * escala
+    );
+    adicionar_entidade(c, &a, &p.nome, kind, etiquetas(&a), &feito).await
 }
 
 /// Campo opcional com um tipo da engine.

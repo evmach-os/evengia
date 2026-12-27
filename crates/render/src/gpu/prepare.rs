@@ -489,6 +489,8 @@ pub(crate) struct FrameParams {
     pub cloud_octaves: u32,
     pub samples: u32,
     pub gas_soft: bool,
+    /// Até onde se desenha, m.
+    pub alcance: f32,
 }
 
 /// Quanto do disco do sol atravessa as nuvens locais e a fumaça até a câmera. Ele é tão mais claro que o resto que
@@ -570,7 +572,7 @@ pub(crate) fn frame_uniform(
         ambiente: v4(scene.ambiente, rain_sky),
         camera_pos: v4(camera_pos, env.time_s),
         sun_dir: v4(sky.sun_dir, sun_vis),
-        sun_radiance: v4(sky.sun_radiance, 0.0),
+        sun_radiance: v4(sky.sun_radiance, p.alcance.min(1.0e9)),
         moon_dir: v4(sky.moon_dir, sky.moon_illumination),
         moon_radiance: v4(sky.moon_radiance, moon_vis),
         light_dir: v4(sky.light_dir, if p.shadows { 1.0 } else { 0.0 }),

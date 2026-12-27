@@ -88,7 +88,7 @@ vez; textos com `${param}` (prefabs) não são conferidos.
 | Partida gravada | `testes/*.partida.ron` | 1 | `exemplos_verif::partida::Partida` |
 | Parâmetros do gerador de mundo | RON/JSON livre | 1 (`versao`) | `generators::worldgen::WorldGenParams` |
 | Linha do tempo das eras | `.evengia/eras/timeline.ron` | — | `world::Timeline` |
-| Snapshot | `*.evsnap` | 1, com a simulação na 2 (`sim_core::SIM_FORMAT_VERSION`) | `world::Snapshot` (contêiner `EVSN`) |
+| Snapshot | `*.evsnap` | 1, com a simulação na 4 (`sim_core::SIM_FORMAT_VERSION`) | `world::Snapshot` (contêiner `EVSN`) |
 | Replay | `*.evreplay` | 2 | `world::Replay` (contêiner `EVRP`) |
 | Pacote | `*.evpack` | 1 | `world::project::pack` |
 | Cache de partículas | `.evengia/cache/particles/<blake3>.evpart` | 1 | `import` (cabeçalho `EVPA`) |
@@ -308,12 +308,70 @@ Tipos (`kind`, `world::EntityKind`):
 | `bloco` | `material`, `tamanho` (vetor), `raio` (0.05), `fase` (`liquido`/`solido`/`gas`), `temperatura`, `umidade`, `velocidade`, `ligado`, `rigidez` (0.9), `quebra`, `rigido`, `fratura`, `importante` | retícula de partículas |
 | `terreno` | `parametros` (`generators::TerrainParams`: `tamanho`, `resolucao`, `origem`, `seed`, `oitavas`, `frequencia`, `lacunaridade`, `ganho`, `escala_altura`, `cristas`, `distorcao`, `rocha`, `camadas`, `leitos`: rios e bacias escavados, cada um com `pontos` (o `y` é o fundo), `larguras` do fundo e `margem`), `regiao_ativa` (`{"min": ..., "max": ...}`), `espacamento_solo`, `umidade` | colisor de alturas + solo granular em partículas só na região ativa |
 | `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas |
+| `arvore_cenario` | os de `arvore`, mais `colisor` (padrão `true`: segura corpos e câmera pelo tronco; `false` = só desenho) | a mesma árvore só no desenho, sem partículas: balança com o vento, mas não corta, não queima e não cai. As de mesmos parâmetros partilham a malha: numa mata, poucas idades e sementes, e a variedade por giro e escala. Só aqui a `especie` aceita também `Coqueiro` (estipe curvo com anéis, folhas longas e cocos; valem `idade_anos`, `seed`, `folhas` e os materiais de casca e folha): na `arvore`, ela é erro no `validar` |
+| `mata` | `generators::mata::MataParams` (abaixo) | milhares de árvores de cenário numa entidade só, plantadas por semente numa área |
 | `rocha` | `generators::RockParams`: `tamanho`, `espacamento`, `seed`... | rocha rígida |
-| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
+| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`; com `corrente`, veja abaixo), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
+| `agua_cenario` | uma forma só, em volta da posição (nível = altura da entidade): `raio` (disco, m), `tamanho` (`(x, z)`, m) ou `contorno` (pontos, o `y` não conta); `material` (`agua`), que dá a cor | só a superfície, com o visual da `agua`: ondas leves e beira que encosta no chão. Sem partículas nem física: ninguém nada, boia, bebe ou se molha nela. O fundo é o que a cena puser embaixo: quanto mais longe, mais fechada a cor. Numa cena com terreno, o chão que continua até o horizonte pode cobrir um mar mais baixo: `horizonte: Desligado` em `ambiente` |
 | `construcao` | `generators::construcao::ConstrucaoSpec`: `montagem` (`casa`, `ponte`, `parede_alvenaria`, `parede_madeira`, `piso`, `telhado`, `chamine`, `fundacao`, `barraca`, `tenda`, `cerca`, `lenha`), `material` (`madeira`, `pedra`, `tijolo`...), `material_madeira`, `material_telhado`, `ligante`, `comprimento`, `largura`, `altura`, `espessura`, `andares`, `com_chamine`, `porta`, `janelas`, `quebrada`, `corrimao`, `estilo` (`toras`, `arco`, `lajes`, `irregular`), `inclinacao_graus`, `raio`, `seed`, `pecas_soltas` (0 ou vazio = padrão da montagem) | construção de peças reais (tijolos, blocos, tábuas, vigas, caibros, ripas, telhas, toras) unidas por ligante (seção 8.4) |
 | `sdf` | `generators::SdfSpec` | forma SDF |
 | `spec` | `generators::GeneratorSpec` inteiro | qualquer gerador descrito em RON |
 | `arquivo` | `caminho` (`*.gen.ron` ou `*.sdf.ron`) | gerador lido de arquivo |
+
+**Mata por área.** Uma `arvore_cenario` por árvore serve para um jardim; numa mata, a cena, o save e a
+abertura pagariam por entidade. O gerador `mata` guarda só a definição, e o plantio sai dela e do terreno da
+cena, sempre igual:
+
+```ron
+(
+    id: "mata",
+    transform: (translation: (2000.0, 0.0, 2000.0)),
+    kind: Gerador(tipo: "mata", params: {
+        "seed": 7, "tamanho": [4000.0, 4000.0], "densidade": 110.0,
+        "especies": [
+            {"especie": "Carvalho", "altitude": [-20.0, 170.0], "umidade": 0.45, "idades": [5.0, 12.0, 18.0]},
+            {"especie": "Pinheiro", "altitude": [90.0, 640.0], "umidade": 0.35, "idades": [5.0, 12.0, 18.0]},
+        ],
+        "livres": [{"centro": [3000.0, 2400.0], "raio": 38.0}],
+        "evitar": [{"tag": "estrada", "folga": 3.5}, {"tag": "rio", "folga": 2.0}],
+    }),
+)
+```
+
+| Parâmetro | Padrão | O que faz |
+| --- | --- | --- |
+| `seed` | 1 | semente: a mesma dá a mesma mata |
+| `tamanho` | `[100, 100]` | retângulo (x, z) em volta da entidade, m |
+| `contorno` | vazio | polígono (x, z) em volta da entidade, no lugar de `tamanho` |
+| `densidade` | 110 | árvores por hectare no miolo dos grupos (até 400) |
+| `escala` | 90 | tamanho dos grupos e das clareiras, m |
+| `clareiras` | 0.4 | parte da área aberta, 0 a 1 |
+| `mudas` | 0.3 | mudas entre as crescidas e na beira dos grupos |
+| `inclinacao` | `[18, 38]` | graus: cheia até a primeira, nenhuma árvore a partir da segunda |
+| `umidade` | 0.4 | umidade longe da água; perto de rios e lagos (`agua`) sobe |
+| `especies` | as três | `especie` (o coqueiro não), `peso`, `altitude` (m, no mundo), `umidade` preferida, `idades` (da mais nova para a mais velha) |
+| `formas` | 2 | formas diferentes de cada espécie e idade |
+| `espacamento` | 0.2 | o da `arvore`, para montar as formas |
+| `livres` | vazio | círculos sem árvores (`centro` x, z no mundo; `raio`) |
+| `evitar` | vazio | contorna as entidades com a `tag`, a `folga` metros da forma delas: contorno de pintura e de lago, traçado de rio, ou o ponto |
+| `colisor` | `true` | o tronco segura corpos e câmera |
+
+- As árvores são de cenário: não cortam, não queimam e não caem. As `arvore` de partículas da cena continuam
+  como são; ponha a etiqueta delas em `evitar`.
+- O corpo do tronco só existe num raio de 16 a 32 m de jogadores, personagens, veículos e corpos que se movem.
+  Além disso, um raio ou um projétil passa pelo tronco.
+- Cada espécie × idade × forma é uma malha na memória: 18 formas dão uma mata variada, com giro, tamanho e cor
+  de cada árvore. Longe, a copa fica com menos cartões e maiores, aos poucos.
+- Até 200 mil árvores por mata. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
+- Só em 3D.
+
+**Rio com corrente.** Com `corrente` (m/s, até 4; só em 3D), o rio é desenhado inteiro e só o trecho perto do
+jogador tem água simulada: entra numa ponta, corre e sai na outra, e o trecho anda com ele. É a mesma água de
+qualquer outra: molha, apaga, faz boiar e leva o que cai nela. `janela` (30) é o comprimento desse trecho, em
+metros, e `espacamento` e `max_particulas` valem para ele: são os números que decidem o custo. `pontos` fica no
+nível da água, `larguras` deve chegar às margens, e o barranco precisa de uns 50 cm acima da água para ela não
+transbordar. O trecho não passa de um degrau no nível (uma queda), nasce com o jogador a 18 m da margem e some a 26 m.
+Fora dele não há partículas: só os personagens sentem a água, pela definição.
 
 **Sem sobreposição ao nascer.** Duas partículas no mesmo lugar são separadas pelo solver num
 subpasso, e saem a metros por segundo (a água "espirrava para todo lado" no início e depois o
@@ -739,8 +797,13 @@ inimigos: [(id: "bandidos", tag: Some("bandido"), patrulha: [(0.0, 0.0, 0.0), (6
   (fração da dispersão ao mirar, 0,4), `clipe`, `clipe_recarga`, `som`, `som_acerto`, `som_recarga`,
   `som_vazia`, `ao_atacar`, `ao_acertar`.
 - **Arma na mão**: com `modelo` em alguma arma do combatente, o corpo e a sombra dele mostram a que está na mão, presa ao nó
-  `arma_mao` do personagem, no lugar da que vem no corpo; arma sem `modelo` = mão vazia. No nó, a origem fica na mão e o
-  alto em +Z; a arma de tiro aponta para -Y e a de golpe para +Z. O objeto tem a frente em +Z e a origem na empunhadura.
+  `arma_mao` do personagem, no lugar da que vem no corpo; arma sem `modelo` = mão vazia. No nó, a origem fica na mão; o
+  cano aponta para -Y e a lâmina para +Z. O objeto tem a origem na empunhadura, o cano em +Z e a lâmina em +Y.
+  O personagem pode trazer, para `assets/arma_arco.glb`, o nó `arma_mao_arco` (encaixe só desse objeto, em qualquer das mãos) e os
+  clipes de uma pose `pega_arco` (dedos) e `bracos_arco` (braços, na medida da escala do nó `segura`). `pega_vazia` é a mão sem nada.
+  `bracos_arco_longe` troca `bracos_arco` na medida da escala do nó `afasta`: a pose dos clipes em que as pernas sobem até as mãos.
+  Arco com a corda separada traz os nós `corda_cima` e `corda_baixo`, com a origem nas pontas: enquanto o nó `corda` do personagem está em
+  escala 1, as duas metades vão até ele; sem esses nós, a arma é desenhada em repouso.
 - **`projeteis`**: `modelo`, `velocidade` (25), `raio` (0,08), `vida_s` (4), `gravidade` (1), `atravessa`,
   `quique`, `explosao`, `ao_acertar`.
 - **`combatentes`**: `entidade` ou `tag`, `equipe` (não se fere entre si; vazia = o id), `vida`,

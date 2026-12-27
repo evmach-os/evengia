@@ -218,7 +218,7 @@ pub fn ajustar_massas(
 pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
     let p = &sim.particles;
     let c = &sim.constraints;
-    let mut grupo = std::collections::BTreeMap::<u32, u32>::new();
+    let mut grupo = vec![None::<u32>; p.len()];
     let mut massa: Vec<f32> = Vec::new();
     for x in c.shape.iter().filter(|x| x.body == corpo) {
         let g = massa.len() as u32;
@@ -226,7 +226,7 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
         for &i in &x.particles {
             let w = p.inv_mass[i as usize];
             if p.is_alive(i) && w > 0.0 {
-                grupo.insert(i, g);
+                grupo[i as usize] = Some(g);
                 massa[g as usize] += 1.0 / w;
             }
         }
@@ -236,7 +236,7 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
         if d.broken || p.body[d.a as usize] != corpo && p.body[d.b as usize] != corpo {
             continue;
         }
-        let (a, b) = (grupo.get(&d.a), grupo.get(&d.b));
+        let (a, b) = (grupo[d.a as usize], grupo[d.b as usize]);
         if a == b {
             continue;
         }
@@ -246,7 +246,7 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
             d.rest
         };
         for (g, i) in [(a, d.a), (b, d.b)] {
-            if let Some(&g) = g {
+            if let Some(g) = g {
                 segura[g as usize] += folga / p.inv_mass[i as usize].max(1e-9);
             }
         }
@@ -923,6 +923,7 @@ impl ConstrucaoSpec {
         let hf = 0.2;
         alvenaria::fundacao_trecho(m, &q, false, 0, nx, 0, hf, &un_f, "pedra", cf);
         alvenaria::fundacao_trecho(m, &q, false, 0, nx, nz - 4, hf, &un_f, "pedra", cf);
+        let sobre_a_fundacao = m.pecas().len();
         // piso: barrotes de frente a fundo + tabuado
         let y_piso = madeira::piso(
             m,
@@ -936,6 +937,7 @@ impl ConstrucaoSpec {
             cbar,
             cpiso,
         );
+        let sobre_o_piso = m.pecas().len();
         let h = peca::n_para(ou_f(self.altura, 2.6), mad.r).max(24);
         let andares = self.andares.clamp(1, 2);
         let mut y0 = y_piso;
@@ -1000,6 +1002,9 @@ impl ConstrucaoSpec {
             self.cobertura(false),
             false,
         );
+        // nasce apoiada: as paredes no piso, e tudo na fundação
+        m.descer_ate_encostar(sobre_o_piso, mad.r);
+        m.descer_ate_encostar(sobre_a_fundacao, mad.r);
         if self.com_chamine {
             self.chamine_solta(
                 m,

@@ -42,6 +42,18 @@ fn fracao_da_copa(d: f32) -> f32 {
     return clamp(pow(10.0 / max(d, 0.1), 0.8), 0.04, 1.0);
 }
 
+// Quanto sobra do menor resto da copa: cai pela metade de 500 m a 1 km.
+fn piso_ao_longe(d: f32) -> f32 {
+    return max(500.0 / max(d, 500.0), 0.5);
+}
+
+// O mesmo numa árvore de mata, que rareia mais depressa além de 25 m, até `piso`. A mesma conta de
+// `fracao_na_mata` em `extract/malhas/arvore.rs`.
+fn fracao_na_mata(d: f32, piso: f32) -> f32 {
+    let f = fracao_da_copa(min(d, 25.0)) * pow(25.0 / max(d, 25.0), 1.55);
+    return max(f, piso * piso_ao_longe(d));
+}
+
 // Balanço da árvore inteira: `k` cresce com a altura; `vento` (m/s) já vem com o peso do balanço que o
 // mundo dá à planta em repouso (0 = a física a move). As frequências são fixas e o vento só muda a
 // amplitude: trocar o vento não salta a fase.
@@ -67,16 +79,60 @@ fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
     return w + balanco(w, inp.local.z, poses[inp.base + inp.juntas.x].estado.zw);
 }
 
+// Camada dos folíolos do coqueiro (`CAMADA_FOLIOLOS` em `gpu/arvores.rs`).
+const FOLIOLOS: f32 = 6.0;
+
+// Folha do coqueiro: malha inteira, sem cartões que saem. Aqui `params.z` é o quanto a folha cede (0 no pé, 1 na
+// ponta), `state2.y` vai de 1 no pé a 0 na ponta do folíolo, e `local` é o pé da folha.
+fn ponto_da_folha_longa(inp: AIn, m: Afim, pe: vec3<f32>, vento: vec2<f32>) -> vec3<f32> {
+    let w = afim_ponto(m, inp.position);
+    let cede = inp.params.z;
+    let v = clamp(length(frame.wind.xz) / 7.0, 0.08, 1.0);
+    let t = frame.camera_pos.w;
+    // cada folha tem o seu passo
+    let fase = dot(inp.local, vec3<f32>(5.1, 7.3, 6.2)) + dot(pe.xz, vec2<f32>(0.7, 0.9));
+    let sobe = 0.65 * sin(t * 1.5 + fase) + 0.35 * sin(t * 2.7 + fase * 1.9);
+    let lado = sin(t * 1.1 + fase * 1.4);
+    let r = w.xz - pe.xz;
+    let d = r / max(length(r), 0.05);
+    var x = vec3<f32>(-d.y * lado * 0.7, sobe, d.x * lado * 0.7) * (0.2 * cede * v);
+    x = x + vec3<f32>(vento.x, 0.0, vento.y) * (0.022 * cede);
+    // o folíolo tremula na ponta
+    let ponta = clamp(1.0 - inp.state2.y, 0.0, 1.0);
+    let anda = t * 5.3 + dot(w, vec3<f32>(5.9, 3.7, 6.7));
+    x = x + vec3<f32>(sin(anda), cos(anda * 0.83), sin(anda * 1.13)) * (0.035 * ponta * ponta * v);
+    return w + x + balanco(pe, inp.color.a, vento);
+}
+
 // `parte` = fração dos cartões que fica além da que a distância já tira (a sombra usa menos e maiores).
 fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let p = poses[inp.base + inp.juntas.x];
     let pe = afim_ponto(m, inp.local);
-    let f = fracao_da_copa(distance(pe, frame.camera_pos.xyz)) * parte;
+    if (inp.params.w > FOLIOLOS - 0.5) {
+        return ponto_da_folha_longa(inp, m, pe, p.estado.zw);
+    }
+    let d = distance(pe, frame.camera_pos.xyz);
+    var f = fracao_da_copa(d);
+    var cresce = 1.0e6;
+    var some = 1.0;
+    if (p.params.w < 0.0) {
+        // mata: `params.w` é o menor resto da copa e `cor.a` quanto o cartão pode crescer
+        f = fracao_na_mata(d, -p.params.w);
+        // metade dos cartões, cada um com o dobro da área
+        cresce = p.cor.a / sqrt(piso_ao_longe(d));
+        // no fim do alcance a árvore encolhe até sumir
+        some = 1.0 - smoothstep(0.8, 0.97, d / max(frame.sun_radiance.w, 1.0));
+    }
+    f = f * parte;
+    // sem orçamento a malha vem com menos cartões: os que ela tem crescem
+    if (p.params.w > 0.0) {
+        f = min(f, p.params.w);
+    }
     // sai quem passa de 1,3 f; até f o cartão está inteiro
     let fica = clamp((f * 1.3 - inp.params.z) / (f * 0.3), 0.0, 1.0);
     // queimando, o ramo encolhe
     let murcha = 1.0 - 0.45 * clamp(p.estado.x, 0.0, 1.0);
-    var braco = (afim_ponto(m, inp.position) - pe) * (fica * pow(f, -0.45) * murcha);
+    var braco = (afim_ponto(m, inp.position) - pe) * (fica * min(pow(f, -0.45), cresce) * murcha * some);
     let v = clamp(length(frame.wind.xz) / 7.0, 0.08, 1.0);
     let t = frame.camera_pos.w;
     let fase = dot(inp.local, vec3<f32>(5.1, 7.3, 6.2));
@@ -94,6 +150,10 @@ fn vs_tronco(inp: AIn) -> AOut {
     out.normal = afim_normal(m, inp.normal);
     out.uv = inp.local;
     aparencia(inp, &out);
+    // na mata a pose é uma só, com a cor da copa
+    if (poses[inp.base + inp.juntas.x].params.w < 0.0) {
+        out.color = inp.color;
+    }
     return out;
 }
 
@@ -274,6 +334,8 @@ fn vs_tronco_sombra(inp: AIn) -> SOut {
 // A sombra usa metade dos ramos, maiores: a mancha no chão é a mesma e custa menos. A malha é desenhada
 // só até `SOMBRA_DA_COPA` × 1,3 (`FRACAO_NA_SOMBRA` em `gpu/quadro.rs`).
 const SOMBRA_DA_COPA: f32 = 0.5;
+// Na mata as sombras se juntam: um quarto dos ramos basta.
+const SOMBRA_NA_MATA: f32 = 0.25;
 
 @vertex
 fn vs_copa_mascara(inp: AIn) -> SOut {
@@ -282,7 +344,8 @@ fn vs_copa_mascara(inp: AIn) -> SOut {
 
 @vertex
 fn vs_copa_sombra(inp: AIn) -> SOut {
-    return copa_simples(inp, SOMBRA_DA_COPA);
+    let mata = poses[inp.base + inp.juntas.x].params.w < 0.0;
+    return copa_simples(inp, select(SOMBRA_DA_COPA, SOMBRA_NA_MATA, mata));
 }
 
 fn copa_simples(inp: AIn, parte: f32) -> SOut {

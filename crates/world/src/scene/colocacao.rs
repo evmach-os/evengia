@@ -55,7 +55,7 @@ fn interessa(e: &SceneEntity, pontos: &[Vec3]) -> bool {
         EntityKind::Gerador { tipo, .. } => match tipo.as_str() {
             // chão e paredes estáticas podem ser do tamanho do mundo
             "plano" | "caixa_estatica" | "mapa_alturas" => true,
-            "agua" => false,
+            "agua" | "agua_cenario" => false,
             _ => !longe(e, pontos, ALCANCE * maior_escala(e)),
         },
         EntityKind::Sdf { .. } | EntityKind::Asset { .. } => {

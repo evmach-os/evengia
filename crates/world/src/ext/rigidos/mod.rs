@@ -2006,6 +2006,13 @@ impl RigidosExtension {
                 let mut x = entrada_do_personagem(w, id, j, dt);
                 (x.submerso, x.correnteza) =
                     liquido(&w.sim, e.pose.translation, j.p.altura(&p), p.raio);
+                let rio = w.extension::<crate::ext::rio::RioExtension>();
+                if let Some((s, v)) =
+                    rio.and_then(|r| r.molhado(e.pose.translation, j.p.altura(&p)))
+                    && s > x.submerso
+                {
+                    (x.submerso, x.correnteza) = (s, v);
+                }
                 e.submerso = x.submerso;
                 if w.entities.get(id).is_some_and(|v| !v.vivo) {
                     x = EntradaPersonagem {

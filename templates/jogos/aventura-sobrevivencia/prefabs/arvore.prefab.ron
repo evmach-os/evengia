@@ -1,13 +1,11 @@
-// Árvore de formas prontas: barata para o quadro. A colheita é a interação 'colher_madeira' da cena.
+// Árvore de cenário: o desenho da engine, sem partículas. A colheita é a interação 'colher_madeira' da cena.
 (
     version: 2,
     nome: "Árvore",
-    descricao: "Tronco com colisão e copa só visual.",
+    descricao: "Carvalho novo: o tronco tem colisão, a copa é só visual.",
     categoria: "sobrevivencia",
     params: {},
     entidades: [
-        (id: "tronco", transform: (translation: (0.0, 1.5, 0.0), scale: (0.45, 3.0, 0.45)), kind: Modelo((caminho: "forma:cilindro", cor: Some((0.45, 0.3, 0.17, 1.0)), material: "madeira", fisica: Some((tipo: Estatico))))),
-        (id: "copa_baixa", transform: (translation: (0.0, 3.1, 0.0), scale: (2.6, 1.9, 2.6)), kind: Modelo((caminho: "forma:cone", cor: Some((0.13, 0.34, 0.14, 1.0)), material: "folha"))),
-        (id: "copa_alta", transform: (translation: (0.0, 4.2, 0.0), scale: (1.9, 1.8, 1.9)), kind: Modelo((caminho: "forma:cone", cor: Some((0.16, 0.4, 0.17, 1.0)), material: "folha"))),
+        (id: "tronco", transform: (translation: (0.0, 0.0, 0.0)), kind: Gerador(tipo: "arvore_cenario", params: {"especie": "Carvalho", "idade_anos": 12.0, "seed": 1, "espacamento": 0.2, "folhas_por_ponta": 1, "colisor": true})),
     ],
 )

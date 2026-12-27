@@ -12,6 +12,9 @@ A cena é gerada por `cargo run -p exemplos-verif --release --example gerar_mund
 repositório da engine); também dá para gerar outra com `evengia mundo`. Os prefabs usados pelo
 gerador estão em `prefabs/`.
 
+A mata (`mata`) é uma entidade só, por semente e densidade; quem entra na cena com uma etiqueta de `evitar`
+(`estrada`, `rio`, `prefab:casa`...) abre espaço nela sozinho.
+
 ## Servidor MCP
 
 O `.mcp.json` registra o servidor `evengia` (comando `evengia-mcp --projeto .`, transporte stdio).

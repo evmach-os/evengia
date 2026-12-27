@@ -10,6 +10,7 @@ use crate::aggregate::{
 use crate::level::{LodLevel, LodPolicy};
 use crate::reduced::{ReducedRegion, loose_mask};
 use crate::region::{RegionCoord, RegionGrid};
+use crate::separar::separar_soltas;
 use crate::store::RegionStore;
 use crate::summary::{Ledger, LedgerDiff, PopulationGroup, PreservedSet, RegionSummary};
 use crate::terrain::TerrainHeight;
@@ -336,8 +337,10 @@ impl LodManager {
                 let mut before = Ledger::of_sim(&red.sim, registry);
                 before.add(&Ledger::of_population(&red.pending_population));
                 let n0 = red.sim.particles.alive_count() as u64;
-                let (set, red) = red.into_captured(registry);
+                let (set, red, andaram) = red.into_captured(registry);
                 let ids = set.restore(sim, registry);
+                let voltaram: Vec<_> = ids.iter().copied().zip(andaram).collect();
+                separar_soltas(sim, &voltaram);
                 let mut after = Ledger::of_particles(sim, registry, ids.iter().copied());
                 after.add(&Ledger::of_population(&red.pending_population));
                 if !red.pending_population.is_empty() {

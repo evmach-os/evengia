@@ -16,8 +16,14 @@
 //!   [`DIST_FORA_DETALHE`], dentro de [`super::VERTICES_PECAS_MAX`]); mais longe, um
 //!   impostor de voxels (faces expostas das células ocupadas pelos pontos do repouso, cor média
 //!   da célula), mais grosso além de [`DIST_IMPOSTOR_FINO`]; nada além de [`DIST_FORA_MAX`]
-//!   (o terreno continua). Árvores não viram impostor: a copa rareia aos poucos ([`arvore`]). Impostores, árvores e rochas dividem [`VERTICES_FORA_MAX`]; o que não
-//!   cabe fica de fora, das mais longe para as mais perto.
+//!   (o terreno continua). Árvores não viram impostor: a copa rareia aos poucos ([`arvore`]). Impostores,
+//!   árvores e rochas dividem [`VERTICES_FORA_MAX`]; o que não cabe fica de fora, das mais longe
+//!   para as mais perto.
+//! - **Árvores de cenário** (`arvore_cenario`): as de mesmos parâmetros partilham a malha, montada
+//!   na origem, e saem num desenho só; o orçamento delas é [`VERTICES_MATA_MAX`].
+//!
+//! - **Água de cenário** (`agua_cenario`): a superfície da definição, no mesmo desenho dos lagos que
+//!   dormem longe; aparece sempre.
 //!
 //! O material solto das regiões agregadas e em disco (terra) só existe como números no resumo
 //! e não é desenhado. A água adormecida (rios e lagos longe, sem partículas no `Sim`) é
@@ -26,7 +32,7 @@
 //! acima do nível esconde o que passa da margem.
 
 use super::super::MatVisual;
-use super::arvore::{self, Arvore, Vento};
+use super::arvore::{self, Arvore, MAIS_SIMPLES, Vento};
 use super::{
     Ctx, Oficina, PECA_INTEIRA_MIN, Saida, ajustar, chave_texto, fnv, geo_da_peca, malha_rocha,
     pano,
@@ -38,15 +44,16 @@ use crate::scene::{
 };
 use crate::tarefas::Vez;
 use generators::construcao::{FormaPeca, TipoPeca};
-use generators::{GeneratorSpec, RockParams, TreeParams};
-use glam::{Quat, Vec3};
+use generators::{GeneratorSpec, RockParams, TreeParams, TreeSpecies};
+use glam::{Mat4, Quat, Vec3};
 use materials::MaterialRegistry;
 use rayon::prelude::*;
-use sim_core::Transform;
+use sim_core::{Aabb, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use world::EntityKind;
+use world::ext::rio::TrechoVivo;
 use world::quadro::{EntidadeQuadro, ForaDoSim, QuadroMundo};
+use world::{EntityKind, SceneEntity};
 
 /// Árvores e rochas fora do `Sim` principal até esta distância da câmera, m, ganham a malha
 /// completa (galhos e folhas, rocha); além disso, o impostor.
@@ -65,6 +72,10 @@ pub const DIST_FORA_MAX: f32 = 3000.0;
 /// Orçamento de vértices por quadro dos impostores e das árvores e rochas fora do `Sim`
 /// principal (as mais perto da câmera primeiro).
 pub const VERTICES_FORA_MAX: usize = 1_000_000;
+
+/// Orçamento de vértices por quadro das árvores de cenário. As malhas são partilhadas: não pesam na memória, só no
+/// desenho.
+pub const VERTICES_MATA_MAX: usize = 3_000_000;
 
 /// Malha pronta (vértices no mundo).
 #[derive(Default)]
@@ -107,14 +118,35 @@ struct EntFora {
     arvore: Option<Box<ArvoreFora>>,
 }
 
-struct ArvoreFora {
-    forma: Arvore,
-    poses: Vec<Pose>,
+pub(super) struct ArvoreFora {
+    pub(super) forma: Arvore,
+    pub(super) poses: Vec<Pose>,
     vento: Vento,
+}
+
+/// Árvore de cenário posta na cena: usa a forma partilhada `forma`.
+struct Plantada {
+    /// Definição de onde ela saiu: outra, e a árvore é replantada.
+    def: Arc<SceneEntity>,
+    /// Chave da forma (`None` = parâmetros que não dão árvore).
+    forma: Option<u64>,
+    seed: u64,
+    xf: Transform,
+    /// Caixa no mundo, da forma já pronta.
+    limites: Option<Aabb>,
+    vento: Vento,
+}
+
+/// Forma partilhada, montada na origem.
+struct Forma {
+    params: Arc<TreeParams>,
+    /// `None` por dentro = sem forma.
+    pronta: Option<Option<Box<Arvore>>>,
 }
 
 /// O que a oficina entrega.
 enum Feito {
+    Forma(Option<Box<Arvore>>),
     Entidade(Box<EntFora>),
     Completa(Arc<VisualMesh>),
     Impostor(usize, Arc<VisualMesh>),
@@ -132,15 +164,24 @@ const EM_ANDAMENTO: usize = 4;
 #[derive(Default)]
 pub(super) struct Fora {
     ents: BTreeMap<String, Guardada>,
+    plantadas: BTreeMap<String, Plantada>,
+    formas: BTreeMap<u64, Forma>,
     oficina: Oficina<Feito>,
     /// Quantas, à distância do detalhe, ainda não têm a malha completa.
     faltam: usize,
+    /// Maior falta de orçamento já avisada no registro.
+    avisadas: usize,
     tabela: Option<(u64, Arc<Tabela>)>,
-    aguas: Option<((u64, u64), Vec<Arc<SurfaceMesh>>)>,
+    aguas: Option<(ChaveDasAguas, Vec<Arc<SurfaceMesh>>)>,
+    /// Águas de cenário: entidade e superfície.
+    aguas_cenario: Option<((u64, u64), Vec<(String, Arc<SurfaceMesh>)>)>,
 }
 
+/// Entidades, o que está fora do `Sim` e os trechos de rio com água simulada.
+type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>);
+
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
-struct Tabela {
+pub(super) struct Tabela {
     mats: Vec<MatVisual>,
     acab: Vec<Finish>,
     registro: Arc<MaterialRegistry>,
@@ -177,7 +218,10 @@ fn mat_de(reg: &MaterialRegistry, nome: &str) -> u32 {
 
 /// O tipo do gerador tem forma desenhável fora do `Sim`.
 fn tipo_desenhavel(tipo: &str) -> bool {
-    matches!(tipo, "arvore" | "rocha" | "construcao" | "spec")
+    matches!(
+        tipo,
+        "arvore" | world::build::ARVORE_CENARIO | "rocha" | "construcao" | "spec"
+    )
 }
 
 /// Chave da forma: muda quando a entidade é construída, guardada de outro jeito ou mexida.
@@ -195,7 +239,7 @@ fn chave(e: &EntidadeQuadro, o: &ForaDoSim) -> u64 {
     fnv(&mut h, t.rotation.y.to_bits() as u64);
     fnv(&mut h, t.rotation.w.to_bits() as u64);
     match o {
-        ForaDoSim::Adormecida => fnv(&mut h, 1),
+        ForaDoSim::Adormecida | ForaDoSim::Cenario => fnv(&mut h, 1),
         ForaDoSim::Guardada {
             total, em_disco, ..
         } => {
@@ -295,9 +339,10 @@ fn pecas_paradas(
 /// Spec do gerador de uma definição (árvore, rocha, construção).
 fn spec_de(tipo: &str, params: &world::Value) -> Option<GeneratorSpec> {
     match tipo {
-        "arvore" => params
+        "arvore" | world::build::ARVORE_CENARIO => params
             .deserialize_into::<TreeParams>()
             .ok()
+            .filter(|p| tipo != "arvore" || p.especie.tem_particulas())
             .map(GeneratorSpec::Arvore),
         "rocha" => params
             .deserialize_into::<RockParams>()
@@ -418,7 +463,17 @@ fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
 
 /// Árvore no repouso pela definição: a mesma forma de perto, com um nível por distância, e a cor de cada
 /// pose pelo material.
-fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
+pub(super) fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
+    if p.especie == TreeSpecies::Coqueiro {
+        // só existe como árvore de cenário, que é montada na origem
+        let (forma, poses) =
+            arvore::coqueiro::montar(p, |nome| ctx.mat(mat_de(&ctx.registro, nome)).color)?;
+        return Some(ArvoreFora {
+            forma,
+            poses,
+            vento: Vento::default(),
+        });
+    }
     let t = generators::generate_tree(p).ok()?;
     let forma = arvore::montar(&t, p, xf)?;
     let mats: Vec<u32> = (t.asset.materials.iter())
@@ -698,6 +753,15 @@ impl Fora {
         let feitos = self.oficina.colher(esperar);
         let algum = !feitos.is_empty();
         for (k, sig, f) in feitos {
+            let f = match f {
+                Feito::Forma(a) => {
+                    if let Some(x) = self.formas.get_mut(&k) {
+                        x.pronta = Some(a);
+                    }
+                    continue;
+                }
+                f => f,
+            };
             let Some((_, g)) = self.ents.iter_mut().find(|(id, _)| chave_texto(id) == k) else {
                 continue;
             };
@@ -718,33 +782,53 @@ impl Fora {
         algum
     }
 
-    pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>) {
+    /// A aparência dos materiais de agora.
+    pub(super) fn tabela(&mut self, c: &Ctx<'_>) -> Arc<Tabela> {
+        let rev = c.q.materiais.revisao;
+        match &self.tabela {
+            Some((r, t)) if *r == rev => t.clone(),
+            _ => {
+                let t = Arc::new(Tabela {
+                    mats: c.mats.to_vec(),
+                    acab: c.acab.to_vec(),
+                    registro: c.q.materiais.dado.clone(),
+                });
+                self.tabela = Some((rev, t.clone()));
+                t
+            }
+        }
+    }
+
+    /// `so_cenario`: o que saiu do `Sim` pela distância fica de fora.
+    pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>, so_cenario: bool) {
         let q = c.q;
-        let revs = (q.entidades.revisao, q.fora.revisao);
+        let revs = (q.entidades.revisao, q.fora.revisao, q.rios.clone());
         if self.aguas.as_ref().is_none_or(|(r, _)| *r != revs) {
             let v = aguas_adormecidas(q, s.cena.liquid_style);
             self.aguas = Some((revs, v.into_iter().map(Arc::new).collect()));
         }
-        if let Some((_, v)) = &self.aguas {
+        if let Some((_, v)) = self.aguas.as_ref().filter(|_| !so_cenario) {
             s.cena.surfaces.extend(v.iter().cloned());
         }
-        let rev = q.materiais.revisao;
-        if self.tabela.as_ref().is_none_or(|(r, _)| *r != rev) {
-            let t = Tabela {
-                mats: c.mats.to_vec(),
-                acab: c.acab.to_vec(),
-                registro: q.materiais.dado.clone(),
-            };
-            self.tabela = Some((rev, Arc::new(t)));
+        let revs = (q.entidades.revisao, q.materiais.revisao);
+        if self.aguas_cenario.as_ref().is_none_or(|(r, _)| *r != revs) {
+            self.aguas_cenario = Some((revs, aguas_de_cenario(c, s.cena.liquid_style)));
         }
-        let Some((_, tabela)) = self.tabela.clone() else {
-            return;
-        };
+        for (id, m) in self.aguas_cenario.iter().flat_map(|(_, v)| v) {
+            if q.entidade(id).is_some_and(|(_, e)| e.vivo) {
+                s.cena.surfaces.push(m.clone());
+            }
+        }
+        let tabela = self.tabela(c);
         self.guardar(false);
 
         // candidatas, das mais perto para as mais longe
         let mut lista: Vec<(f32, &Arc<EntidadeQuadro>, &ForaDoSim)> = Vec::new();
+        let mut mata: Vec<&Arc<EntidadeQuadro>> = Vec::new();
         for (id, o) in q.fora.iter() {
+            if so_cenario && *o != ForaDoSim::Cenario {
+                continue;
+            }
             let Some((_, estado)) = q.entidade(id) else {
                 continue;
             };
@@ -755,6 +839,10 @@ impl Fora {
                 continue;
             };
             if !matches!(&def.kind, EntityKind::Gerador { tipo, .. } if tipo_desenhavel(tipo)) {
+                continue;
+            }
+            if *o == ForaDoSim::Cenario {
+                mata.push(e);
                 continue;
             }
             let centro = self
@@ -810,6 +898,162 @@ impl Fora {
         }
         self.faltam = self.por_chegar(&lista);
         self.desenhar(&lista, c, s);
+        self.plantar(&mata, &tabela, teto, c, s);
+    }
+
+    /// Árvores de cenário: as de mesmos parâmetros usam a mesma malha, então saem num desenho só, e cada uma
+    /// custa duas poses.
+    fn plantar(
+        &mut self,
+        mata: &[&Arc<EntidadeQuadro>],
+        tabela: &Arc<Tabela>,
+        teto: usize,
+        c: &Ctx<'_>,
+        s: &mut Saida<'_>,
+    ) {
+        if self.plantadas.len() != mata.len()
+            || !mata.iter().all(|e| self.plantadas.contains_key(&e.id))
+        {
+            let ids: BTreeSet<&str> = mata.iter().map(|e| e.id.as_str()).collect();
+            self.plantadas.retain(|k, _| ids.contains(k.as_str()));
+        }
+        let mut mudou = false;
+        let mut lista: Vec<(f32, &str)> = Vec::with_capacity(mata.len());
+        for e in mata {
+            let Some(def) = &e.def else {
+                continue;
+            };
+            let antes = self.plantadas.get(&e.id);
+            if antes.is_none_or(|p| !Arc::ptr_eq(&p.def, def)) {
+                let vento = antes.map_or_else(Vento::default, |p| p.vento);
+                mudou = true;
+                let params = match &def.kind {
+                    EntityKind::Gerador { params, .. } => params.deserialize_into::<TreeParams>(),
+                    _ => continue,
+                };
+                let params = params.ok().map(Arc::new);
+                let forma = params.as_ref().map(|p| chave_texto(&format!("{p:?}")));
+                let seed = params.as_ref().map_or(0, |p| p.seed);
+                if let (Some(f), Some(params)) = (forma, params) {
+                    self.formas.entry(f).or_insert(Forma {
+                        params,
+                        pronta: None,
+                    });
+                }
+                self.plantadas.insert(
+                    e.id.clone(),
+                    Plantada {
+                        def: def.clone(),
+                        forma,
+                        seed,
+                        xf: def.transform,
+                        limites: None,
+                        vento,
+                    },
+                );
+            }
+            let pe = def.transform.translation;
+            let d = c.camera.map_or(0.0, |p| p.distance(pe));
+            if d <= DIST_FORA_MAX {
+                lista.push((d, e.id.as_str()));
+            }
+        }
+        if mudou {
+            let usadas: BTreeSet<u64> = self.plantadas.values().filter_map(|p| p.forma).collect();
+            self.formas.retain(|k, _| usadas.contains(k));
+        }
+        lista.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+
+        // as formas que faltam, das árvores mais perto para as mais longe
+        if self.formas.values().any(|f| f.pronta.is_none()) {
+            for (d, id) in &lista {
+                if self.oficina.em_andamento() >= teto {
+                    break;
+                }
+                let Some(k) = self.plantadas[*id].forma else {
+                    continue;
+                };
+                let Some(f) = self.formas.get(&k).filter(|f| f.pronta.is_none()) else {
+                    continue;
+                };
+                let (p, t) = (f.params.clone(), tabela.clone());
+                self.oficina.pedir_na_vez(vez(*d), k, k, move || {
+                    let a = montar_arvore(&p, &Transform::IDENTITY, &t);
+                    Feito::Forma(a.map(|a| Box::new(a.forma.partilhada(&a.poses))))
+                });
+            }
+            if c.esperar {
+                self.guardar(true);
+            }
+        }
+
+        // o que cada uma pede na forma mais simples fica guardado: nenhuma some por falta de orçamento
+        let mut faltam = 0;
+        let mut prontas: Vec<(&str, &Arvore)> = Vec::with_capacity(lista.len());
+        for (_, id) in &lista {
+            let Some(k) = self.plantadas[*id].forma else {
+                continue;
+            };
+            match self.formas.get(&k).map(|f| &f.pronta) {
+                Some(Some(Some(a))) => prontas.push((id, a)),
+                Some(None) if !self.oficina.falhou(k, k) => faltam += 1,
+                _ => {}
+            }
+        }
+        self.faltam += faltam;
+        let mut reserva: usize = (prontas.iter())
+            .map(|(_, a)| a.vertices(0.0, MAIS_SIMPLES))
+            .sum();
+        let mut orc = VERTICES_MATA_MAX.max(reserva);
+        for (id, a) in prontas {
+            let Some(p) = self.plantadas.get_mut(id) else {
+                continue;
+            };
+            let m =
+                Mat4::from_scale_rotation_translation(p.xf.scale, p.xf.rotation, p.xf.translation);
+            let limites = *(p.limites).get_or_insert_with(|| {
+                let b = a.limites();
+                let mut out = Aabb::EMPTY;
+                for k in 0..8 {
+                    let lado = |bit: usize, a: f32, b: f32| if k & bit == 0 { a } else { b };
+                    out.grow(m.transform_point3(Vec3::new(
+                        lado(1, b.min.x, b.max.x),
+                        lado(2, b.min.y, b.max.y),
+                        lado(4, b.min.z, b.max.z),
+                    )));
+                }
+                out
+            });
+            let d = c.distancia(&limites);
+            reserva -= a.vertices(0.0, MAIS_SIMPLES);
+            let livre = orc - reserva;
+            let menos = (0..MAIS_SIMPLES)
+                .find(|&k| a.vertices(d, k) <= livre)
+                .unwrap_or(MAIS_SIMPLES);
+            orc -= a.vertices(d, menos);
+            s.stats.outside_simplified += usize::from(menos > 0);
+            let balanco = (c.q.entidade(id)).map_or_else(Default::default, |(_, x)| x.balanco);
+            // o balanço da malha é o do tamanho em que ela foi montada
+            let vento = p.vento.seguir(&balanco, c.q.tempo_s) * p.xf.scale.y;
+            let mut pose = Pose::nova(m);
+            pose.estado[2] = vento.x;
+            pose.estado[3] = vento.z;
+            if menos > 0 {
+                pose.params[3] = Arvore::teto_da_copa(d, menos);
+            }
+            for malha in a.malhas_simples(d, menos) {
+                let mut pose = pose;
+                if malha.kind() == VisualMeshKind::Copa {
+                    let t = Arvore::tom_no_lugar(p.seed, p.xf.translation);
+                    pose.cor = [t.x, t.y, t.z, 1.0];
+                }
+                let ini = s.cena.poses.len();
+                s.cena.poses.push(pose);
+                s.objeto(malha.clone(), ini, 1, limites, false);
+            }
+            s.stats.outside_full += 1;
+            s.stats.outside_entities += 1;
+        }
     }
 
     /// Construções à distância do detalhe ainda sem a malha completa.
@@ -875,6 +1119,12 @@ impl Fora {
         s: &mut Saida<'_>,
     ) {
         let (mut orc_pecas, mut orc_fora) = (super::VERTICES_PECAS_MAX, VERTICES_FORA_MAX);
+        // o que as árvores pedem na forma mais simples fica guardado para elas: nenhuma some
+        let minimo = |a: &ArvoreFora| a.forma.vertices(0.0, MAIS_SIMPLES);
+        let mut reserva: usize = (lista.iter())
+            .filter_map(|(_, e, _)| self.ents.get(&e.id)?.ent.as_ref()?.arvore.as_deref())
+            .map(minimo)
+            .sum();
         for (d, e, _) in lista {
             let Some(ef) = self.ents.get_mut(&e.id).and_then(|g| g.ent.as_mut()) else {
                 continue;
@@ -882,12 +1132,19 @@ impl Fora {
             if let Some(a) = &mut ef.arvore {
                 let limites = a.forma.limites();
                 let d = c.distancia(&limites);
-                let v = a.forma.vertices(d);
+                reserva -= minimo(a);
+                let livre = orc_fora.saturating_sub(reserva);
+                let menos = (0..MAIS_SIMPLES)
+                    .find(|&k| a.forma.vertices(d, k) <= livre)
+                    .unwrap_or(MAIS_SIMPLES);
+                let v = a.forma.vertices(d, menos);
                 if v > orc_fora {
                     s.stats.outside_over_budget += 1;
                     continue;
                 }
                 orc_fora -= v;
+                s.stats.outside_simplified += usize::from(menos > 0);
+                let teto = (menos > 0).then(|| Arvore::teto_da_copa(d, menos));
                 let balanco =
                     (c.q.entidade(&e.id)).map_or_else(Default::default, |(_, x)| x.balanco);
                 let vento = a.vento.seguir(&balanco, c.q.tempo_s);
@@ -896,9 +1153,10 @@ impl Fora {
                     let mut p = *p;
                     p.estado[2] = vento.x;
                     p.estado[3] = vento.z;
+                    p.params[3] = teto.unwrap_or(p.params[3]);
                     p
                 }));
-                for m in a.forma.malhas(d) {
+                for m in a.forma.malhas_simples(d, menos) {
                     s.objeto(m.clone(), ini, 1, limites, false);
                 }
                 s.stats.outside_full += 1;
@@ -920,7 +1178,8 @@ impl Fora {
                     } else {
                         &mut orc_fora
                     };
-                    let cabe = v <= *orc;
+                    let guardado = if ef.construcao { 0 } else { reserva };
+                    let cabe = v + guardado <= *orc;
                     if cabe {
                         *orc -= v;
                     }
@@ -932,7 +1191,7 @@ impl Fora {
                 s.stats.outside_entities += 1;
                 s.stats.pieces += ef.pecas.len();
             } else if let Some(m) = imp {
-                if m.vertices().len() > orc_fora {
+                if m.vertices().len() + reserva > orc_fora {
                     s.stats.outside_over_budget += 1;
                     continue;
                 }
@@ -942,7 +1201,81 @@ impl Fora {
                 s.stats.outside_entities += 1;
             }
         }
+        let fora = s.stats.outside_over_budget;
+        if fora > self.avisadas {
+            self.avisadas = fora;
+            tracing::warn!(
+                "{fora} de {} entidades fora da simulação sem lugar no orçamento de {VERTICES_FORA_MAX} vértices, \
+                 mesmo na forma mais simples: não aparecem",
+                lista.len()
+            );
+        }
     }
+}
+
+/// Margem de uma água de cenário no mundo; `None` se a entidade não é uma, ou não tem forma.
+fn margem_da_agua(e: &EntidadeQuadro) -> Option<(generators::AguaCenario, Vec<Vec3>)> {
+    let def = e.def.as_deref()?;
+    let EntityKind::Gerador { tipo, params } = &def.kind else {
+        return None;
+    };
+    if tipo != world::build::AGUA_CENARIO {
+        return None;
+    }
+    let a: generators::AguaCenario = params.deserialize_into().ok()?;
+    let m = a.margem().ok()?;
+    let t = def.transform;
+    let v = m
+        .iter()
+        .map(|p| t.apply(Vec3::new(p.x, 0.0, p.y)))
+        .collect();
+    Some((a, v))
+}
+
+/// Caixas das águas de cenário: a planície em volta da cena conta com elas, como com os modelos.
+pub(in crate::extract) fn caixas_das_aguas(q: &QuadroMundo) -> Vec<Aabb> {
+    (q.fora.iter())
+        .filter(|(_, o)| **o == ForaDoSim::Cenario)
+        .filter_map(|(id, _)| margem_da_agua(q.entidades.get(id)?))
+        .map(|(_, m)| {
+            m.iter().fold(Aabb::EMPTY, |mut b, p| {
+                b.grow(*p);
+                b
+            })
+        })
+        .collect()
+}
+
+/// Superfícies das águas de cenário, na cor do líquido de cada uma. `agua` = o estilo da água.
+fn aguas_de_cenario(c: &Ctx<'_>, agua: SurfaceStyle) -> Vec<(String, Arc<SurfaceMesh>)> {
+    let q = c.q;
+    (q.entidades.lista.iter())
+        .filter_map(|e| {
+            let (a, margem) = margem_da_agua(e)?;
+            let i = (q.materiais.defs().iter()).position(|d| d.name == a.material);
+            let style = i.and_then(|i| c.mats.get(i)).map_or(agua, |m| {
+                let (tint, absorption) = crate::scene::volume_do_liquido(m.color, m.opacity);
+                SurfaceStyle::Liquido { tint, absorption }
+            });
+            let normal = e.def.as_deref()?.transform.rotation * Vec3::Y;
+            let planta: Vec<glam::Vec2> =
+                margem.iter().map(|p| glam::Vec2::new(p.x, p.z)).collect();
+            let m = SurfaceMesh {
+                vertices: (margem.iter())
+                    .map(|p| crate::scene::SurfaceVertex {
+                        position: p.to_array(),
+                        normal: normal.to_array(),
+                    })
+                    .collect(),
+                // virado para cima (anti-horário visto de cima)
+                indices: (orelhas(&planta).iter())
+                    .flat_map(|t| [t[0], t[2], t[1]])
+                    .collect(),
+                style,
+            };
+            Some((e.id.clone(), Arc::new(m)))
+        })
+        .collect()
 }
 
 /// Superfícies de água das entidades `agua` sem partículas vivas (adormecidas, em regiões
@@ -1007,28 +1340,34 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
                     .unwrap_or_default();
                 let largura =
                     |i: usize| larg.get(i).or(larg.last()).copied().unwrap_or(2.0).max(0.2);
-                let base = vs.len() as u32;
-                for (i, p) in pts.iter().enumerate() {
-                    let a = pts[i.saturating_sub(1)];
-                    let b = pts[(i + 1).min(pts.len() - 1)];
-                    let dir = glam::Vec2::new(b.x - a.x, b.z - a.z).normalize_or(glam::Vec2::X);
-                    let lado = glam::Vec2::new(-dir.y, dir.x) * (largura(i) * 0.5);
-                    for s in [-1.0f32, 1.0] {
-                        vs.push(SurfaceVertex {
-                            position: [p.x + lado.x * s, p.y, p.z + lado.y * s],
-                            normal: cima,
-                        });
+                let rio: Vec<(Vec3, f32)> = (pts.iter().enumerate())
+                    .map(|(i, p)| (*p, largura(i)))
+                    .collect();
+                let vivo = q.rios.iter().find(|r| r.id == e.id).map(|r| (r.de, r.ate));
+                for pts in fora_do_trecho(&rio, vivo) {
+                    let base = vs.len() as u32;
+                    for (i, (p, l)) in pts.iter().enumerate() {
+                        let a = pts[i.saturating_sub(1)].0;
+                        let b = pts[(i + 1).min(pts.len() - 1)].0;
+                        let dir = glam::Vec2::new(b.x - a.x, b.z - a.z).normalize_or(glam::Vec2::X);
+                        let lado = glam::Vec2::new(-dir.y, dir.x) * (l * 0.5);
+                        for s in [-1.0f32, 1.0] {
+                            vs.push(SurfaceVertex {
+                                position: [p.x + lado.x * s, p.y, p.z + lado.y * s],
+                                normal: cima,
+                            });
+                        }
                     }
-                }
-                for i in 0..pts.len() as u32 - 1 {
-                    let (a0, a1, b0, b1) = (
-                        base + 2 * i,
-                        base + 2 * i + 1,
-                        base + 2 * i + 2,
-                        base + 2 * i + 3,
-                    );
-                    // dois triângulos, os dois lados (a ordem depende do sentido do rio)
-                    is.extend([a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0]);
+                    for i in 0..pts.len() as u32 - 1 {
+                        let (a0, a1, b0, b1) = (
+                            base + 2 * i,
+                            base + 2 * i + 1,
+                            base + 2 * i + 2,
+                            base + 2 * i + 3,
+                        );
+                        // dois triângulos, os dois lados (a ordem depende do sentido do rio)
+                        is.extend([a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0]);
+                    }
                 }
             }
             _ => {}
@@ -1042,6 +1381,41 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
         indices: is,
         style: estilo,
     }]
+}
+
+/// Os pedaços de um rio (meio e largura de cada ponto) fora do trecho com água simulada, em metros ao longo dele.
+fn fora_do_trecho(rio: &[(Vec3, f32)], vivo: Option<(f32, f32)>) -> Vec<Vec<(Vec3, f32)>> {
+    let Some((de, ate)) = vivo else {
+        return vec![rio.to_vec()];
+    };
+    let (mut antes, mut depois) = (Vec::new(), Vec::new());
+    let mut s = 0.0f32;
+    for (k, &(p, l)) in rio.iter().enumerate() {
+        if k > 0 {
+            let (a, la) = rio[k - 1];
+            let passo = glam::Vec2::new(p.x - a.x, p.z - a.z).length();
+            let em = |x: f32| {
+                let t = (x - s) / passo.max(1e-6);
+                (a.lerp(p, t), la + (l - la) * t)
+            };
+            if s < de && s + passo >= de {
+                antes.push(em(de));
+            }
+            if s < ate && s + passo >= ate {
+                depois.push(em(ate));
+            }
+            s += passo;
+        }
+        if s < de {
+            antes.push((p, l));
+        } else if s > ate {
+            depois.push((p, l));
+        }
+    }
+    [antes, depois]
+        .into_iter()
+        .filter(|x| x.len() > 1)
+        .collect()
 }
 
 /// Triangulação de um polígono simples por orelhas (índices no polígono).
@@ -1097,4 +1471,104 @@ fn orelhas(p: &[glam::Vec2]) -> Vec<[u32; 3]> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::{ExtractCache, ExtractOptions, RenderScene};
+    use world::{Scene, Value, World, WorldOptions};
+
+    /// Duas extrações, com o que está longe desligado: o cenário aparece mesmo assim.
+    fn desenhar(entidades: Vec<SceneEntity>) -> (World, RenderScene) {
+        let mut c: Scene = Scene::new("cenario", sim_core::Dim::D3);
+        c.entidades = entidades;
+        let w: World = World::from_scene(c, WorldOptions::default()).expect("mundo");
+        let opts = ExtractOptions {
+            camera_position: Some(Vec3::new(2.0, 1.5, 4.0)),
+            esperar: true,
+            outside_active_area: false,
+            ..Default::default()
+        };
+        let mut cache = ExtractCache::new();
+        crate::extract_scene(&w, &opts, &mut cache);
+        let s = crate::extract_scene(&w, &opts, &mut cache);
+        (w, s)
+    }
+
+    fn gerador(id: &str, tipo: &str, params: Value) -> SceneEntity {
+        SceneEntity::new(
+            id,
+            EntityKind::Gerador {
+                tipo: tipo.into(),
+                params,
+            },
+        )
+    }
+
+    /// Só a superfície, no nível da entidade e virada para cima: nem partícula nem corpo.
+    #[test]
+    fn agua_de_cenario_e_so_superficie() {
+        let a = generators::AguaCenario {
+            raio: 10.0,
+            ..Default::default()
+        };
+        let onde = Vec3::new(3.0, -0.9, 0.0);
+        let a = Value::from_serialize(&a).expect("parâmetros");
+        let mar = gerador("mar", world::build::AGUA_CENARIO, a).at(onde);
+        let (w, s) = desenhar(vec![mar]);
+        assert_eq!((w.sim.particles.len(), w.sim.colliders.len()), (0, 0));
+        assert_eq!(s.surfaces.len(), 1);
+        let m = &s.surfaces[0];
+        assert_eq!(m.style, s.liquid_style, "outra cor que não a da água");
+        assert!(m.vertices.iter().all(|v| v.position[1] == -0.9));
+        let p = |i: u32| Vec3::from_array(m.vertices[i as usize].position);
+        let mut area = 0.0;
+        for t in m.indices.chunks(3) {
+            let n = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+            assert!(n.y > 0.0, "triângulo virado para baixo");
+            area += n.y * 0.5;
+        }
+        assert!(
+            (area / (std::f32::consts::PI * 100.0) - 1.0).abs() < 0.02,
+            "{area}"
+        );
+    }
+
+    /// Coqueiros iguais partilham a malha: madeira e copa de cada um, em duas poses.
+    #[test]
+    fn coqueiros_iguais_partilham_a_malha() {
+        let p = TreeParams {
+            especie: TreeSpecies::Coqueiro,
+            idade_anos: 10.0,
+            ..Default::default()
+        };
+        let p = Value::from_serialize(&p).expect("parâmetros");
+        let tipo = world::build::ARVORE_CENARIO;
+        let v = (0..6)
+            .map(|k| gerador(&format!("c{k}"), tipo, p.clone()).at(Vec3::X * k as f32))
+            .collect();
+        let (w, s) = desenhar(v);
+        assert_eq!((w.sim.particles.len(), w.sim.colliders.len()), (0, 6));
+        assert_eq!((s.objetos.len(), s.poses.len()), (12, 12));
+        let malhas: BTreeSet<u64> = s.objetos.iter().map(|o| o.malha.revisao()).collect();
+        assert_eq!(malhas.len(), 2);
+    }
+
+    #[test]
+    fn rio_abre_espaco_para_o_trecho_simulado() {
+        let rio: Vec<(Vec3, f32)> = (0..5)
+            .map(|k| (Vec3::X * (k as f32 * 8.0), 4.0 + k as f32))
+            .collect();
+        assert_eq!(fora_do_trecho(&rio, None), vec![rio.clone()]);
+        let x = |v: &[(Vec3, f32)]| v.iter().map(|p| p.0.x).collect::<Vec<_>>();
+        let p = fora_do_trecho(&rio, Some((10.0, 24.0)));
+        assert_eq!(
+            p.iter().map(|v| x(v)).collect::<Vec<_>>(),
+            [vec![0.0, 8.0, 10.0], vec![24.0, 32.0]]
+        );
+        assert!((p[0][2].1 - 5.25).abs() < 1e-5);
+        // trecho na ponta: sobra um pedaço só
+        assert_eq!(fora_do_trecho(&rio, Some((-1.0, 12.0))).len(), 1);
+    }
 }

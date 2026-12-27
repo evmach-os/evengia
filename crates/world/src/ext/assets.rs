@@ -334,8 +334,13 @@ impl<G: SceneGame> WorldExtension<G> for AssetsExtension {
             None => (None, None),
         };
         let r = if let Some((mut b, set)) = separado {
+            let assentadas: Vec<glam::Vec3> = set.particles.iter().map(|p| p.pos).collect();
             let ids = world.receber_conjunto(set);
             for peca in &mut b.pecas {
+                // onde a partícula entra de fato: a construção já vem assentada
+                peca.ultimas = (peca.particulas.iter().zip(&peca.repouso))
+                    .map(|(&i, x)| assentadas.get(i as usize).copied().unwrap_or(*x))
+                    .collect();
                 for i in &mut peca.particulas {
                     // fora do `Sim`: religa pela última posição quando as partículas entrarem
                     *i = ids
@@ -343,7 +348,6 @@ impl<G: SceneGame> WorldExtension<G> for AssetsExtension {
                         .and_then(|ids| ids.get(*i as usize).copied())
                         .unwrap_or(u32::MAX);
                 }
-                peca.ultimas = peca.repouso.clone();
             }
             b.particulas = ids.unwrap_or_default();
             Ok(b)
@@ -574,6 +578,34 @@ fn manter_pecas<G: SceneGame>(
 /// quem volta de longe volta inteiro e é religado na hora.
 const PERIODO_RELIGAR: u64 = 16;
 
+/// Religa de uma vez a construção que voltou inteira: as partículas dela vêm na ordem em que nasceram, a mesma dos
+/// pontos das peças. Só vale se cada uma está onde o ponto estava (a menos de meio raio, onde não cabe outra).
+fn religar_em_ordem(lista: &mut [PecaViva], le: &LiveEntity, p: &Particles) -> bool {
+    let pontos = || (lista.iter()).flat_map(|q| q.ultimas.iter());
+    let no_lugar = |(x, &i): (&glam::Vec3, &u32)| {
+        let k = i as usize;
+        p.is_alive(i)
+            && (!le.corpo.is_some() || p.body[k] == le.corpo)
+            && (p.pos[k] - *x).length() <= 0.5 * p.radius[k]
+    };
+    if pontos().count() != le.particulas.len() || !pontos().zip(&le.particulas).all(no_lugar) {
+        return false;
+    }
+    let mut ids = le.particulas.iter();
+    for peca in lista {
+        for ((i, x), &novo) in peca
+            .particulas
+            .iter_mut()
+            .zip(&mut peca.ultimas)
+            .zip(&mut ids)
+        {
+            *i = novo;
+            *x = p.pos[novo as usize];
+        }
+    }
+    true
+}
+
 /// Uma construção de [`manter_pecas`]: se o mapa mudou e quantos pontos estão ligados.
 fn manter_construcao(
     lista: &mut [PecaViva],
@@ -615,6 +647,9 @@ fn manter_construcao(
     let tentar = mudou || ligadas == 0 || passo.is_multiple_of(PERIODO_RELIGAR);
     if !perdidas || le.particulas.len() <= ligadas || !tentar {
         return (mudou, ligadas);
+    }
+    if ligadas == 0 && religar_em_ordem(lista, le, p) {
+        return (true, le.particulas.len());
     }
     let mut no_mapa: BTreeSet<u32> = BTreeSet::new();
     for peca in lista.iter() {

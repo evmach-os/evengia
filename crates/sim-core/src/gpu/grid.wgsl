@@ -156,10 +156,10 @@ fn k_grid_sort(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workg
     }
     for (var k = s; k < e; k = k + 1u) {
         let p = sorted[k];
-        // célula + (classe | nível << 16) e posição + raio juntos: a busca de vizinhos lê só
+        // célula + (classe | sala << 8 | nível << 16) e posição + raio juntos: a busca de vizinhos lê só
         // memória sequencial
         let pc = pcell[p];
-        sorted_cell[k] = vec4<i32>(pc.xyz, i32(kindb[p] | (u32(pc.w) << 16u)));
+        sorted_cell[k] = vec4<i32>(pc.xyz, i32((kindb[p] & 0xffu) | (pd[p].sala << 8u) | (u32(pc.w) << 16u)));
         sorted_pos[k] = vec4<f32>(pos[p].xyz, pd[p].radius);
     }
     // zera a contagem para o próximo subpasso (dispensa um despacho de limpeza)
@@ -210,7 +210,9 @@ fn examinar(i: u32, base: u32, xi: vec3<f32>, ri: f32, ki: u32, r2: f32, k: u32)
     let dd = xi - sp.xyz;
     let d2 = dot(dd, dd);
     if (j != i && d2 < r2) {
-        let cut = neighbor_cutoff(ri, sp.w, ki, u32(sorted_cell[k].w) & 0xffffu);
+        let classe = u32(sorted_cell[k].w);
+        if (((classe >> 8u) & 0xffu) != pd[i].sala) { return; }
+        let cut = neighbor_cutoff(ri, sp.w, ki, classe & 0xffu);
         // as do próprio corpo que não colidem com ela só interessam ao calor
         if (d2 < cut * cut && (ctrl.internas != 0u || !interna(i, j, ki))) { guardar(base, j, xi); }
     }

@@ -50,6 +50,8 @@ pub(crate) struct Params {
     /// Caixa de células ocupadas de cada nível.
     pub lv_lo: [[i32; 4]; 4],
     pub lv_hi: [[i32; 4]; 4],
+    /// Centro das posições locais de cada sala (ver [`crate::salas`]).
+    pub salas: [[f32; 4]; crate::salas::MAX_SALAS],
 }
 
 /// Estado de controle do passo (storage).
@@ -97,7 +99,7 @@ pub(crate) struct PData {
     pub body: u32,
     pub rapida: u32,
     pub solta: u32,
-    pub pad: u32,
+    pub sala: u32,
 }
 
 /// Material.
@@ -139,7 +141,7 @@ pub(crate) struct Col {
     pub hf_nz: u32,
     pub ny: u32,
     pub pe: u32,
-    pub pad: u32,
+    pub sala: u32,
     pub a: [f32; 4],
     pub b: [f32; 4],
     pub q: [f32; 4],
@@ -878,7 +880,7 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
             body: p.body[i].0,
             rapida: (kind[i] & K_RAPIDA != 0) as u32,
             solta: (sim.cache.presa[i] == 0) as u32,
-            pad: 0,
+            sala: sim.cache.salas.sala(i) as u32,
         }
     });
     k.kin.clear();
@@ -926,8 +928,9 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
     if k.revisao_colisores != Some(sim.cache.revisao_colisores) {
         k.cols.clear();
         k.heights.clear();
-        for sc in &sim.colliders {
-            let col = forma(&sc.shape, sc.material.0 as u32, &mut k.heights);
+        for (q, sc) in sim.colliders.iter().enumerate() {
+            let mut col = forma(&sc.shape, sc.material.0 as u32, &mut k.heights);
+            col.sala = sim.cache.salas.cols.get(q).map_or(0, |&s| s as u32);
             k.cols.push(col);
         }
         k.n_parados = k.cols.len() as u32;
@@ -937,7 +940,7 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
     k.cols.truncate(k.n_parados as usize);
     k.heights.truncate(k.alturas_paradas);
     guardar_campos(sim, k);
-    for m in &sim.moveis {
+    for (q, m) in sim.moveis.iter().enumerate() {
         let mut col = match &m.campo {
             Some(c) => {
                 let (campo, em) = (&c.campo, k.campos_em[&c.campo.revisao()].0);
@@ -961,6 +964,7 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
         col.vel = v4(m.velocidade, 0.0);
         col.ang = v4(m.angular, 0.0);
         col.pe = u32::from(m.pe);
+        col.sala = sim.cache.salas.do_movel(q) as u32;
         k.cols.push(col);
     }
     // campos de força
@@ -1190,6 +1194,12 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
         extra: [sim.moveis.len() as u32, taxa, pedido, ha_rapidas as u32],
         lv_lo: lo,
         lv_hi: hi,
+        salas: std::array::from_fn(|s| {
+            v4(
+                sim.cache.salas.centros.get(s).copied().unwrap_or_default(),
+                0.0,
+            )
+        }),
     };
     k.ctrl = Ctrl {
         n_sub: base,

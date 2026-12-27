@@ -124,6 +124,7 @@ const KERNELS: &[&str] = &[
     "k_shape_rest",
     "k_vel_gather",
     "k_vel_grupo",
+    "k_vel_segura",
     "k_vel_apply",
     "k_thermal_gather",
     "k_thermal_apply",
@@ -278,6 +279,8 @@ struct State {
     antes: Sombra,
     steps_run: u64,
     moveis: Vec<crate::collider::ColisorMovel>,
+    /// Posições locais do estado enviado.
+    salas: crate::salas::Salas,
     /// Rodízio das posições publicadas para o render.
     publicadas: [Option<PosicoesGpu>; PUBLICADOS],
 }
@@ -538,6 +541,7 @@ impl State {
             antes: Sombra::default(),
             steps_run: 0,
             moveis: Vec::new(),
+            salas: Default::default(),
             publicadas: Default::default(),
         }
     }
@@ -742,6 +746,7 @@ struct Leitura {
     volta: Arc<layout::Volta>,
     antes: Sombra,
     moveis: Vec<crate::collider::ColisorMovel>,
+    salas: crate::salas::Salas,
     dt: f32,
     passos: u32,
     nan: u32,
@@ -826,10 +831,18 @@ impl Leitura {
         }
         let v3 = |b: &[u8], i: usize| glam::Vec3::from_slice(&item::<[f32; 4]>(b, i)[..3]);
         let p = |i: usize| item::<layout::PData>(pd, inv[i] as usize);
+        let salas = &self.salas;
+        let mut resto = Vec::new();
+        if !salas.centros.is_empty() {
+            resto.resize(n, glam::Vec3::ZERO);
+            crate::solver::par_fill(&mut resto, crate::solver::PAR_LIGHT, |i| {
+                crate::salas::ao_mundo(v3(pos, inv[i] as usize), salas.centro(i)).1
+            });
+        }
         let mut depois = giro.sombras.pop().unwrap_or_default();
         depois.preencher(
             n,
-            |i| v3(pos, inv[i] as usize),
+            |i| v3(pos, inv[i] as usize) + salas.centro(i),
             |i| v3(vel, inv[i] as usize),
             |i| {
                 let d = p(i);
@@ -895,6 +908,7 @@ impl Leitura {
             },
             dt: self.dt,
             passos: self.passos,
+            resto,
         }
     }
 }
@@ -1176,6 +1190,7 @@ impl GpuSolver {
             volta: st.packed.volta.clone(),
             antes: std::mem::take(&mut st.antes),
             moveis: std::mem::take(&mut st.moveis),
+            salas: std::mem::take(&mut st.salas),
             dt,
             passos,
             nan,
@@ -1187,8 +1202,10 @@ impl GpuSolver {
         let mut c = sim.clone();
         preparar(&mut c);
         sem_explosoes(&mut c);
+        crate::salas::entrar(&mut c);
         self.enviar(&c, None)?;
         if let Some(st) = &mut self.state {
+            st.salas = std::mem::take(&mut c.cache.salas);
             st.sombrear(sim);
             st.moveis.clone_from(&sim.moveis);
             st.steps_run = 0;
@@ -1402,6 +1419,9 @@ impl Nucleo {
             indirect(pass, "k_vel_gather", C_PART, 0);
             if has_groups {
                 indirect(pass, "k_vel_grupo", C_GROUPS, 0);
+                if k.n_parados > 0 {
+                    indirect(pass, "k_vel_segura", C_GROUPS, 0);
+                }
             }
             indirect(pass, "k_vel_apply", C_PART, 0);
         }
@@ -1526,8 +1546,12 @@ fn lancar(sim: &mut Sim) -> Result<(), GpuError> {
     // as explosões já viraram velocidade
     sem_explosoes(sim);
     let fixos = crate::solver::forces::choose_substeps(sim);
-    solver.enviar(sim, Some(fixos))?;
+    let volta = crate::salas::entrar(sim);
+    let enviado = solver.enviar(sim, Some(fixos));
+    crate::salas::sair(sim, volta);
+    enviado?;
     if let Some(st) = &mut solver.state {
+        st.salas.clone_from(&sim.cache.salas);
         st.sombrear(sim);
         st.moveis.clone_from(&sim.moveis);
     }

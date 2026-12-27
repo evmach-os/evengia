@@ -98,10 +98,29 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   da GPU, com registro no log e o evento `simulacao.motor_trocado`. CPU e GPU não dão o mesmo
   resultado bit a bit: replay gravado na GPU e aberto sem ela roda na CPU e diz isso
   (`ReplayReport::outro_motor`).
+- **Longe da origem**: durante o passo, cada grupo de partículas fica relativo a um centro perto dele
+  (`sim_core::salas`), com os colisores e os alvos junto. No fim, `particles.pos` volta ao mundo e o que o `f32` de lá não
+  guarda fica em `particles.resto`, que vai no save e no hash: a física a 3 km é a da origem. Quem lê ou escreve
+  `particles.pos` não precisa saber disso. Até 128 m da origem as contas são feitas direto nas posições do mundo. No
+  solver (CPU e WGSL), posição só se compara com outra da mesma sala; o que é do mundo (vento, limites, posição publicada
+  para o desenho) soma o centro. Sono, eventos e resposta dos colisores móveis rodam fora desse trecho, no mundo.
 - **Quem muda o resultado da simulação sobe `sim_core::REVISAO_FISICA`**, em qualquer crate, no mesmo
   commit: solver, colisão, nível de detalhe, tudo o que faça a mesma cena com as mesmas entradas dar outro
   estado. O replay a guarda; tocado em outra revisão, ele roda e avisa que pode divergir
   (`ReplayReport::outra_fisica`), no Studio, no MCP e no gRPC. Desenho e desempenho não contam.
+- **Volta do nível reduzido** (`sim_lod::reduced`, `sim_lod::separar`, `sim_lod::volta`): o que estava parado
+  volta exatamente a onde estava; o que andou volta com o mesmo arranjo e, se for líquido, se assenta antes de
+  entrar no mundo. A região sobe logo para o nível ativo com corpos, construções e grãos parados. O resto do
+  material solto é calculado numa tarefa e entra num passo marcado pela quantidade de partículas, de 12 a 24
+  passos depois; se a conta não terminou, a simulação espera. Até lá ele se vê como estava longe
+  (`LodExtension::regioes_voltando`), e quem soma massa conta com ele. O save guarda o resultado da conta.
+  Defeito conhecido: água funda e agitada, com gotas de tamanhos misturados, ainda respinga (até 4,3 m/s no
+  teste, contra 2,6 m/s sem ter ido longe).
+- **Regiões reduzidas avançam numa tarefa**, entre dois passos marcados (`LodPolicy::reduced_every`), e sempre na
+  CPU: motor escolhido pelo relógio só no `Sim` principal. Cada uma simula junto cópias livres da água das
+  vizinhas que está perto da divisa, e a que cruza troca de região (ou entra no `Sim` principal, se a do lado é
+  ativa). Quem mexe numa região no meio do avanço o perde; por isso as soltas só são recolhidas no passo marcado.
+  A nascente conta a água de longe como ocupando a boca dela. O save guarda o avanço em andamento.
 - **Teste de determinismo fixa o motor** com `definir_motor`. A medida usa o relógio, e duas aberturas
   da mesma cena podem escolher motores diferentes.
 - **GPU** (feature `gpu`): um `GpuSolver` por `Sim`, buffers permanentes, envio só do que mudou. A
@@ -111,7 +130,16 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   devolve o buffer de posições (`vec4`: xyz e raio).
 - **Sono** (`SimConfig::sono`): ilhas de partículas ligadas ou em contato dormem depois de
   `tempo_sono` (0,5 s) abaixo de `limiar_sono` (0,03 m/s) e acordam por contato, força, calor, edição ou colisor móvel.
+- **Construção nasce assentada** (`world::assento`): a que se apoia só na própria fundação cede ao peso fora do quadro, no
+  mesmo solver da CPU, e entra já na pose de repouso e dormindo, inteira: mesmas peças, ligações e reações. Ao abrir a
+  cena, isso faz parte da montagem; ao chegar perto, roda numa tarefa e entra num passo marcado (`ATRASO_ASSENTO`).
+  Casas iguais dividem a conta. A que encosta no terreno, rompe ou não para assenta à vista. Quem monta corpo à parte e
+  o entrega parado usa `Sim::continuar_dormindo_juntas`.
+- **Vento e sono**: acima de `VENTO_FORTE_MS` (9 m/s), a estrutura presa ao chão acorda antes do passo em que a rajada chega;
+  a solta, em até 8 passos, e só se o vento empurra alguma partícula dela com mais de 20% do peso.
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
+  Defeito conhecido: numa batida rápida, o corpo pesado atingido com poucos subpassos para no lugar certo, mas balança o
+  dobro do que devia, e perto de 42 m/s tomba (`batida_rapida_nao_tomba_o_muro`, desligado).
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
   (`CampoPosto` sobre um `CampoDistancia`). O líquido que toca um pé
@@ -129,6 +157,12 @@ posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separ
 é igual dos dois lados, e o atrito segue o da sobreposição inteira. Ela acaba quando os corpos se separam, ou junto com
 `POSTA`. Batida comum nunca a ganha e segue como antes.
 
+**Corpo parado na ladeira fica parado.** O atrito com colisores parados age em cada partícula que toca, e o que ele não
+consegue passar à forma rígida é completado no corpo inteiro no fim do subpasso, até o que sobra do atrito estático do
+apoio e sem passar do peso do corpo (`segurar_grupos`, `k_vel_segura`). Abaixo do ângulo de atrito o corpo não desce e dorme; acima, desliza com o
+atrito de cada partícula, e tombar e rolar não mudam. Vale para colisor parado e corpo sem a marca `POSTA`: quem acabou de
+ser posto só é seguro depois que ela acaba. Veículo do `rigid` sem comando segura também o que a gravidade lhe dará no passo.
+
 Limites conhecidos, medidos em 25 e 26/12/2026:
 
 - um colisor criado em cima de um corpo que já existia não marca o corpo;
@@ -145,7 +179,14 @@ Limites conhecidos, medidos em 25 e 26/12/2026:
   passa de 0,1 mm;
 - num subpasso, pelo mesmo motivo, CPU e GPU podem diferir 0,96 m/s numa partícula e 0,0008 m/s no giro do corpo, dentro
   do que a CPU difere dela mesma (3 e 0,006 m/s); a velocidade média difere menos de 0,0001;
-- parado numa rampa de 20 graus com atrito 1, um corpo desce 126 mm em 3 s com 4 subpassos e 23 com 24, com ou sem marca.
+- parado numa ladeira que o atrito segura, um corpo rígido acordado ainda desce até 0,8 mm por segundo com 4 subpassos; com o
+  sono ligado ele dorme em menos de 1 s. Folha solta que balança pode manter acordada a árvore caída.
+
+**Água rasa.** A camada de gotas encostada em algo sólido por baixo se mantém junta (`FILM_PULL`, até `FILM_REST` contatos)
+e freia nele como uma lâmina, em vez de virar gotas soltas que correm para longe: uma parte por `v²` (`FILM_DRAG`) e uma
+viscosa (`FILM_FRICTION`), proporcional a `v / H²`. `H` é a altura da água ali, medida pela pressão, e por isso a viscosa
+some em água funda. Vale para líquido sem limite de escoamento nem elasticidade; a lama tem a coesão dela. A água que
+desaba fecha a poça. Limite conhecido: a partir de umas 500 gotas de 5 cm num bloco alto, ela ainda pode fechar em anel.
 
 **Batida em água.** Quem bate a mais de `wake_speed` numa gota que dorme passa por ela naquele passo e a acorda; ela
 responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
@@ -429,7 +470,8 @@ Ao fim de cada passo a simulação publica um `Arc<QuadroMundo>` (`world::quadro
 | Versão atual | Formatos |
 | --- | --- |
 | 1 | manifesto, material, composto, regras, corpo, gerador, UI, controles, música, `*.visual.ron`, procedência, partida, pacote, contêiner do snapshot, memória compartilhada |
-| 2 | cena e prefab, replay, simulação (`SIM_FORMAT_VERSION`), `ParticleAsset` |
+| 2 | cena e prefab, replay, `ParticleAsset` |
+| 4 | simulação (`SIM_FORMAT_VERSION`; abre desde a 2) |
 | 3 | modelo em cache (`visual::VERSAO_FORMATO`) |
 
 Cenas e prefabs antigos são migrados na leitura. Snapshots de outra versão da simulação e replays do

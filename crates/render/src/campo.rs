@@ -86,6 +86,14 @@ impl<'a> Perto<'a> {
         Self { forma, min, max }
     }
 
+    /// Terreno ou plano: por dentro dele não se chega a outro lado.
+    fn e_chao(&self) -> bool {
+        matches!(
+            self.forma,
+            Collider::Heightfield(_) | Collider::Plane { .. }
+        )
+    }
+
     /// Com certeza a mais de `margem` do ponto.
     fn longe(&self, p: Vec3, margem: f32) -> bool {
         let m = Vec3::splat(margem);
@@ -171,9 +179,51 @@ struct Grade {
     primeira: [i32; 3],
     origem: Vec3,
     cell: f32,
+    /// Colunas que a malha pedida usa; `None` = todas.
+    usadas: Option<Usadas>,
+}
+
+/// Com a água saindo por coluna, o campo só desenha uma faixa dela.
+struct Usadas {
+    /// Onde o valor final aparece na malha ou na normal.
+    fim: Vec<bool>,
+    /// E tudo o que essas colunas ainda olham em volta.
+    meio: Vec<bool>,
+}
+
+/// Colunas em volta das desenhadas de que sai o valor final (canto, normal, filme na parede) e o que ele olha em
+/// volta (nivelamento e beira).
+const VOLTA_FIM: usize = 3;
+const VOLTA_MEIO: usize = 8;
+
+/// Cresce o conjunto `n` colunas para cada lado.
+fn crescer(v: &[bool], nx: usize, nz: usize, n: usize) -> Vec<bool> {
+    let mut a = vec![false; v.len()];
+    for z in 0..nz {
+        for x in (0..nx).filter(|x| v[z * nx + x]) {
+            a[z * nx + x.saturating_sub(n)..z * nx + (x + n + 1).min(nx)].fill(true);
+        }
+    }
+    let mut b = vec![false; v.len()];
+    for z in 0..nz {
+        for y in z.saturating_sub(n)..(z + n + 1).min(nz) {
+            for x in 0..nx {
+                b[y * nx + x] |= a[z * nx + x];
+            }
+        }
+    }
+    b
 }
 
 impl Grade {
+    fn no_fim(&self, i: usize) -> bool {
+        self.usadas.as_ref().is_none_or(|u| u.fim[i])
+    }
+
+    fn no_meio(&self, i: usize) -> bool {
+        self.usadas.as_ref().is_none_or(|u| u.meio[i])
+    }
+
     fn em(&self, x: usize, y: usize, z: usize) -> usize {
         (z * self.n[1] + y) * self.n[0] + x
     }
@@ -256,6 +306,10 @@ fn miolos(g: &Grade, pontos: &[Amostra], soma: &[f32], dens: &mut [f32], solidos
     let [nx, ny, nz] = g.n;
     let mut miolo = vec![0f32; dens.len()];
     for a in pontos.iter().filter(|a| a.p.is_finite()) {
+        let q = ((a.p - g.origem) / g.cell).round().max(Vec3::ZERO);
+        if !g.no_meio((q.z as usize).min(nz - 1) * nx + (q.x as usize).min(nx - 1)) {
+            continue;
+        }
         let r = a.r.max(1e-5);
         // no meio das outras quem dá a forma é a soma: o miolo só deixaria a água com bolinhas
         let vizinhanca = g.ler(soma, a.p);
@@ -285,6 +339,7 @@ fn miolos(g: &Grade, pontos: &[Amostra], soma: &[f32], dens: &mut [f32], solidos
                 Some(_) => (solidos.iter().filter(|s| !s.longe(a.p, 4.5 * r))).collect(),
                 None => Vec::new(),
             };
+            let so_chao = g.usadas.is_some() && em_volta.iter().all(|s| s.e_chao());
             let largo = 1.9 * r;
             let longo = a.fio.length();
             // o fio afina para guardar o volume
@@ -314,7 +369,8 @@ fn miolos(g: &Grade, pontos: &[Amostra], soma: &[f32], dens: &mut [f32], solidos
                             let e = lado.hypot(sobe);
                             // a mancha entra no sólido, mas não sai do outro lado de uma parede fina
                             if e >= 1.8
-                                || ((acima < -0.25 * g.cell || em_volta.len() > 1)
+                                || (!so_chao
+                                    && (acima < -0.25 * g.cell || em_volta.len() > 1)
                                     && do_outro_lado(&em_volta, a.p, d, g.cell))
                             {
                                 continue;
@@ -385,7 +441,7 @@ fn encostar(g: &Grade, dens: &mut [f32], solidos: &[Perto<'_>], h: f32) {
                 let solidos = &da_linha[..];
                 for ix in 0..nx {
                     let i = g.em(ix, iy, iz);
-                    if cru[i] <= 0.0 {
+                    if cru[i] <= 0.0 || !g.no_meio(iz * nx + ix) {
                         continue;
                     }
                     let x = g.ponto(ix, iy, iz);
@@ -412,12 +468,16 @@ fn encostar(g: &Grade, dens: &mut [f32], solidos: &[Perto<'_>], h: f32) {
                             (solidos.iter().copied())
                                 .filter(|s| !s.longe(x, h * 0.6 + g.cell + 2.0 * passo)),
                         );
-                        if do_ponto.iter().filter(|s| !s.longe(x, h * 0.6)).any(|s| {
-                            // cada um dos que estão perto: junto do pé de uma parede o mais perto é o piso
-                            let (d, n) = s.signed_distance(x);
-                            d < h * 0.6
-                                && atravessa(g, &cru, [ix, iy, iz], x, (d, n), &do_ponto, passo)
-                        }) {
+                        // com as colunas, o chão sozinho dispensa a marcha
+                        let so_chao = g.usadas.is_some() && do_ponto.iter().all(Perto::e_chao);
+                        if !so_chao
+                            && do_ponto.iter().filter(|s| !s.longe(x, h * 0.6)).any(|s| {
+                                // cada um dos que estão perto: junto do pé de uma parede o mais perto é o piso
+                                let (d, n) = s.signed_distance(x);
+                                d < h * 0.6
+                                    && atravessa(g, &cru, [ix, iy, iz], x, (d, n), &do_ponto, passo)
+                            })
+                        {
                             // o material está do outro lado de uma parede fina
                             fatia[i - iz * nx * ny] = 0.0;
                         }
@@ -537,6 +597,7 @@ fn grade_da_caixa(
         primeira: std::array::from_fn(|e| c0[e] as i32 - folga[e] as i32),
         origem: (c0 - Vec3::from_array(folga.map(|f| f as f32))) * cell,
         cell,
+        usadas: None,
     })
 }
 
@@ -752,10 +813,21 @@ pub(crate) fn campo_do_liquido(
 ) -> Option<Campo> {
     let h = params.kernel_radius.max(1e-4);
     // na vertical, o piso da camada rasa tem de caber na grade
-    let folga = [FOLGA_BEIRA; 3];
+    let mut folga = [FOLGA_BEIRA; 3];
+    if colunas.is_some() {
+        // o alcance já desce até o piso, e quem olha longe em volta só olha na horizontal
+        folga[1] = FOLGA_CELULAS;
+    }
     let maior = pontos.iter().map(|a| a.r).fold(0.0, f32::max);
     let alcance = (h + params.cell_size * RASO as f32).max(ESPALHA * maior + params.cell_size);
-    let g = grade_da_caixa(pontos, params, min, max, alcance, folga)?;
+    let mut g = grade_da_caixa(pontos, params, min, max, alcance, folga)?;
+    if let Some(c) = colunas {
+        let (nx, nz) = (g.n[0], g.n[2]);
+        let campo = c.do_campo(g.primeira[0], g.primeira[2], nx, nz);
+        let fim = crescer(&campo, nx, nz, VOLTA_FIM);
+        let meio = crescer(&fim, nx, nz, VOLTA_MEIO);
+        g.usadas = Some(Usadas { fim, meio });
+    }
     let soma = somar(&g, pontos, h);
     let mut dens = soma.clone();
     let vizinhos = solidos_da_grade(&g, solidos, h);
@@ -771,6 +843,28 @@ pub(crate) fn campo_do_liquido(
     }
     let so = colunas.map(|c| c.deitar_no_campo(&g, &mut dens, params.iso));
     Some(Campo { g, dens, folga, so })
+}
+
+/// Malha de uma gota longe de todo o resto: a mesma forma que ela teria no campo.
+pub(crate) fn malha_da_gota(a: &Amostra, params: &SurfaceParams) -> (Vec<SurfaceVertex>, Vec<u32>) {
+    /// Além de qualquer célula do mundo.
+    const TUDO: i32 = 1 << 28;
+    let folga = [FOLGA_CELULAS; 3];
+    let (pontos, longe) = (std::slice::from_ref(a), Vec3::splat(f32::MAX));
+    let Some(g) = grade_da_caixa(pontos, params, -longe, longe, 1.8 * a.r, folga) else {
+        return Default::default();
+    };
+    let soma = somar(&g, pontos, params.kernel_radius.max(1e-4));
+    let mut dens = soma.clone();
+    miolos(&g, pontos, &soma, &mut dens, &[]);
+    nivelar(&g, &mut dens);
+    let campo = Campo {
+        g,
+        dens,
+        folga,
+        so: None,
+    };
+    campo.malha([-TUDO; 3], [TUDO; 3], params)
 }
 
 /// Raio em que a água rasa de uma partícula se espalha no piso, em raios dela.
@@ -1082,7 +1176,9 @@ fn espalhar(
                             let (a, b) = (fino(a), fino(b));
                             let meio = a + (b - a) * k.fract();
                             // junto de uma quina, ou por pouco: a conta certa
-                            if (a - b).abs() > g.cell || (meio - l).abs() < 0.3 * g.cell {
+                            if g.usadas.is_none()
+                                && ((a - b).abs() > g.cell || (meio - l).abs() < 0.3 * g.cell)
+                            {
                                 livre(-d.with_y(0.0) / l, l)
                             } else {
                                 meio
@@ -1142,7 +1238,11 @@ fn espalhar(
     };
     let filme: Vec<Option<([f32; 3], f32)>> = (somas.par_iter().enumerate())
         .with_min_len(nx)
-        .map(|(i, s)| (s.rala > 0.0).then(|| coluna(i, *s)).flatten())
+        .map(|(i, s)| {
+            (s.rala > 0.0 && g.no_fim(i))
+                .then(|| coluna(i, *s))
+                .flatten()
+        })
         .collect();
     for (i, f) in filme.iter().enumerate() {
         if let Some((f, teto)) = *f {
@@ -1494,7 +1594,7 @@ fn rasar(g: &Grade, dens: &mut [f32], solidos: &[Perto<'_>], iso: f32, lama: &[b
             let i = coluna(x, z);
             let fenda = fendas[i];
             let w = volta[i];
-            if w <= 0.0 || (w > 0.995 && !fenda) {
+            if !g.no_fim(i) || w <= 0.0 || (w > 0.995 && !fenda) {
                 continue;
             }
             // gota ou filete não tem miolo cheio: o meio dele guarda a altura, só a beira afina
@@ -2409,6 +2509,7 @@ mod tests {
             primeira: [-15, -5, -15],
             origem: Vec3::new(-15.0, -5.0, -15.0) * cell,
             cell,
+            usadas: None,
         };
         let mut d = vec![0.0; g.n.iter().product()];
         for z in 0..31 {

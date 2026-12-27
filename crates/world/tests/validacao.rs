@@ -137,3 +137,56 @@ fn folga_grande_no_chao_e_avisada() {
         assert_eq!(gerador(tipo, y), n, "{tipo} a {y} m");
     }
 }
+
+/// Gerador que o mundo recusaria só ao abrir a cena: o erro sai já no `validar`.
+fn erros_do_gerador(tipo: &str, params: &[(&str, Value)]) -> Vec<String> {
+    let mut c: Scene = Scene::new("g", Dim::D3);
+    c.entidades.push(SceneEntity::new(
+        "g",
+        EntityKind::Gerador {
+            tipo: tipo.into(),
+            params: Value::Map(
+                (params.iter())
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect(),
+            ),
+        },
+    ));
+    let texto = c.to_ron_string().expect("ron");
+    validate_scene(&c, Some(&texto), &mut ValidationContext::new("g.scene.ron"))
+        .into_iter()
+        .filter(|d| d.is_error())
+        .map(|d| format!("{}: {}", d.codigo, d.mensagem))
+        .collect()
+}
+
+#[test]
+fn coqueiro_so_vale_como_cenario() {
+    let especie = |e: &str| [("especie", Value::from(e))];
+    let e = erros_do_gerador("arvore", &especie("Coqueiro"));
+    assert!(
+        e.len() == 1 && e[0].starts_with("gerador-especie") && e[0].contains("arvore_cenario"),
+        "{e:?}"
+    );
+    assert!(erros_do_gerador("arvore_cenario", &especie("Coqueiro")).is_empty());
+    assert!(erros_do_gerador("arvore", &especie("Betula")).is_empty());
+}
+
+#[test]
+fn mata_com_valor_impossivel_e_erro() {
+    for (campo, valor) in [
+        ("densidade", Value::Float(9000.0)),
+        ("escala", Value::Text("x".into())),
+    ] {
+        let e = erros_do_gerador("mata", &[(campo, valor)]);
+        assert!(e.len() == 1 && e[0].starts_with("gerador-mata"), "{e:?}");
+    }
+    assert!(erros_do_gerador("mata", &[("densidade", Value::Float(80.0))]).is_empty());
+}
+
+#[test]
+fn agua_de_cenario_sem_forma_e_erro() {
+    let e = erros_do_gerador("agua_cenario", &[]);
+    assert!(e.len() == 1 && e[0].starts_with("gerador-forma"), "{e:?}");
+    assert!(erros_do_gerador("agua_cenario", &[("raio", Value::Float(30.0))]).is_empty());
+}

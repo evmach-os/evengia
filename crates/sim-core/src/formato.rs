@@ -48,6 +48,19 @@ where
     }
 }
 
+/// Campo que nasceu na versão 4: num estado anterior, o valor padrão.
+pub(crate) fn novo_na_4<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    if versao_lida() < 4 {
+        Ok(T::default())
+    } else {
+        T::deserialize(d)
+    }
+}
+
 /// Matriz que nasceu na versão 3: num estado anterior, zero (o padrão do tipo é a identidade).
 pub(crate) fn matriz_nova_na_3<'de, D: Deserializer<'de>>(d: D) -> Result<Mat3, D::Error> {
     if versao_lida() < 3 {

@@ -56,6 +56,9 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
     var h_volta = 0.0;
     var w_volta = 1.0;
     if (escoamento > 0.0) { h_volta = coluna(i, h, g); }
+    // coluna de água em volta (contact.rs)
+    var col_filme = coluna(i, h, g);
+    var peso_filme = 1.0;
     var dv_adesao = vec3<f32>(0.0);
     var dv_camada = vec3<f32>(0.0);
     var segura = 0.0;
@@ -81,6 +84,8 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
                 if (dist2 < hk * hk) {
                     let peso = poly6(dist2, hk) / s_i;
                     xsph = xsph + (vnew(j) - vi) * peso;
+                    col_filme = col_filme + coluna(j, h, g) * peso;
+                    peso_filme = peso_filme + peso;
                     if (escoamento > 0.0) {
                         // Bingham entre camadas (contact.rs)
                         let rs = ri + rj;
@@ -189,6 +194,7 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
         for (var k = 0u; k < P.n_colliders + P.extra.x; k = k + 1u) {
             let movel = k >= P.n_colliders;
             var c = cols[k];
+            if (c.sala != pd[i].sala) { continue; }
             var vs = vec3<f32>(0.0);
             let t1 = ctrl.t + h;
             if (movel) {
@@ -201,7 +207,16 @@ fn k_vel_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let n = s.yzw;
             if (liquid_i && s.x < ri * (1.0 + ADHESION_RANGE)) {
                 no_solido = true;
-                let tau = max(mi.adhesion * mat_of(c.material).wettability, escoamento);
+                var tau = max(mi.adhesion * mat_of(c.material).wettability, escoamento);
+                if (escoamento <= 0.0) {
+                    // atrito da água rasa no chão que ela molha (contact.rs)
+                    let raso = clamp((1.0 - density[i]) / LIQUID_SURFACE_DENSITY, 0.0, 1.0);
+                    let u = length(vi - vs);
+                    let apoio = max(-dot(n, P.gravity.xyz) / max(length(P.gravity.xyz), 1e-6), 0.0);
+                    let fina = 2.0 * ri / (2.0 * ri + col_filme / peso_filme);
+                    let viscoso = FILM_FRICTION * 2.0 * ri * fina * fina;
+                    tau = tau + mi.density * apoio * u * (FILM_DRAG * raso * u + viscoso);
+                }
                 if (tau > 0.0) {
                     let rel = vi + dv - vs;
                     let u = rel - n * min(dot(rel, n), 0.0);

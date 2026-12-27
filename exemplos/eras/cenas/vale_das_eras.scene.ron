@@ -134,7 +134,7 @@
             nome: "Visitante",
             transform: (translation: (0.0, 10.0, 6.0)),
             tags: ["jogador"],
-            kind: Modelo((caminho: "assets/explorador.glb", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.0, corrida: 6.0)), animacao: Some((inicial: "parado")))),
+            kind: Modelo((caminho: "assets/pessoas/visitante.gltf", personagem: Some((altura: 1.75, raio: 0.3, velocidade: 3.0, corrida: 6.0)), animacao: Some((inicial: "parado")))),
         ),
         (
             id: "cam_visitante",

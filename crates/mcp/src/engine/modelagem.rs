@@ -387,7 +387,7 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
             "gerador_criar",
             G,
             "Criar gerador procedural",
-            "Gerador pelo tipo: `plano` (material, altura), `caixa_estatica` (meia, material), `bloco` (tamanho, material), `agua` (lago, rio, caixa), `mapa_alturas`, `terreno`, `arvore`, `rocha`, `sdf`, `spec`, `arquivo`. Parâmetros: `guia` `formatos 4.5`.",
+            "Tipo: `plano` (material, altura), `caixa_estatica` (meia, material), `bloco` (tamanho, material), `agua` (lago, rio, caixa), `agua_cenario`, `mapa_alturas`, `terreno`, `arvore`, `arvore_cenario`, `mata`, `rocha`, `sdf`, `spec`, `arquivo`. Parâmetros: `guia` `formatos 4.5`.",
             objeto(
                 props_comuns(
                     json!({

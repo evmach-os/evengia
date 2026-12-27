@@ -7,6 +7,8 @@
 //! - **Distância**: os cartões têm uma ordem de saída; o shader encolhe os que saem e aumenta os que ficam, e
 //!   a malha só troca por uma menor depois que os que faltam nela já sumiram.
 
+pub(super) mod coqueiro;
+
 use super::fnv;
 use crate::extract::geometria::hash01;
 use crate::scene::{Juntas, Pose, VisualMesh, VisualMeshKind, VisualVertex};
@@ -20,6 +22,9 @@ use std::sync::Arc;
 
 /// Ordens de saída guardadas em cada nível da copa.
 const CORTES: [f32; 5] = [1.0, 0.6, 0.35, 0.2, 0.1];
+
+/// Quantos níveis, no máximo, uma árvore pode descer quando o orçamento aperta.
+pub(super) const MAIS_SIMPLES: usize = CORTES.len() - 1;
 
 /// Distâncias de troca da madeira, m. Na troca, o que muda tem menos de um pixel.
 const MADEIRA: [f32; 2] = [14.0, 45.0];
@@ -48,6 +53,68 @@ fn nivel_da_copa(d: f32) -> usize {
 fn nivel_da_madeira(d: f32) -> usize {
     MADEIRA.iter().filter(|&&m| d > m).count()
 }
+
+/// Numa mata, além disto a copa rareia mais depressa, m: são centenas de árvores por tela.
+const NA_MATA: f32 = 25.0;
+
+/// Cartões que sobram numa árvore da mata vista de muito longe.
+const CARTOES_MIN: f32 = 28.0;
+
+/// Fração dos cartões de uma árvore da mata a esta distância. A mesma conta de `fracao_na_mata` em `arvore.wgsl`.
+fn fracao_na_mata(d: f32, piso: f32) -> f32 {
+    let f = fracao_da_copa(d.min(NA_MATA)) * (NA_MATA / d.max(NA_MATA)).powf(1.55);
+    // o piso cai pela metade de 500 m a 1 km: lá a árvore já tem poucos pixels
+    f.max(piso * (500.0 / d.max(500.0)).max(0.5))
+}
+
+/// Forma de uma mata: as malhas da árvore e as mais ralas, para longe.
+pub(super) struct NaMata {
+    madeira: [Arc<VisualMesh>; 3],
+    /// Só o tronco e as pernadas, em poucos lados.
+    tronco: Arc<VisualMesh>,
+    /// A copa inteira. Os cartões vêm na ordem de saída: de longe só o começo é desenhado.
+    pub copa: Arc<VisualMesh>,
+    pub limites: Aabb,
+    /// Maior distância do tronco à ponta da copa, m.
+    pub raio: f32,
+    /// Menor fração dos cartões que aparece.
+    pub piso: f32,
+    /// Quanto um cartão pode crescer.
+    pub cresce: f32,
+}
+
+impl NaMata {
+    /// Além disto o tronco tem menos de um pixel, m.
+    const SEM_TRONCO: f32 = 380.0;
+
+    /// Quantos índices da copa pedir a esta distância: os cartões que o shader mostra, em degraus de um oitavo.
+    pub(super) fn cartoes(&self, d: f32) -> u32 {
+        let todos = self.copa.indices().len() as u32 / 6;
+        // o shader mede até cada ramo, aqui até a caixa: a folga cobre a diferença
+        let precisa = fracao_na_mata((d - 1.5).max(0.0), self.piso) * 1.3;
+        let degrau = precisa.min(1.0).log(0.88).floor();
+        let n = (todos as f32 * 0.88f32.powf(degrau)).ceil() as u32 + 1;
+        n.min(todos) * 6
+    }
+
+    /// Todas as malhas, para subirem à placa antes de alguém chegar perto.
+    pub(super) fn todas(&self) -> impl Iterator<Item = &Arc<VisualMesh>> {
+        self.madeira.iter().chain([&self.tronco, &self.copa])
+    }
+
+    pub(super) fn tronco(&self, d: f32) -> Option<&Arc<VisualMesh>> {
+        if d > Self::SEM_TRONCO {
+            None
+        } else if d > UMA_LINHA {
+            Some(&self.tronco)
+        } else {
+            Some(&self.madeira[nivel_da_madeira(d)])
+        }
+    }
+}
+
+/// Além disto o tronco e os galhos são poucos pixels, m.
+const UMA_LINHA: f32 = 80.0;
 
 /// Segmento no desenho.
 struct Segmento {
@@ -81,6 +148,8 @@ impl Segmento {
 pub(super) struct Arvore {
     madeira: [Arc<VisualMesh>; 3],
     copa: Vec<Arc<VisualMesh>>,
+    /// Tronco e pernadas grossas em poucos lados, para a mata ao longe.
+    vara: Arc<VisualMesh>,
     segmentos: Vec<Segmento>,
     /// Partícula de folha, segmento que a leva e multiplicador da cor.
     folhas: Vec<(u32, u32, Vec3)>,
@@ -124,7 +193,8 @@ fn jeito(e: TreeSpecies) -> Jeito {
             cartao: 0.33,
             arco: 0.03,
         },
-        TreeSpecies::Betula => Jeito {
+        // o coqueiro não passa por aqui: tem montagem própria
+        TreeSpecies::Betula | TreeSpecies::Coqueiro => Jeito {
             camada: 2,
             pe: 0.35,
             casca: [v(6.2, 10.4, 18.0), v(6.4, 10.8, 18.8), v(1.6, 1.6, 2.1)],
@@ -422,6 +492,21 @@ struct Broto {
     folha: u32,
 }
 
+/// Sorteio do desenho: cada lugar tem a sua árvore, mesmo com a mesma semente.
+fn semente_de(seed: u64, pe: Vec3) -> u64 {
+    let mut semente = 0xcbf2_9ce4_8422_2325u64;
+    for v in [seed, pe.x.to_bits().into(), pe.z.to_bits().into()] {
+        fnv(&mut semente, v);
+    }
+    semente
+}
+
+/// Multiplicador da cor da copa: nenhuma árvore tem o verde da vizinha.
+fn tom_da_copa(semente: u64) -> Vec3 {
+    let h = |k| hash01(semente as u32, k) - 0.5;
+    Vec3::new(1.0 + 0.3 * h(1), 1.0 + 0.16 * h(2), 1.0 + 0.2 * h(3)) * (1.0 + 0.16 * h(4))
+}
+
 /// Monta a árvore de uma definição.
 pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Option<Arvore> {
     crate::gpu::arvores::preparar();
@@ -433,14 +518,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let repouso: Vec<Vec3> = t.asset.particles.iter().map(|q| xf.apply(q.pos)).collect();
     let passo = t.spacing * escala;
     let jeito = jeito(p.especie);
-    let mut semente = 0xcbf2_9ce4_8422_2325u64;
-    for v in [
-        p.seed,
-        xf.translation.x.to_bits().into(),
-        xf.translation.z.to_bits().into(),
-    ] {
-        fnv(&mut semente, v);
-    }
+    let semente = semente_de(p.seed, xf.translation);
     let galhos = galhos_de(&vis, xf, escala);
     let tronco = galhos.first()?;
     let chao = tronco.pontos[0].y;
@@ -522,10 +600,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             .collect();
         let meios: Vec<Vec3> = segmentos.iter().map(|s| (s.a + s.b) * 0.5).collect();
         let perto_seg = Perto::nova(&meios, 0..total as u32, (0.4 * escala).max(passo * 2.0));
-        let tom_arvore = {
-            let h = |k| hash01(semente as u32, k) - 0.5;
-            Vec3::new(1.0 + 0.3 * h(1), 1.0 + 0.16 * h(2), 1.0 + 0.2 * h(3)) * (1.0 + 0.16 * h(4))
-        };
+        let tom_arvore = tom_da_copa(semente);
         let cor = if p.material_folha.is_none() {
             jeito.folha
         } else {
@@ -619,6 +694,26 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         }
         m.pronta(VisualMeshKind::Tronco)
     });
+    let mut vara = Massa::default();
+    let grosso = tronco.raios[0] * 0.3;
+    for g in (galhos.iter().chain(&extras)).filter(|g| g.ordem == 0 || g.raios[0] > grosso) {
+        Tubo {
+            pontos: &g.pontos,
+            raios: &g.raios,
+            segs: &g.segs,
+            tronco: false,
+            arco: 0.0,
+            pe: 0.0,
+            camada: jeito.camada,
+            semente: 0,
+            lados: 3,
+            aneis: 1,
+            chao,
+            alto,
+        }
+        .montar(&mut vara);
+    }
+    let vara = vara.pronta(VisualMeshKind::Tronco);
     let mut limites = Aabb::EMPTY;
     for m in std::iter::once(&madeira[0]).chain(copa.first()) {
         if let Some(b) = m.limites() {
@@ -629,6 +724,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     Some(Arvore {
         madeira,
         copa,
+        vara,
         segmentos,
         folhas,
         materiais: [
@@ -768,7 +864,7 @@ fn brotar(
     let densidade = match especie {
         TreeSpecies::Carvalho => 13.0,
         TreeSpecies::Pinheiro => 21.0,
-        TreeSpecies::Betula => 12.0,
+        TreeSpecies::Betula | TreeSpecies::Coqueiro => 12.0,
     };
     // galho comprido de árvore adulta: brotos maiores, não mais brotos
     let porte = (alto / 5.0).sqrt().clamp(0.25, 1.4);
@@ -827,7 +923,7 @@ fn brotar(
                             )
                         }
                     }
-                    TreeSpecies::Betula => (
+                    TreeSpecies::Betula | TreeSpecies::Coqueiro => (
                         // raminhos finos e compridos que pendem
                         d * 0.3 + fora * 0.45 - Vec3::Y * g.range_f32(0.6, 1.4),
                         g.range_f32(0.28, 0.62),
@@ -941,7 +1037,7 @@ fn encartar(
                     let q = Quat::from_axis_angle(s, k as f32 * 1.2 + g.range_f32(-0.4, 0.4));
                     (s, q * lado0)
                 }
-                TreeSpecies::Betula => {
+                TreeSpecies::Betula | TreeSpecies::Coqueiro => {
                     let s = (b.dir * 0.6 - Vec3::Y * 0.6 + vira * 0.3).normalize_or(-Vec3::Y);
                     (s, Vec3::new(g.normal(), 0.25, g.normal()))
                 }
@@ -1058,7 +1154,89 @@ pub(super) struct Poses {
 impl Arvore {
     /// Malhas para uma câmera a `d` metros: madeira e copa.
     pub(super) fn malhas(&self, d: f32) -> impl Iterator<Item = &Arc<VisualMesh>> {
-        std::iter::once(&self.madeira[nivel_da_madeira(d)]).chain(self.copa.get(nivel_da_copa(d)))
+        self.malhas_simples(d, 0)
+    }
+
+    /// As de [`Self::malhas`], `menos` níveis mais simples (até [`MAIS_SIMPLES`]).
+    pub(super) fn malhas_simples(
+        &self,
+        d: f32,
+        menos: usize,
+    ) -> impl Iterator<Item = &Arc<VisualMesh>> {
+        let madeira = (nivel_da_madeira(d) + menos).min(MADEIRA.len());
+        let copa = (nivel_da_copa(d) + menos).min(MAIS_SIMPLES);
+        std::iter::once(&self.madeira[madeira]).chain(self.copa.get(copa))
+    }
+
+    /// Fração dos cartões que a malha simplificada tem inteira: vai na pose (`params.w`), e o shader aumenta
+    /// os que sobram para a copa não ralear.
+    pub(super) fn teto_da_copa(d: f32, menos: usize) -> f32 {
+        CORTES[(nivel_da_copa(d) + menos).min(MAIS_SIMPLES)] / 1.3
+    }
+
+    /// A forma para muitas árvores iguais: a aparência das `poses` (as de [`Self::paradas`]) vai para os
+    /// vértices, e cada árvore da cena é uma pose para a madeira e outra para a copa.
+    pub(super) fn partilhada(mut self, poses: &[Pose]) -> Self {
+        let assar = |m: &Arc<VisualMesh>| {
+            let mut v = m.vertices().to_vec();
+            for (v, j) in v.iter_mut().zip(m.juntas()) {
+                let p = &poses[j.juntas[0] as usize];
+                for (c, k) in v.color.iter_mut().zip(p.cor).take(3) {
+                    *c *= k;
+                }
+                v.params[0] *= p.params[0];
+            }
+            Arc::new(VisualMesh::nova(
+                m.kind(),
+                v,
+                Vec::new(),
+                m.indices().to_vec(),
+            ))
+        };
+        self.madeira = std::array::from_fn(|n| assar(&self.madeira[n]));
+        self.copa = self.copa.iter().map(assar).collect();
+        self.vara = assar(&self.vara);
+        self.segmentos = Vec::new();
+        self.folhas = Vec::new();
+        self.repouso = Vec::new();
+        self
+    }
+
+    /// Malhas de uma forma [`Self::partilhada`] para uma mata (`None` = sem copa).
+    pub(super) fn na_mata(&self) -> Option<NaMata> {
+        let cheia = self.copa.first()?;
+        let v = cheia.vertices();
+        let quantos = (v.len() / 4) as f32;
+        let piso = (CARTOES_MIN / quantos).min(1.0);
+        // a silhueta da copa e o lado médio dos cartões: poucos e grandes têm de cobrir a mesma área
+        let b = self.limites;
+        let raio = v
+            .iter()
+            .fold(0.0f32, |r, v| r.max(v.position[0].hypot(v.position[2])));
+        let baixo = v.iter().fold(f32::INFINITY, |y, v| y.min(v.position[1]));
+        let silhueta = 1.6 * raio * (b.max.y - baixo).max(0.2);
+        let area = (v.as_chunks::<4>().0.iter())
+            .map(|c| {
+                let p = |k: usize| Vec3::from_array(c[k].position);
+                p(0).distance(p(1)) * p(1).distance(p(2))
+            })
+            .sum::<f32>()
+            / quantos;
+        let cresce = (2.6 * silhueta / (piso * quantos * area)).sqrt().max(1.0);
+        Some(NaMata {
+            madeira: self.madeira.clone(),
+            tronco: self.vara.clone(),
+            copa: cheia.clone(),
+            limites: self.limites(),
+            raio: raio + 0.5,
+            piso,
+            cresce,
+        })
+    }
+
+    /// Cor da copa de uma árvore partilhada plantada em `pe`, sobre a da forma montada na origem.
+    pub(super) fn tom_no_lugar(seed: u64, pe: Vec3) -> Vec3 {
+        tom_da_copa(semente_de(seed, pe)) / tom_da_copa(semente_de(seed, Vec3::ZERO))
     }
 
     /// Partículas de que as poses dependem.
@@ -1071,8 +1249,10 @@ impl Arvore {
         self.folhas.len()
     }
 
-    pub(super) fn vertices(&self, d: f32) -> usize {
-        self.malhas(d).map(|m| m.vertices().len()).sum()
+    pub(super) fn vertices(&self, d: f32, menos: usize) -> usize {
+        (self.malhas_simples(d, menos))
+            .map(|m| m.vertices().len())
+            .sum()
     }
 
     pub(super) fn limites(&self) -> Aabb {
@@ -1320,6 +1500,29 @@ mod testes {
         }
     }
 
+    /// Na mata também: a malha de cada distância tem todo cartão que o shader ainda mostra.
+    #[test]
+    fn na_mata_a_troca_nao_tira_cartao_visivel() {
+        let a = arvore(TreeSpecies::Betula);
+        let poses = a.paradas(|p, _| p, Vec3::ONE);
+        let m = a.partilhada(&poses).na_mata().expect("mata");
+        assert!(m.cresce > 1.0, "{}", m.cresce);
+        let todos = m.copa.vertices().len() / 4;
+        for k in 0..8000 {
+            let d = k as f32 * 0.5;
+            let n = m.cartoes(d) as usize / 6;
+            // o último que o shader ainda mostra
+            let f = fracao_na_mata(d, m.piso);
+            let mostra = ((f * 1.3).min(1.0) * todos as f32) as usize;
+            assert!(n >= mostra, "a {d} m: {n} de {mostra}");
+            assert!(
+                d < 20.0 || n < mostra * 5 / 4 + 40,
+                "a {d} m sobram: {n} de {mostra}"
+            );
+        }
+        assert!(m.cartoes(3000.0) / 6 < 60, "{}", m.cartoes(3000.0));
+    }
+
     /// A área da copa quase não muda com a distância.
     #[test]
     fn copa_nao_some_ao_longe() {
@@ -1521,6 +1724,93 @@ mod testes {
             }
         }
         out
+    }
+
+    /// A árvore de cenário tem as mesmas malhas da `arvore`, e o corpo do tronco dela não aparece.
+    #[test]
+    fn a_de_cenario_tem_a_mesma_forma() {
+        use world::{EntityKind, Scene, SceneEntity, Value, World, WorldOptions};
+        let p = com_passo(TreeSpecies::Pinheiro, 0.1);
+        let opts = crate::ExtractOptions {
+            camera_position: Some(Vec3::new(2.0, 1.5, 4.0)),
+            esperar: true,
+            static_geometry: true,
+            // mesmo com o que está longe desligado
+            outside_active_area: false,
+            ..Default::default()
+        };
+        let cena = |tipo: &str| {
+            let mut c: Scene = Scene::new("cenario", sim_core::Dim::D3);
+            c.entidades = vec![SceneEntity::new(
+                "a",
+                EntityKind::Gerador {
+                    tipo: tipo.into(),
+                    params: Value::from_serialize(&p).expect("parâmetros"),
+                },
+            )];
+            let w: World = World::from_scene(c, WorldOptions::default()).expect("mundo");
+            let mut cache = crate::ExtractCache::new();
+            crate::extract_scene(&w, &opts, &mut cache);
+            crate::extract_scene(&w, &opts, &mut cache)
+        };
+        let (viva, de_cenario) = (cena("arvore"), cena(world::build::ARVORE_CENARIO));
+        assert_eq!(viva.objetos.len(), 2, "madeira e copa");
+        assert_eq!(de_cenario.objetos.len(), 2, "madeira e copa");
+        for (a, b) in viva.objetos.iter().zip(&de_cenario.objetos) {
+            assert_eq!(a.malha.kind(), b.malha.kind());
+            assert_eq!(a.malha.indices(), b.malha.indices());
+            assert_eq!(a.malha.vertices().len(), b.malha.vertices().len());
+            for (x, y) in a.malha.vertices().iter().zip(b.malha.vertices()) {
+                assert_eq!(x.position, y.position);
+            }
+        }
+        let chao = |c: &crate::RenderScene| c.terrain.as_ref().map_or(0, |t| t.vertices.len());
+        assert_eq!(chao(&viva), chao(&de_cenario), "o corpo do tronco apareceu");
+    }
+
+    /// Sem orçamento a árvore fica mais simples, e não some: 300 na cena, 300 no desenho.
+    #[test]
+    fn mata_cheia_simplifica_e_nenhuma_some() {
+        use world::{EntityKind, Scene, SceneEntity, Value, World, WorldOptions};
+        let mut c: Scene = Scene::new("mata", sim_core::Dim::D3);
+        for k in 0..300 {
+            let p = TreeParams {
+                idade_anos: 14.0,
+                ..com_passo(TreeSpecies::Carvalho, 0.1)
+            };
+            c.entidades.push(
+                SceneEntity::new(
+                    &format!("a{k:03}"),
+                    EntityKind::Gerador {
+                        tipo: world::build::ARVORE_CENARIO.into(),
+                        params: Value::from_serialize(&p).expect("parâmetros"),
+                    },
+                )
+                .at(Vec3::new((k % 15) as f32 * 2.0, 0.0, (k / 15) as f32 * 2.0)),
+            );
+        }
+        let w: World = World::from_scene(c, WorldOptions::default()).expect("mundo");
+        let opts = crate::ExtractOptions {
+            camera_position: Some(Vec3::new(15.0, 1.5, 10.0)),
+            esperar: true,
+            ..Default::default()
+        };
+        let mut cache = crate::ExtractCache::new();
+        crate::extract_scene(&w, &opts, &mut cache);
+        let q = crate::extract_scene(&w, &opts, &mut cache);
+        let de = |t: VisualMeshKind| q.objetos.iter().filter(|o| o.malha.kind() == t).count();
+        let vertices: usize = q.objetos.iter().map(|o| o.malha.vertices().len()).sum();
+        println!("{vertices} vértices em {} objetos", q.objetos.len());
+        assert_eq!(de(VisualMeshKind::Tronco), 300);
+        assert_eq!(q.objetos.len(), 600, "madeira e copa de cada uma");
+        assert!(vertices <= super::super::fora::VERTICES_MATA_MAX);
+        // iguais, elas partilham as malhas (no máximo 3 de madeira e 5 de copa) e custam duas poses cada
+        let malhas: std::collections::BTreeSet<u64> =
+            q.objetos.iter().map(|o| o.malha.revisao()).collect();
+        assert!(malhas.len() <= 8, "{} malhas", malhas.len());
+        assert_eq!(q.poses.len(), 600);
+        // a cena aperta mesmo: alguma está mais simples do que a distância pede
+        assert!(q.poses.iter().any(|p| p.params[3] > 0.0));
     }
 
     /// O save guarda a diferença: o tronco que nunca teve casca reabre com ela, o que a perdeu mostra a madeira,

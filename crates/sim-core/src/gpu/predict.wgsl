@@ -19,7 +19,7 @@ fn k_face_force(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_work
             let area = 0.5 * l;
             let centroid = (a + b + c) * (1.0 / 3.0);
             let vf = (vel[f.p0].xyz + vel[f.p1].xyz + vel[f.p2].xyz) * (1.0 / 3.0);
-            let rel = wind_at(centroid) - vf;
+            let rel = wind_at(centroid + P.salas[pd[f.p0].sala].xyz) - vf;
             let vn = dot(rel, nh);
             let normal = nh * (vn * abs(vn));
             let tang = (rel - nh * vn) * abs(vn);
@@ -73,7 +73,7 @@ fn k_predict(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgro
         aero = aero_force[i].xyz * w;
     }
     var nv = vel[i].xyz;
-    let wind = wind_at(x);
+    let wind = wind_at(x + P.salas[d.sala].xyz);
     let g = P.gravity.xyz;
     let rho_air = P.wind.w;
     if ((kindb[i] & K_GAS) != 0u) {

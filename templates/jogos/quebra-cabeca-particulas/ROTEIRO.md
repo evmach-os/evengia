@@ -10,7 +10,7 @@
 | `scripts/Cronometro.cs` | escreve `tempo_restante` para `ui/cronometro.ui.ron` |
 | `scripts/DicasDaSala.cs` | dicas depois de 60 s e 120 s na mesma sala |
 | `testes/vencer*.partida.ron`, `testes/perder*.partida.ron` | uma vitória e uma derrota por fase |
-| `assets/` | `explorador.glb` e `morador.glb` (gerados por código, ver `assets/procedencia.ron`) |
+| `assets/` | `explorador.glb` e `morador.glb`, com as texturas em `assets/tex/` (origem em `assets/procedencia.ron`) |
 
 As salas ficam em linha e a jogadora avança para -Z. O piso tem o topo em `y = 0`; o abismo começa em `y = -4`.
 
@@ -39,7 +39,7 @@ Massa de uma partícula = densidade x 4/3 x pi x raio³. O gerador `bloco` cria 
 
 | Sensor | Existe | Ativa com | Folga |
 | --- | --- | --- | --- |
-| `sensor_tanque` | 1206 kg | 750 kg por 3 s | 38% pode se perder |
+| `sensor_tanque` | 1206 kg | 625 kg por 3 s | chegam 725: o resto fica raso no reservatório. Com o ralo aberto, uns 570 |
 | `balanca` | A 343, B 515, C 686 kg | 880 a 1120 kg por 2 s | A + C = 1029; A + B = 858; B + C = 1201 |
 | `sensor_gelo` | 864 kg | 650 kg de água | 25% |
 | `sensor_fosso` | 2 x 1340 kg | 150 kg (só aviso: a água chegou à lava) | |

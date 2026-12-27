@@ -1623,3 +1623,131 @@ fn preparo_do_pulo_na_beirada() {
         assert!((d - espera).abs() < 1.1 * DT, "fora {fora}: {d} s");
     }
 }
+
+/// Ladeira de `graus` que desce para +X: o chão é plano e a gravidade, inclinada.
+fn ladeira(graus: f32) -> MundoRigido {
+    let (seno, cosseno) = graus.to_radians().sin_cos();
+    let mut m = MundoRigido::novo(Dimensao::D3, Vec3::new(seno, -cosseno, 0.0) * 9.81, 0.0);
+    m.criar(&CorpoDesc {
+        forma: Forma::Semiespaco { normal: Vec3::Y },
+        atrito: 0.5,
+        ..CorpoDesc::default()
+    })
+    .expect("chão");
+    m
+}
+
+#[test]
+fn caixa_na_ladeira_para_ou_desce_como_o_atrito_manda() {
+    for graus in [10.0f32, 20.0, 25.0, 30.0, 40.0] {
+        let mut m = ladeira(graus);
+        let c = m
+            .criar(&CorpoDesc {
+                movimento: Movimento::Dinamico,
+                forma: Forma::Caixa(Vec3::splat(0.25)),
+                posicao: Vec3::Y * 0.25,
+                massa: Some(50.0),
+                atrito: 0.5,
+                ..CorpoDesc::default()
+            })
+            .expect("caixa");
+        let estado = |m: &MundoRigido| m.estado(c).expect("caixa");
+        for _ in 0..30 {
+            m.passo(DT);
+        }
+        let v0 = estado(&m).velocidade.x;
+        for _ in 0..60 {
+            m.passo(DT);
+        }
+        let a = estado(&m).velocidade.x - v0;
+        for _ in 0..510 {
+            m.passo(DT);
+        }
+        let e = estado(&m);
+        let (seno, cosseno) = graus.to_radians().sin_cos();
+        let certa = 9.81 * (seno - 0.5 * cosseno);
+        println!(
+            "caixa a {graus} graus: {a:.3} m/s² (certo {:.3}), anda {:.4} m, dorme {}",
+            certa.max(0.0),
+            e.posicao.x,
+            e.dormindo
+        );
+        if certa < 0.0 {
+            assert!(e.posicao.x.abs() < 0.01 && e.dormindo, "{graus}: {e:?}");
+        } else {
+            assert!((a / certa - 1.0).abs() < 0.1, "{graus}: {a} {certa}");
+        }
+    }
+}
+
+#[test]
+fn carro_freado_na_ladeira_fica_parado_e_dorme() {
+    let mut ruins = Vec::new();
+    for graus in [10.0f32, 20.0, 30.0] {
+        // de frente, atravessado e de través
+        for rumo in [90.0f32, 0.0, 45.0] {
+            for frear in [1.0, 0.0] {
+                let mut m = ladeira(graus);
+                let (mut v, p) = carro(&mut m);
+                let q = Quat::from_rotation_y(rumo.to_radians());
+                m.teleportar(v.corpo, Vec3::Y * 0.7, q).expect("teleporte");
+                let e = EntradaVeiculo {
+                    frear,
+                    ..EntradaVeiculo::default()
+                };
+                dirigir(&mut m, &mut v, &p, e, 120);
+                let x0 = m.estado(v.corpo).expect("carro").posicao;
+                dirigir(&mut m, &mut v, &p, e, 600);
+                let s = m.estado(v.corpo).expect("carro");
+                let d = s.posicao - x0;
+                println!(
+                    "carro a {graus} graus, rumo {rumo}, freio {frear}: anda {:.2} mm em 10 s, dorme {}",
+                    d.length() * 1e3,
+                    s.dormindo
+                );
+                if frear > 0.0 && (d.length() > 0.01 || !s.dormindo) {
+                    ruins.push(format!("{graus} {rumo}: {d} {}", s.dormindo));
+                }
+            }
+        }
+    }
+    assert!(ruins.is_empty(), "{ruins:#?}");
+}
+
+/// O corpo rígido guarda a velocidade em vez de tirá-la da posição: a 3 e a 8 km a pilha fica parada e a caixa que
+/// desliza para no mesmo lugar.
+#[test]
+fn repouso_e_atrito_longe_da_origem() {
+    let ensaio = |o: Vec3| {
+        let mut m = MundoRigido::novo(Dimensao::D3, G, 0.0);
+        m.criar(&CorpoDesc {
+            forma: Forma::Caixa(Vec3::new(50.0, 0.5, 50.0)),
+            posicao: o - Vec3::Y * 0.5,
+            ..CorpoDesc::default()
+        })
+        .expect("chão");
+        let pilha: Vec<CorpoId> = (0..6)
+            .map(|k| caixa(&mut m, o + Vec3::Y * (0.5 + k as f32)))
+            .collect();
+        let solta = caixa(&mut m, o + Vec3::new(5.0, 0.5, 0.0));
+        m.definir_velocidade(solta, Vec3::X * 4.0, Vec3::ZERO)
+            .expect("velocidade");
+        for _ in 0..300 {
+            m.passo(DT);
+        }
+        let topo = m.estado(pilha[5]).expect("topo");
+        let s = m.estado(solta).expect("solta");
+        [
+            topo.posicao.y,
+            topo.velocidade.length(),
+            s.posicao.x - o.x,
+            s.velocidade.length(),
+        ]
+    };
+    let a = ensaio(Vec3::ZERO);
+    for d in [3000.0, 8000.0] {
+        let b = ensaio(Vec3::new(0.6 * d, 0.0, 0.8 * d));
+        println!("a {d} m: {b:?}, na origem {a:?}");
+        assert!((0..4).all(|k| (a[k] - b[k]).abs() < 0.02), "{b:?} e {a:?}");
+    }
+}

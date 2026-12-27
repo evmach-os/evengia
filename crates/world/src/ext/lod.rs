@@ -48,8 +48,15 @@
 //! **Fora do passo**: codificar, gravar e ler regiões e gerar a forma das entidades da fila correm
 //! em tarefas ([`crate::Tarefa`]); o passo em que cada resultado entra é marcado no pedido
 //! ([`ATRASO_DISCO`], [`ATRASO_PREPARO`]) e vai no snapshot. As regiões reduzidas avançam em
-//! paralelo, e as que têm tudo dormindo não custam passo até chover, o ar mudar de temperatura ou
-//! chegar partícula. A câmera e os outros focos só escolhem níveis: não acordam ninguém.
+//! paralelo numa tarefa, entre dois passos marcados; cada uma vê a água das
+//! vizinhas junto da divisa, e a que cruza passa para a outra. As que têm tudo dormindo não custam
+//! passo até chover, o ar mudar de temperatura ou chegar partícula. A câmera e os outros focos só escolhem níveis: não acordam ninguém.
+//!
+//! **Volta da água**: uma região que sobe de reduzido para ativo entra logo com os corpos, as construções e os
+//! grãos que não saíram do lugar. O resto do material solto precisa ser separado e assentado
+//! ([`sim_lod::Volta`]): a conta corre numa tarefa e ele entra num passo marcado pela quantidade de partículas
+//! ([`atraso_da_volta`]). Até lá aparece como estava no nível reduzido, parado. A subida começa
+//! [`ANTECEDENCIA_VOLTA`] m antes do raio do nível ativo. O save guarda o resultado da conta.
 //!
 //! **Streaming incremental**: cada passo faz no máximo [`LodConfig::orcamento_subidas`] subidas
 //! de nível (as regiões mais perto dos focos primeiro), [`LodConfig::orcamento_descidas`]
@@ -87,25 +94,29 @@ use glam::{Quat, Vec2, Vec3};
 use materials::{MaterialRegistry, RuleSet, TransitionEngine};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sim_core::{Aabb, BodyId, Collider, DetRng, Dim, Sim, StaticCollider, Transform};
+use sim_core::{
+    Aabb, BodyId, Collider, DetRng, Dim, Motor, ParticleFlags, Phase, Sim, StaticCollider,
+    Transform,
+};
 use sim_lod::{
     AggregateOptions, AggregateWorld, ClimateSource, DisaggregateOptions, DisaggregateReport,
     Ledger, LodContext, LodLevel, LodPolicy, LodReport, PopulationGroup, PopulationHooks,
     PreservedSet, ReducedRegion, Region, RegionClimate, RegionCoord, RegionGrid, RegionStore,
-    RegionSummary, SpeciesParams, TerrainHeight, TransitionRecord, aggregate, aggregate_loose,
-    disaggregate, particles_of_region,
+    RegionSummary, SpeciesParams, TerrainHeight, TransitionRecord, Volta, aggregate,
+    aggregate_loose, disaggregate, encaixar_soltas, particles_of_region, separar_soltas,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Nome da extensão (chave do blob no snapshot).
 pub const NAME: &str = "lod";
 
-/// Versão do blob do snapshot (a 1, sem [`Extra`], a 2, com [`ExtraV2`], e a 3, com a simulação 2, ainda
-/// são lidas).
-const BLOB_VERSION: u32 = 4;
+/// Versão do blob do snapshot (a 1, sem [`Extra`], a 2, com [`ExtraV2`], a 3, com a simulação 2, e a 4,
+/// sem as originais das fundidas, e a 5, sem as voltas em andamento, ainda são lidas).
+const BLOB_VERSION: u32 = 6;
 
 /// Configuração dos níveis de detalhe.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -516,11 +527,33 @@ const ATRASO_DISCO: u64 = 6;
 /// Passos entre mandar gerar a forma de uma entidade adormecida e ela ser construída.
 const ATRASO_PREPARO: u64 = 6;
 
+/// O mesmo para uma construção, que ainda assenta fora do quadro ([`crate::assento`]). Até lá ela se vê inteira,
+/// como adormecida.
+const ATRASO_ASSENTO: u64 = 180;
+
+/// Distância além do raio do nível ativo em que uma região reduzida já começa a voltar, m (no máximo metade da
+/// histerese, para ela não descer logo em seguida).
+const ANTECEDENCIA_VOLTA: f32 = 4.0;
+
+/// Passos entre começar a volta de `n` partículas soltas e elas entrarem no mundo.
+fn atraso_da_volta(n: u64) -> u64 {
+    (12 + n / 150).min(24)
+}
+
+/// Passos antes da entrada em que a volta é acertada com o que andou em redor desde que começou.
+const ACERTO_DA_VOLTA: u64 = 6;
+
 /// Entidades com a forma sendo gerada ao mesmo tempo.
 const PREPAROS_MAX: usize = 6;
 
 /// Variação da temperatura do ar que acorda uma região em repouso, °C.
 const ACORDA_COM_CALOR: f32 = 2.0;
+
+/// Abaixo disto, a água da região ao lado não acorda a que dorme, m/s.
+const PARADA_AO_LADO: f32 = 0.12;
+
+/// Alcance em que o líquido longe conta como ocupando a boca de uma nascente, m.
+const BOCA_DA_NASCENTE: f32 = 1.5;
 
 /// Bytes de regiões gravadas mantidos também na memória (comprimidos): o histórico e os
 /// snapshots leem daqui, sem tocar no disco dentro do passo.
@@ -731,11 +764,72 @@ fn ler_regiao(
 #[derive(Default)]
 struct Saida {
     rep: LodReport,
+    /// Partículas que voltaram a ser simuladas e se não estão onde estavam ao sair, a separar quando todas
+    /// estiverem de volta.
+    voltaram: Vec<(u32, bool)>,
+    /// Material solto que volta por uma tarefa, na região reduzida de onde saiu.
+    voltam: Vec<ReducedRegion>,
     retornados: BTreeMap<BodyId, Vec<u32>>,
     absorvidos: BTreeSet<BodyId>,
     /// Corpos parados que entram no `Sim` em fatias.
     entradas: Vec<PreservedSet>,
 }
+
+/// Material solto de regiões que já estão ativas, a caminho do `Sim` principal.
+#[derive(Clone, Debug)]
+struct EmVolta {
+    /// Passo (do gerenciador) em que entra.
+    passo: u64,
+    /// Já foi pedido o acerto de [`ACERTO_DA_VOLTA`].
+    acertada: bool,
+    /// Como estava ao começar: é o que se vê até ele entrar.
+    regioes: Vec<ReducedRegion>,
+    tarefa: Tarefa<PreservedSet>,
+}
+
+/// Avanço das regiões reduzidas, calculado entre dois passos marcados.
+#[derive(Clone, Debug)]
+struct Avanco {
+    /// Passo (do gerenciador) em que entra.
+    entra: u64,
+    /// As regiões de que partiu. A que não é mais a mesma foi mexida: o avanço dela não vale.
+    partida: BTreeMap<RegionCoord, Arc<ReducedRegion>>,
+    tarefa: Tarefa<Vec<Andou>>,
+}
+
+impl Avanco {
+    /// Regiões que continuam como estavam na partida.
+    fn valem<'a>(
+        &'a self,
+        agora: &'a BTreeMap<RegionCoord, Arc<ReducedRegion>>,
+    ) -> impl Iterator<Item = RegionCoord> + 'a {
+        (self.partida.iter())
+            .filter(|(c, r)| agora.get(c).is_some_and(|a| Arc::ptr_eq(a, r)))
+            .map(|(c, _)| *c)
+    }
+}
+
+/// Região depois de avançar.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Andou {
+    red: Arc<ReducedRegion>,
+    motor: Option<TransitionEngine>,
+    /// Tudo nela dorme: temperatura do ar ao parar, °C.
+    parou: Option<f32>,
+    /// Partículas que passaram para outra região reduzida.
+    cruzaram: BTreeMap<RegionCoord, Vec<u32>>,
+}
+
+/// Sétimo item do blob, desde a versão 6: passo de entrada, regiões que valem e o avanço delas, com as originais
+/// das fundidas.
+type AvancoGravado = Option<(
+    u64,
+    Vec<RegionCoord>,
+    Vec<(Andou, BTreeMap<u32, sim_lod::Originais>)>,
+)>;
+
+/// Sexto item do blob, desde a versão 6: passo, se foi acertada, regiões e resultado de cada volta.
+type VoltasGravadas = Vec<(u64, bool, Vec<ReducedRegion>, PreservedSet)>;
 
 /// Estado completo do gerenciador (vai no snapshot).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -744,7 +838,7 @@ struct Estado {
     policy: LodPolicy,
     aggregate: AggregateWorld,
     levels: BTreeMap<RegionCoord, LodLevel>,
-    reduced: BTreeMap<RegionCoord, ReducedRegion>,
+    reduced: BTreeMap<RegionCoord, Arc<ReducedRegion>>,
     engines: BTreeMap<RegionCoord, TransitionEngine>,
     rules: RuleSet,
     pending_population: BTreeMap<RegionCoord, BTreeMap<String, PopulationGroup>>,
@@ -764,6 +858,12 @@ struct Estado {
     /// Fora do corpo postcard do `Estado` (vai como quarto item do blob, desde a versão 2).
     #[serde(skip)]
     extra: Extra,
+    /// Voltas em andamento, na ordem de entrada (sexto item do blob).
+    #[serde(skip)]
+    voltas: Vec<EmVolta>,
+    /// Avanço das regiões reduzidas em andamento (sétimo item do blob).
+    #[serde(skip)]
+    avanco: Option<Avanco>,
     /// Partículas que ainda podem entrar inteiras neste passo (`None` = sem teto).
     #[serde(skip)]
     resta_entrada: Option<usize>,
@@ -886,7 +986,8 @@ struct Troca {
 
 /// O tipo de entidade cria partículas (geradores de forma, SDF, assets, corpos): pode nascer
 /// adormecida. Terreno e colisores estáticos (`plano`, `chao`, `caixa_estatica`,
-/// `mapa_alturas`, `terreno`) são sempre construídos: são o chão do mundo inteiro.
+/// `mapa_alturas`, `terreno`) são sempre construídos: são o chão do mundo inteiro. A árvore de cenário
+/// também: é só o tronco parado. A água de cenário não cria nada.
 fn deferrable(e: &crate::scene::SceneEntity) -> bool {
     use crate::scene::EntityKind;
     if e.tags.iter().any(|t| PLAYER_TAGS.contains(&t.as_str())) {
@@ -895,7 +996,14 @@ fn deferrable(e: &crate::scene::SceneEntity) -> bool {
     match &e.kind {
         EntityKind::Gerador { tipo, .. } => !matches!(
             tipo.as_str(),
-            "plano" | "chao" | "caixa_estatica" | "mapa_alturas" | "terreno"
+            "plano"
+                | "chao"
+                | "caixa_estatica"
+                | "mapa_alturas"
+                | "terreno"
+                | "arvore_cenario"
+                | "mata"
+                | "agua_cenario"
         ),
         EntityKind::Sdf { .. } | EntityKind::Asset { .. } | EntityKind::Corpo { .. } => true,
         _ => false,
@@ -1072,6 +1180,8 @@ impl Estado {
             max_individuos: cfg.max_individuos_por_regiao,
             decidir_a_cada: cfg.decidir_a_cada,
             extra: Extra::default(),
+            voltas: Vec::new(),
+            avanco: None,
             max_soltas: cfg.max_particulas_soltas,
             resta_entrada: None,
             articulados: BTreeSet::new(),
@@ -1109,6 +1219,67 @@ impl Estado {
         }
         out.entradas.extend(depois);
         (agora, l, n)
+    }
+
+    /// Manda calcular a volta do material solto de `regioes` e marca o passo em que ele entra.
+    fn comecar_volta(
+        &mut self,
+        sim: &Sim,
+        registry: &MaterialRegistry,
+        regioes: Vec<ReducedRegion>,
+    ) {
+        if regioes.is_empty() {
+            return;
+        }
+        let n = regioes.iter().map(ReducedRegion::represented_count).sum();
+        // uma entrada por passo, na ordem em que começaram: cada volta conta com as anteriores no lugar
+        let depois = self.voltas.last().map_or(0, |v| v.passo + 1);
+        let passo = (self.step + atraso_da_volta(n)).max(depois);
+        let antes: Vec<_> = self.voltas.iter().map(|v| v.tarefa.clone()).collect();
+        let volta = Volta::nova(sim, registry, regioes.clone(), 0.0);
+        self.voltas.push(EmVolta {
+            passo,
+            acertada: false,
+            regioes,
+            tarefa: Tarefa::nova(move || volta.calcular(antes.iter().filter_map(Tarefa::esperar))),
+        });
+    }
+
+    /// Pede o acerto das voltas que entram daqui a [`ACERTO_DA_VOLTA`] passos.
+    fn acertar_voltas(&mut self, sim: &Sim, registry: &MaterialRegistry) {
+        for k in 0..self.voltas.len() {
+            let v = &self.voltas[k];
+            if v.acertada || v.passo > self.step + ACERTO_DA_VOLTA {
+                continue;
+            }
+            let adiante = v.passo.saturating_sub(self.step) as f32 * sim.config.dt;
+            let volta = Volta::nova(sim, registry, v.regioes.clone(), adiante);
+            let antes: Vec<_> = self.voltas[..k].iter().map(|v| v.tarefa.clone()).collect();
+            let conta = v.tarefa.clone();
+            let v = &mut self.voltas[k];
+            v.acertada = true;
+            v.tarefa = Tarefa::nova(move || {
+                let antes = antes.iter().filter_map(Tarefa::esperar);
+                let set = conta.esperar().expect("a conta da volta falhou");
+                volta.acertar(antes, set)
+            });
+        }
+    }
+
+    /// Põe no `Sim` o material solto cujo passo chegou, ou `todo` ele, esperando a conta se preciso.
+    fn receber_voltas(&mut self, sim: &mut Sim, registry: &MaterialRegistry, todo: bool) {
+        let passo = self.step;
+        let n = self.voltas.partition_point(|v| todo || v.passo <= passo);
+        for v in self.voltas.drain(..n) {
+            let ids = match v.tarefa.esperar() {
+                Some(set) => set.restore(sim, registry),
+                // a conta falhou: a massa volta assim mesmo
+                None => (v.regioes.into_iter())
+                    .flat_map(|r| r.into_captured(registry).0.restore(sim, registry))
+                    .collect(),
+            };
+            encaixar_soltas(sim, &ids);
+        }
     }
 
     fn level(&self, c: RegionCoord) -> LodLevel {
@@ -1253,10 +1424,19 @@ impl Estado {
                 };
                 let rep = desagregar(&s, &region, sim, registry, &mut self.rng, &opts);
                 by_body(sim, &rep.preserved, &mut out.retornados);
+                let (liquidas, outras): (Vec<u32>, Vec<u32>) = (rep.loose.iter().map(|l| l.1))
+                    .partition(|&i| sim.particles.phase[i as usize] == Phase::Liquid);
+                out.voltaram.extend(outras.into_iter().map(|i| (i, true)));
                 let ids = rep.all_indices();
                 let mut after = Ledger::of_particles(sim, registry, ids.iter().copied());
                 after.add(&Ledger::of_population(&rep.pending_population));
                 after.add(&na_fila);
+                if !liquidas.is_empty() {
+                    let mut red = ReducedRegion::empty(c, sim, self.policy.reduced_every);
+                    PreservedSet::capture(sim, registry, &liquidas).restore(&mut red.sim, registry);
+                    sim.despawn_particles(&liquidas);
+                    out.voltam.push(red);
+                }
                 if !rep.pending_population.is_empty() {
                     self.pending_population.insert(c, rep.pending_population);
                 }
@@ -1309,7 +1489,7 @@ impl Estado {
                     self.extra.congelados.insert(c, congelado);
                 }
                 reduced_sim_config(&mut red.sim.config);
-                self.reduced.insert(c, red);
+                self.reduced.insert(c, Arc::new(red));
                 self.engines
                     .insert(c, TransitionEngine::new(self.rules.clone()));
                 rec
@@ -1321,7 +1501,7 @@ impl Estado {
                 let ledger_congelado = congelado.ledger();
                 let n_congelado = congelado.len();
                 let (congelado, na_fila, n_fila) = self.separar_entradas(congelado, out);
-                let Some(red) = self.reduced.remove(&c) else {
+                let Some(mut red) = self.reduced.remove(&c).map(Arc::unwrap_or_clone) else {
                     let ids = congelado.restore(sim, registry);
                     by_body(sim, &ids, &mut out.retornados);
                     self.levels.insert(c, to);
@@ -1331,7 +1511,7 @@ impl Estado {
                 before.add(&Ledger::of_population(&red.pending_population));
                 before.add(&ledger_congelado);
                 let n0 = (red.sim.particles.alive_count() + n_congelado) as u64;
-                let (mut set, mut red) = red.into_captured(registry);
+                let mut set = red.tirar_prontas(registry);
                 let mut ids = set.restore(sim, registry);
                 ids.extend(congelado.restore(sim, registry));
                 set.bodies.extend(corpos_congelados);
@@ -1345,10 +1525,16 @@ impl Estado {
                     ctx,
                     &mut self.rng,
                 );
-                after.add(&Ledger::of_population(&red.pending_population));
+                let pendente = std::mem::take(&mut red.pending_population);
+                after.add(&Ledger::of_population(&pendente));
                 after.add(&na_fila);
-                if !red.pending_population.is_empty() {
-                    self.pending_population.insert(c, red.pending_population);
+                if !pendente.is_empty() {
+                    self.pending_population.insert(c, pendente);
+                }
+                let n_volta = red.represented_count();
+                if n_volta > 0 {
+                    after.add(&Ledger::of_sim(&red.sim, registry));
+                    out.voltam.push(red);
                 }
                 TransitionRecord {
                     coord: c,
@@ -1357,13 +1543,13 @@ impl Estado {
                     before,
                     after,
                     particles_before: n0,
-                    particles_after: ids.len() as u64 + n_fila,
+                    particles_after: ids.len() as u64 + n_fila + n_volta,
                     preserved_bodies: set.bodies,
                 }
             }
             (LodLevel::Reduzido, LodLevel::Agregado) => {
                 self.engines.remove(&c);
-                let Some(mut red) = self.reduced.remove(&c) else {
+                let Some(mut red) = self.reduced.remove(&c).map(Arc::unwrap_or_clone) else {
                     if let Some(congelado) = self.extra.congelados.remove(&c) {
                         let mut s = self.take_summary(c, ctx, disk);
                         let mut parte = RegionSummary::new(c, region.bounds, self.grid.area());
@@ -1454,7 +1640,7 @@ impl Estado {
                     self.extra.congelados.insert(c, congelado);
                 }
                 reduced_sim_config(&mut red.sim.config);
-                self.reduced.insert(c, red);
+                self.reduced.insert(c, Arc::new(red));
                 self.engines
                     .insert(c, TransitionEngine::new(self.rules.clone()));
                 rec
@@ -1497,6 +1683,9 @@ impl Estado {
         let mut ultima: Option<(RegionCoord, LodLevel)> = None;
         let mut novas_longe: BTreeSet<RegionCoord> = BTreeSet::new();
         for i in sim.particles.alive() {
+            if sim.particles.flags[i as usize].contains(ParticleFlags::MANTIDA) {
+                continue;
+            }
             let c = self.grid.coord_of(sim.particles.pos[i as usize]);
             let nivel = match ultima {
                 Some((uc, l)) if uc == c => Some(l),
@@ -1557,7 +1746,7 @@ impl Estado {
                     self.aggregate.insert(s);
                 }
                 LodLevel::Reduzido => {
-                    let Some(red) = self.reduced.get_mut(&c) else {
+                    let Some(red) = self.reduced.get_mut(&c).map(Arc::make_mut) else {
                         n -= ids.len();
                         continue;
                     };
@@ -1686,7 +1875,7 @@ impl Estado {
         let congelado = PreservedSet::capture(sim, ctx.registry, &parados);
         let captured = PreservedSet::capture(sim, ctx.registry, &soltos);
         sim.despawn_particles(&ids);
-        match self.reduced.get_mut(&c) {
+        match self.reduced.get_mut(&c).map(Arc::make_mut) {
             Some(red) => {
                 for k in captured.restore(&mut red.sim, ctx.registry) {
                     red.merged.remove(&k);
@@ -1825,7 +2014,13 @@ impl Estado {
             }
             let cur = self.level(c);
             let dist = self.grid.distance_to_foci(c, foci);
-            let para = self.policy.desired(dist, cur);
+            let mut para = self.policy.desired(dist, cur);
+            let cedo = ANTECEDENCIA_VOLTA.min(0.5 * self.policy.hysteresis.max(0.0));
+            if (cur, para) == (LodLevel::Reduzido, LodLevel::Reduzido)
+                && dist <= self.policy.active_radius + cedo
+            {
+                para = LodLevel::Ativo;
+            }
             let acordar = para != LodLevel::Agregado && dormentes.contains(&c);
             if para == cur && !acordar {
                 continue;
@@ -1881,49 +2076,73 @@ impl Estado {
             .collect()
     }
 
-    /// Avança os `Sim` reduzidos (com a temperatura ambiente do clima da região) e aplica as
-    /// transições de material neles. O passo de cada região reduzida acompanha o passo atual
-    /// do mundo (`dt × every`, que o governador de ritmo pode trocar), com os subpassos subindo
-    /// para o subpasso não passar de 2× o da configuração reduzida no passo base da cena.
-    fn tick_reduced(
+    /// Os `Sim` reduzidos avançam neste passo: o avanço pedido no passo marcado anterior entra e o próximo sai.
+    fn passo_das_reduzidas(&self) -> bool {
+        let cada = u64::from(self.policy.reduced_every.max(1));
+        self.step.is_multiple_of(cada)
+    }
+
+    /// Manda avançar, fora do passo, os `Sim` reduzidos (com a temperatura ambiente do clima da região) e
+    /// aplicar as transições de material neles. O passo deles acompanha o passo atual do mundo (`dt × every`,
+    /// que o governador de ritmo pode trocar), com os subpassos subindo para o subpasso não passar de 2× o da
+    /// configuração reduzida no passo base da cena. O resultado entra em [`Self::receber_avanco`].
+    fn avancar_reduzidas(
         &mut self,
+        sim: &Sim,
         registry: &MaterialRegistry,
         clima: &Climate,
-        dt_mundo: f32,
         base: (f32, u32),
-    ) -> u32 {
-        let grade = &self.grid;
-        let repouso = &self.extra.repouso;
-        let mut motores: BTreeMap<RegionCoord, &mut TransitionEngine> =
-            self.engines.iter_mut().map(|(c, e)| (*c, e)).collect();
-        // cada região só mexe no próprio `Sim`: a ordem entre elas não muda nada
-        let mut regioes: Vec<(
-            RegionCoord,
-            &mut ReducedRegion,
-            Option<&mut TransitionEngine>,
-        )> = self
-            .reduced
-            .iter_mut()
-            .map(|(c, r)| (*c, r, motores.remove(c)))
+    ) {
+        if !self.passo_das_reduzidas() || self.reduced.is_empty() {
+            return;
+        }
+        let ares: Vec<_> = (self.reduced.keys())
+            .map(|c| clima.region_average(&self.grid.bounds(*c)))
             .collect();
-        let passo = |(c, red, motor): &mut (
-            RegionCoord,
-            &mut ReducedRegion,
-            Option<&mut TransitionEngine>,
-        )|
-         -> Option<(RegionCoord, Option<f32>)> {
-            if red.counter + 1 >= red.every {
-                let ar = clima.region_average(&grade.bounds(*c));
+        let dt_mundo = sim.config.dt;
+        let ativas: BTreeSet<RegionCoord> = (self.levels.iter())
+            .filter(|(_, l)| **l == LodLevel::Ativo)
+            .map(|(c, _)| *c)
+            .collect();
+        // o líquido do `Sim` principal junto da divisa também segura o de longe
+        let caixas: Vec<Aabb> = self.reduced.keys().map(|c| self.grid.bounds(*c)).collect();
+        let p = &sim.particles;
+        let do_mundo: Vec<_> = (p.alive())
+            .filter(|&i| {
+                let k = i as usize;
+                p.phase[k] == Phase::Liquid
+                    && (caixas.iter())
+                        .any(|b| sim_lod::reduced::ao_alcance(b, p.pos[k], p.radius[k]))
+            })
+            .map(|i| sim_lod::reduced::copia(sim, i))
+            .collect();
+        let (grade, registro) = (self.grid.clone(), registry.clone());
+        let (partida, motores) = (self.reduced.clone(), self.engines.clone());
+        let repouso = self.extra.repouso.clone();
+        let regioes = partida.clone();
+        let tarefa = Tarefa::nova(move || {
+            let lista: Vec<_> = regioes.iter().zip(ares).collect();
+            let passo = |((c, antes), ar): &((&RegionCoord, &Arc<ReducedRegion>), _)| {
+                let ar: &crate::climate::ClimateSample = ar;
+                // todas partem do mesmo instante: a ordem entre elas não muda nada
+                let caixa = grade.bounds(**c);
+                let vizinhas: Vec<_> = (regioes.iter())
+                    .filter(|(outra, _)| outra != c)
+                    .flat_map(|(_, r)| r.perto_de(&caixa))
+                    .chain(
+                        (do_mundo.iter().copied())
+                            .filter(|v| sim_lod::reduced::ao_alcance(&caixa, v.pos, v.radius)),
+                    )
+                    .collect();
                 if let Some(t) = repouso.get(c)
                     && (t - ar.temperatura).abs() < ACORDA_COM_CALOR
                     && ar.precipitacao <= 0.0
-                    && em_repouso(&red.sim)
+                    && vizinhas.iter().all(|v| v.vel.length() < PARADA_AO_LADO)
+                    && em_repouso(&antes.sim)
                 {
-                    // dorme: o tempo passa, sem passo
-                    red.counter = 0;
-                    red.sim.time += (dt_mundo * red.every.max(1) as f32) as f64;
                     return None;
                 }
+                let mut red = ReducedRegion::clone(antes);
                 red.sim.config.ambient_temperature = ar.temperatura;
                 let every = red.every.max(1) as f32;
                 let dt = dt_mundo * every;
@@ -1938,31 +2157,89 @@ impl Estado {
                         ((dt / (h_base * 2.0) - 1e-4).ceil() as u32).clamp(n_base, 16)
                     };
                 }
-            }
-            if !red.tick() {
-                return None;
-            }
-            if let Some(e) = motor {
-                let dt = red.sim.config.dt;
-                e.apply(&mut red.sim, registry, dt);
-            }
-            Some((
-                *c,
-                em_repouso(&red.sim).then_some(red.sim.config.ambient_temperature),
-            ))
-        };
-        let feitos: Vec<(RegionCoord, Option<f32>)> =
-            regioes.par_iter_mut().filter_map(passo).collect();
-        drop(regioes);
-        for (c, parou) in &feitos {
-            match parou {
-                Some(t) => self.extra.repouso.insert(*c, *t),
-                None => self.extra.repouso.remove(c),
+                red.avancar(&vizinhas);
+                let mut motor = motores.get(c).cloned();
+                if let Some(e) = &mut motor {
+                    e.apply(&mut red.sim, &registro, dt);
+                }
+                let mut cruzaram: BTreeMap<RegionCoord, Vec<u32>> = BTreeMap::new();
+                let p = &red.sim.particles;
+                let fora: Vec<(u32, RegionCoord)> = (p.alive())
+                    .map(|i| (i, grade.coord_of(p.pos[i as usize])))
+                    .filter(|&(i, onde)| {
+                        // para o `Sim` principal só passa inteira: as partes dela não voltam para cá
+                        let inteira =
+                            || grade.distance(**c, p.pos[i as usize]) > p.radius[i as usize];
+                        onde != **c
+                            && (regioes.contains_key(&onde) || ativas.contains(&onde) && inteira())
+                    })
+                    .collect();
+                if !fora.is_empty() {
+                    let soltas = sim_lod::reduced::loose_mask(&red.sim);
+                    for (i, onde) in fora.into_iter().filter(|(i, _)| soltas[*i as usize]) {
+                        cruzaram.entry(onde).or_default().push(i);
+                    }
+                }
+                Some(Andou {
+                    parou: em_repouso(&red.sim).then_some(ar.temperatura),
+                    red: Arc::new(red),
+                    motor,
+                    cruzaram,
+                })
             };
+            lista.par_iter().filter_map(passo).collect()
+        });
+        self.avanco = Some(Avanco {
+            entra: self.step + u64::from(self.policy.reduced_every.max(1)),
+            partida,
+            tarefa,
+        });
+    }
+
+    /// Põe no lugar o avanço cujo passo chegou, esperando por ele se preciso, e entrega às vizinhas o que cruzou
+    /// a divisa (ou ao `Sim` principal, se a região ao lado é ativa). Região mexida ou que trocou de nível nesse
+    /// meio-tempo fica como está. Devolve quantas avançaram.
+    fn receber_avanco(&mut self, sim: &mut Sim, registry: &MaterialRegistry) -> u32 {
+        let Some(a) = self.avanco.take_if(|a| a.entra <= self.step) else {
+            return 0;
+        };
+        let feitos = a.tarefa.esperar().cloned().unwrap_or_default();
+        let valem: BTreeSet<RegionCoord> = (a.valem(&self.reduced)).collect();
+        // sem outro dono, trocar partículas entre elas não copia a região
+        drop(a);
+        let mut trocas = Vec::new();
+        let mut n = 0;
+        for f in feitos {
+            let c = f.red.coord;
+            if !valem.contains(&c) {
+                continue;
+            }
+            n += 1;
+            match f.parou {
+                Some(t) => self.extra.repouso.insert(c, t),
+                None => self.extra.repouso.remove(&c),
+            };
+            if let Some(m) = f.motor {
+                self.engines.insert(c, m);
+            }
+            self.reduced.insert(c, f.red);
+            trocas.extend(f.cruzaram.into_iter().map(|(para, ids)| (c, para, ids)));
+        }
+        for (de, para, ids) in trocas {
+            if let Some(mut sai) = self.reduced.remove(&de) {
+                if let Some(entra) = self.reduced.get_mut(&para) {
+                    Arc::make_mut(&mut sai).passar(&ids, Arc::make_mut(entra), registry);
+                } else if self.level(para) == LodLevel::Ativo {
+                    let set = Arc::make_mut(&mut sai).soltar(&ids, registry);
+                    let ids = set.restore(sim, registry);
+                    encaixar_soltas(sim, &ids);
+                }
+                self.reduced.insert(de, sai);
+            }
         }
         let reduced = &self.reduced;
         self.extra.repouso.retain(|c, _| reduced.contains_key(c));
-        feitos.len() as u32
+        n
     }
 
     /// Métricas: contadores acumulados mais o estado atual (calculado na hora).
@@ -1976,14 +2253,13 @@ impl Estado {
         m.reduzidas = self.reduced.len();
         m.agregadas = self.aggregate.regions.len();
         m.em_disco = self.on_disk.len() + self.dormant_only_regions().len();
-        m.particulas_reduzidas = self
-            .reduced
-            .values()
+        let reduzidas = || {
+            (self.reduced.values().map(|r| &**r)).chain(self.voltas.iter().flat_map(|v| &v.regioes))
+        };
+        m.particulas_reduzidas = reduzidas()
             .map(|r| r.sim.particles.alive_count() as u64)
             .sum();
-        m.representadas_reduzidas = self
-            .reduced
-            .values()
+        m.representadas_reduzidas = reduzidas()
             .map(ReducedRegion::represented_count)
             .sum::<u64>()
             + self
@@ -2254,7 +2530,9 @@ impl LodExtension {
 
     /// Região reduzida (com o `Sim` dela).
     pub fn reduced(&self, c: RegionCoord) -> Option<&ReducedRegion> {
-        self.estado.as_ref().and_then(|e| e.reduced.get(&c))
+        self.estado
+            .as_ref()
+            .and_then(|e| e.reduced.get(&c).map(|r| &**r))
     }
 
     /// Trocas de nível do último passo.
@@ -2382,7 +2660,8 @@ impl LodExtension {
     pub fn sync_materials(&mut self, registry: &MaterialRegistry) {
         if let Some(e) = &mut self.estado {
             let t = registry.table();
-            for r in e.reduced.values_mut() {
+            let voltando = e.voltas.iter_mut().flat_map(|v| &mut v.regioes);
+            for r in (e.reduced.values_mut().map(Arc::make_mut)).chain(voltando) {
                 r.sim.materials = t.clone();
             }
             let props = AggregateWorld::new(e.grid.clone(), registry).props;
@@ -2394,6 +2673,8 @@ impl LodExtension {
     pub fn set_rules(&mut self, regras: &RuleSet) {
         if let Some(e) = &mut self.estado {
             e.rules = regras.clone();
+            // o avanço em andamento usa as antigas: sai de novo no próximo passo marcado
+            e.avanco = None;
             for m in e.engines.values_mut() {
                 m.set_rules(regras.clone());
             }
@@ -2428,6 +2709,10 @@ impl LodExtension {
             .filter(|(_, l)| *l != LodLevel::Ativo)
             .map(|(c, _)| *c)
             .collect();
+        // e o material solto que ainda voltava entra antes, para sair com o resto
+        if (est.voltas.iter().flat_map(|v| &v.regioes)).any(|r| saem.contains(&r.coord)) {
+            est.receber_voltas(&mut world.sim, &world.materiais, true);
+        }
         let recolhidas = if saem.is_empty() {
             Vec::new()
         } else {
@@ -2493,6 +2778,12 @@ impl LodExtension {
                 {
                     saida.rep.transitions.push(r);
                 }
+            }
+            separar_soltas(&mut world.sim, &saida.voltaram);
+            let voltam = std::mem::take(&mut saida.voltam);
+            est.comecar_volta(&world.sim, &world.materiais, voltam);
+            if est.em_era {
+                est.receber_voltas(&mut world.sim, &world.materiais, true);
             }
             for set in recolhidas {
                 let c = est.grid.coord_of(set.centro());
@@ -2739,9 +3030,11 @@ impl LodExtension {
                     break;
                 }
                 if !est.extra.em_preparo.contains_key(id) {
-                    est.extra
-                        .em_preparo
-                        .insert(id.clone(), est.step + ATRASO_PREPARO);
+                    let atraso = match world.defs.get(id) {
+                        Some(d) if crate::assento::assenta(d) => ATRASO_ASSENTO,
+                        _ => ATRASO_PREPARO,
+                    };
+                    est.extra.em_preparo.insert(id.clone(), est.step + atraso);
                     world.preparar_entidade(id);
                 }
             }
@@ -2862,7 +3155,30 @@ impl LodExtension {
     pub fn reduced_regions(&self) -> impl Iterator<Item = (RegionCoord, &ReducedRegion)> + '_ {
         self.estado
             .iter()
-            .flat_map(|e| e.reduced.iter().map(|(c, r)| (*c, r)))
+            .flat_map(|e| e.reduced.iter().map(|(c, r)| (*c, &**r)))
+    }
+
+    /// Regiões já ativas com material solto a caminho do `Sim` principal, como ele estava ao começar a volta.
+    pub fn regioes_voltando(&self) -> impl Iterator<Item = (RegionCoord, &ReducedRegion)> + '_ {
+        (self.estado.iter())
+            .flat_map(|e| e.voltas.iter().flat_map(|v| &v.regioes))
+            .map(|r| (r.coord, r))
+    }
+
+    /// Líquido fora do `Sim` principal (posição e raio) junto de algum dos `pontos`.
+    pub(crate) fn liquido_perto(&self, pontos: &[Vec3]) -> Vec<(Vec3, f32)> {
+        if pontos.is_empty() {
+            return Vec::new();
+        }
+        (self.reduced_regions().chain(self.regioes_voltando()))
+            .flat_map(|(_, r)| {
+                let p = &r.sim.particles;
+                (p.alive().map(|i| i as usize))
+                    .filter(|&k| p.phase[k] == Phase::Liquid)
+                    .map(|k| (p.pos[k], p.radius[k]))
+            })
+            .filter(|(x, _)| (pontos.iter()).any(|q| q.distance(*x) < BOCA_DA_NASCENTE))
+            .collect()
     }
 
     /// A região está gravada no disco (o conteúdo dela não está na memória).
@@ -3009,6 +3325,9 @@ impl LodExtension {
             }
         }
         world.concluir_entradas();
+        if let Some(est) = &mut self.estado {
+            est.receber_voltas(&mut world.sim, &world.materiais, true);
+        }
         if !feitas.is_empty() {
             tracing::info!(
                 "lod: {} região(ões) assentadas em volta dos focos",
@@ -3212,10 +3531,33 @@ fn hashes(disco: &[(RegionCoord, Vec<u8>)]) -> BTreeMap<RegionCoord, u64> {
     disco.iter().map(|(c, b)| (*c, hash_bytes(b))).collect()
 }
 
+/// Quinto item do blob, desde a versão 5.
+type OriginaisDasRegioes = BTreeMap<RegionCoord, BTreeMap<u32, sim_lod::Originais>>;
+
 fn serializar(e: Option<&Estado>, disco: Vec<(RegionCoord, Vec<u8>)>) -> Result<Vec<u8>, String> {
     let vazio = Extra::default();
     let extra = e.map_or(&vazio, |e| &e.extra);
-    postcard::to_allocvec(&(BLOB_VERSION, e, disco, extra)).map_err(|e| e.to_string())
+    let originais: OriginaisDasRegioes = e.map_or_else(BTreeMap::new, |e| {
+        let r = e.reduced.iter();
+        r.map(|(c, r)| (*c, r.originais.clone())).collect()
+    });
+    let mut voltas = VoltasGravadas::new();
+    for v in e.iter().flat_map(|e| &e.voltas) {
+        let set = (v.tarefa.esperar()).ok_or("a conta da volta de uma região falhou")?;
+        voltas.push((v.passo, v.acertada, v.regioes.clone(), set.clone()));
+    }
+    let mut avanco: AvancoGravado = None;
+    if let Some((e, a)) = e.and_then(|e| Some((e, e.avanco.as_ref()?))) {
+        let valem: Vec<RegionCoord> = a.valem(&e.reduced).collect();
+        let feitos = (a.tarefa.esperar()).ok_or("o avanço das regiões reduzidas falhou")?;
+        let feitos = (feitos.iter())
+            .filter(|f| valem.contains(&f.red.coord))
+            .map(|f| (f.clone(), f.red.originais.clone()))
+            .collect();
+        avanco = Some((a.entra, valem, feitos));
+    }
+    postcard::to_allocvec(&(BLOB_VERSION, e, disco, extra, originais, voltas, avanco))
+        .map_err(|e| e.to_string())
 }
 
 /// Hash do estado com os hashes das regiões em disco já resolvidos.
@@ -3243,6 +3585,24 @@ fn hash_do_estado(e: &Estado, disco: &BTreeMap<RegionCoord, u64>) -> u64 {
     h.update(&e.step.to_le_bytes());
     h.update(&postcard::to_allocvec(&e.focos_extras).unwrap_or_default());
     h.update(&postcard::to_allocvec(&e.extra).unwrap_or_default());
+    for r in e.reduced.values() {
+        h.update(&postcard::to_allocvec(&r.originais).unwrap_or_default());
+    }
+    if let Some(a) = &e.avanco {
+        h.update(&a.entra.to_le_bytes());
+        for c in a.valem(&e.reduced) {
+            h.update(c.to_string().as_bytes());
+        }
+    }
+    // o resultado da conta sai disto: não é preciso esperar por ela
+    for v in &e.voltas {
+        h.update(&v.passo.to_le_bytes());
+        h.update(&[u8::from(v.acertada)]);
+        for r in &v.regioes {
+            h.update(r.coord.to_string().as_bytes());
+            h.update(&r.sim.state_hash().to_le_bytes());
+        }
+    }
     let b = h.finalize();
     let b = b.as_bytes();
     u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
@@ -3325,6 +3685,9 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         };
         est.step += 1;
         est.resta_entrada = (self.cfg.teto_entrada > 0).then_some(self.cfg.teto_entrada as usize);
+        let avancaram = est.receber_avanco(&mut world.sim, &world.materiais);
+        est.receber_voltas(&mut world.sim, &world.materiais, false);
+        est.acertar_voltas(&world.sim, &world.materiais);
         let mut recebidas = Saida::default();
         if !est.extra.carregando.is_empty() {
             let grade = est.grid.clone();
@@ -3376,9 +3739,12 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
             };
             est.plan(&foci, orc, &na_fila_r)
         };
-        let soltas = if est.policy.stray_check_every > 0
-            && est.step.is_multiple_of(est.policy.stray_check_every as u64)
-        {
+        // no passo marcado, entre a chegada de um avanço e a saída do próximo: noutro, mexer na região o perderia
+        let cada = u64::from(est.policy.stray_check_every);
+        let desde = est
+            .step
+            .saturating_sub(u64::from(est.policy.reduced_every.max(1)));
+        let soltas = if cada > 0 && est.passo_das_reduzidas() && est.step / cada > desde / cada {
             Some(est.scan_strays(&world.sim)).filter(|b| !b.is_empty())
         } else {
             None
@@ -3393,10 +3759,11 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         let Some(est) = self.estado.as_mut() else {
             return;
         };
-        saida.rep.reduced_steps = est.tick_reduced(
+        saida.rep.reduced_steps = avancaram;
+        est.avancar_reduzidas(
+            &world.sim,
             &world.materiais,
             &world.climate,
-            world.sim.config.dt,
             (world.scene.sim.dt, world.scene.sim.substeps),
         );
         est.pending_dt += world.sim.config.dt as f64;
@@ -3488,18 +3855,32 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
                 _ => None,
             },
         };
-        let ler = || match postcard::from_bytes::<Blob>(bytes) {
-            Ok(b) if b.0 >= 3 => Ok(b),
-            Ok(b) => antigo()
+        let ler = || match postcard::take_from_bytes::<Blob>(bytes) {
+            Ok((b, resto)) if b.0 >= 3 => Ok((b, resto)),
+            Ok((b, resto)) => antigo()
+                .map(|a| (a, resto))
                 .ok_or_else(|| format!("estado de níveis de detalhe versão {} ilegível", b.0)),
-            Err(erro) => antigo().ok_or_else(|| erro.to_string()),
+            Err(erro) => antigo()
+                .map(|a| (a, &[][..]))
+                .ok_or_else(|| erro.to_string()),
         };
-        let (v, e, disco, extra): Blob = sim_core::formato::lendo(sim, ler)?;
+        let ((v, e, disco, extra), resto) = sim_core::formato::lendo(sim, ler)?;
         if v > BLOB_VERSION {
             return Err(format!(
                 "versão {v} do estado de níveis de detalhe não suportada (esta lê até {BLOB_VERSION})"
             ));
         }
+        let (mut originais, resto) = if v >= 5 {
+            postcard::take_from_bytes::<OriginaisDasRegioes>(resto).map_err(|e| e.to_string())?
+        } else {
+            (BTreeMap::new(), resto)
+        };
+        let (voltas, avanco) = if v >= 6 {
+            let ler = || postcard::from_bytes::<(VoltasGravadas, AvancoGravado)>(resto);
+            sim_core::formato::lendo(sim, ler).map_err(|e| e.to_string())?
+        } else {
+            (Vec::new(), None)
+        };
         self.disco.clear();
         for (c, b) in &disco {
             self.disco.put_bytes(*c, b)?;
@@ -3512,8 +3893,36 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         }
         self.estado = e.map(|mut e| {
             e.extra = extra;
+            e.voltas = (voltas.into_iter())
+                .map(|(passo, acertada, regioes, set)| EmVolta {
+                    passo,
+                    acertada,
+                    regioes,
+                    tarefa: Tarefa::feita(set),
+                })
+                .collect();
             e.max_soltas = max_soltas;
             e.resta_entrada = None;
+            for (c, r) in &mut e.reduced {
+                let r = Arc::make_mut(r);
+                // os saves antigos guardam o motor que o relógio escolheu
+                r.sim.definir_motor(Motor::Cpu);
+                r.originais = originais.remove(c).unwrap_or_default();
+            }
+            e.avanco = avanco.map(|(entra, valem, feitos)| Avanco {
+                entra,
+                partida: (valem.into_iter())
+                    .filter_map(|c| Some((c, e.reduced.get(&c)?.clone())))
+                    .collect(),
+                tarefa: Tarefa::feita(
+                    (feitos.into_iter())
+                        .map(|(mut f, originais)| {
+                            Arc::make_mut(&mut f.red).originais = originais;
+                            f
+                        })
+                        .collect(),
+                ),
+            });
             e
         });
         Ok(())

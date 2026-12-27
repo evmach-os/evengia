@@ -42,6 +42,9 @@ pub enum TreeSpecies {
     Pinheiro,
     /// Bétula (Betula pendula): esguia, galhos pendentes.
     Betula,
+    /// Coqueiro (Cocos nucifera): estipe curvo sem galhos e uma coroa de folhas longas. Só como
+    /// `arvore_cenario`: não tem forma em partículas.
+    Coqueiro,
 }
 
 /// Parâmetros da árvore (RON).
@@ -227,7 +230,46 @@ impl TreeSpecies {
                 wood: "madeira",
                 break_strain: 0.6,
             },
+            // só a altura, a grossura e a casca contam: o estipe não se divide
+            TreeSpecies::Coqueiro => Traits {
+                h_max: 20.0,
+                k_h: 0.045,
+                p_h: 1.2,
+                d_max: 0.32,
+                k_d: 0.2,
+                excurrent: true,
+                crown_base: 1.0,
+                crown_ratio: 0.0,
+                branch_angle: 0.0,
+                whorl: 0,
+                divergence: 137.5,
+                internode: 0.6,
+                radius_ratio: 0.0,
+                length_ratio: 0.0,
+                tropism: 0.0,
+                max_order: 0,
+                years_per_order: 1.0,
+                bark_min: 0.002,
+                bark_frac: 0.05,
+                wood: "madeira",
+                break_strain: 0.6,
+            },
         }
+    }
+
+    /// Tem forma em partículas (gerador `arvore`); sem ela, só serve de `arvore_cenario`.
+    pub fn tem_particulas(self) -> bool {
+        self != TreeSpecies::Coqueiro
+    }
+
+    /// Erro de quem pede em partículas uma espécie que só tem desenho.
+    pub fn exigir_particulas(self) -> Result<(), GenError> {
+        if self.tem_particulas() {
+            return Ok(());
+        }
+        Err(GenError::InvalidParam(format!(
+            "a espécie {self:?} só existe como árvore de cenário: use o gerador `arvore_cenario`"
+        )))
     }
 
     /// Altura esperada (m) na idade dada.
@@ -453,6 +495,10 @@ pub fn grow_tree(params: &TreeParams) -> Result<TreeSkeleton, GenError> {
         dbh,
         ..TreeSkeleton::default()
     };
+    if sp == TreeSpecies::Coqueiro {
+        estipe(&mut skel, params);
+        return Ok(skel);
+    }
     let seed = params.seed ^ ((sp as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let mut g = Grower {
         t,
@@ -551,6 +597,42 @@ pub fn grow_tree(params: &TreeParams) -> Result<TreeSkeleton, GenError> {
         }
     }
     Ok(skel)
+}
+
+/// Estipe do coqueiro: sai inclinado do chão e se apruma até a coroa, com a grossura quase igual.
+fn estipe(out: &mut TreeSkeleton, params: &TreeParams) {
+    const TRECHOS: u32 = 12;
+    let (h, dbh) = (out.target_height, out.dbh);
+    let mut rng = DetRng::new(params.seed ^ 0x00C0_C05C_0C05);
+    let giro = rng.range_f32(0.0, std::f32::consts::TAU);
+    let torce = rng.range_f32(-0.12, 0.12);
+    let deita = rng.range_f32(0.3, 0.62);
+    // plana, no modo 2D
+    let (lado, torce) = if params.plano_z.is_some() {
+        (Vec3::X, 0.0)
+    } else {
+        (Vec3::new(giro.cos(), 0.0, giro.sin()), torce)
+    };
+    let de_lado = lado.cross(Vec3::Y) * torce;
+    // o eixo como função da altura: o topo fica exatamente em `h`
+    let eixo = |t: f32| {
+        let s = lado * (deita * (t - 0.62 * t * t)) + de_lado * (t * std::f32::consts::PI).sin();
+        (s + Vec3::Y * t) * h
+    };
+    let raio = |t: f32| dbh * (0.56 - 0.2 * t);
+    for k in 0..TRECHOS {
+        let (a, b) = (k as f32 / TRECHOS as f32, (k + 1) as f32 / TRECHOS as f32);
+        out.segments.push(TreeSegment {
+            a: eixo(a),
+            b: eixo(b),
+            ra: raio(a),
+            rb: raio(b),
+            order: 0,
+            branch: 0,
+            limb: 0,
+        });
+    }
+    out.leaf_tips.push(eixo(1.0));
 }
 
 /// Materiais de madeira já registrados na retícula.
@@ -661,6 +743,7 @@ fn raster_segment(
 /// (`casca_min + fração · raio`); nos galhos mais finos que a retícula, a partícula representa
 /// a seção inteira e recebe o material com mais volume.
 pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
+    params.especie.exigir_particulas()?;
     let skel = grow_tree(params)?;
     let t = params.especie.traits();
     let spacing = if params.espacamento > 0.0 {
@@ -981,6 +1064,29 @@ mod testes {
             .zip(onde)
             .filter(|(i, x)| sim.particles.pos[**i as usize].distance(**x) > 0.3)
             .count()
+    }
+
+    /// O coqueiro só tem esqueleto: um estipe sem galhos, da altura da idade. Em partículas, é erro.
+    #[test]
+    fn coqueiro_e_um_estipe_so() {
+        for seed in 0..8 {
+            let p = TreeParams {
+                especie: TreeSpecies::Coqueiro,
+                idade_anos: 11.0,
+                seed,
+                ..TreeParams::default()
+            };
+            let e = grow_tree(&p).expect("esqueleto");
+            assert!(e.segments.iter().all(|s| s.order == 0 && s.b.y > s.a.y));
+            assert!(e.segments.windows(2).all(|w| w[0].b == w[1].a));
+            let topo = e.segments.last().expect("topo").b;
+            assert!((topo.y - p.especie.height_at_age(11.0)).abs() < 1e-3);
+            // curvo, mas sem tombar
+            let fora = Vec3::new(topo.x, 0.0, topo.z).length() / topo.y;
+            assert!((0.08..0.35).contains(&fora), "{fora}");
+            let erro = generate_tree(&p).expect_err("sem partículas").to_string();
+            assert!(erro.contains("arvore_cenario"), "{erro}");
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ use glam::{Vec2, Vec3};
 use sim_core::{Aabb, Collider, Heightfield};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use world::ext::rio::Tracado;
 use world::quadro::QuadroMundo;
 use world::scene::Horizonte;
 
@@ -507,6 +508,7 @@ fn montar(
     chao: [f32; 4],
     por_m2: f32,
     ocupado: &[Aabb],
+    rios: &[Tracado],
 ) -> Option<VisualMesh> {
     let canto = Vec2::new(c.0 as f32, c.1 as f32) * CANTEIRO;
     let semente = pcg(c.0 as u32 ^ pcg(c.1 as u32));
@@ -525,6 +527,9 @@ fn montar(
             continue;
         }
         let pe = Vec3::new(p.x, h.height_at(p.x, p.y), p.y);
+        if rios.iter().any(|r| r.cobre(pe)) {
+            continue;
+        }
         if ocupado.iter().any(|b| {
             pe.x > b.min.x - 0.1
                 && pe.x < b.max.x + 0.1
@@ -620,6 +625,12 @@ impl Grama {
         toda: bool,
         cena: &mut RenderScene,
     ) {
+        // não nasce grama dentro de um rio
+        let defs = || (q.entidades.lista.iter()).filter_map(|e| e.def.as_deref());
+        let rios: Vec<Tracado> = defs().filter_map(Tracado::com_corrente).collect();
+        let mut chave = chave;
+        rios.iter()
+            .for_each(|r| r.marcar(|x| fnv(&mut chave, x.to_bits().into())));
         if self.chave != chave {
             self.chave = chave;
             self.canteiros.clear();
@@ -696,13 +707,20 @@ impl Grama {
                 .filter(|o| o.max.x > a.x && o.min.x < b.x && o.max.z > a.y && o.min.z < b.y)
                 .copied()
                 .collect();
+            let no_meio = Vec3::new(meio.x, 0.0, meio.y);
+            let rios: Vec<Tracado> = (rios.iter())
+                .filter(|r| r.a_margem(no_meio) < 2.0 * CANTEIRO)
+                .cloned()
+                .collect();
             let (terreno, i, c, cob) = (q.terreno.dado.clone(), *i, *c, *cob);
             let chao = *chao;
             let obstaculos = self.obstaculos;
             let id = (u64::from(c.0 as u32) << 32) | u64::from(c.1 as u32);
             self.oficina.pedir(id, chave, move || {
                 let m = match terreno.get(i).map(|x| &x.shape) {
-                    Some(Collider::Heightfield(h)) => montar(c, h, cob, chao, densidade, &perto),
+                    Some(Collider::Heightfield(h)) => {
+                        montar(c, h, cob, chao, densidade, &perto, &rios)
+                    }
                     _ => None,
                 };
                 (c, obstaculos, m)
@@ -724,6 +742,7 @@ impl Grama {
                 malha: m.clone(),
                 poses: ini..ini + 1,
                 instancias: 1,
+                indices: 0,
                 limites: b,
                 destaque: false,
             });
@@ -877,10 +896,10 @@ mod tests {
         assert!(!tem(0.5, 1.0) && !tem(0.0, 0.0));
         let h = mapa();
         let livre =
-            (-4..4).find_map(|x| montar((x, 0), &h, 1.0, [0.3; 4], 12.0, &[]).map(|m| (x, m)));
+            (-4..4).find_map(|x| montar((x, 0), &h, 1.0, [0.3; 4], 12.0, &[], &[]).map(|m| (x, m)));
         let (x, m) = livre.expect("algum canteiro com grama");
         assert!(m.limites().is_some_and(|b| b.size().y < 2.0));
         let tudo = Aabb::new(Vec3::splat(-90.0), Vec3::splat(90.0));
-        assert!(montar((x, 0), &h, 1.0, [0.3; 4], 12.0, &[tudo]).is_none());
+        assert!(montar((x, 0), &h, 1.0, [0.3; 4], 12.0, &[tudo], &[]).is_none());
     }
 }

@@ -93,7 +93,7 @@ const PEDIDO: u16 = u16::MAX;
 /// Fração de uma poça que pode ainda não estar quieta quando ela adormece.
 const POCA_INQUIETA: f32 = 0.2;
 /// Velocidade, em limiares do sono, que impede a poça de adormecer.
-const CORRE: f32 = 4.0;
+pub const CORRE: f32 = 4.0;
 
 #[inline]
 fn dorme(f: ParticleFlags) -> bool {
@@ -183,6 +183,76 @@ impl Sim {
             self.particles.flags[i].insert(ParticleFlags::SLEEPING);
         }
         Some(s.ultima)
+    }
+
+    /// Partículas soltas criadas agora com [`ParticleFlags::SLEEPING`], no lugar em que já dormiam: seguem
+    /// dormindo uma a uma, como se nunca tivessem saído, e o apoio que têm passa a ser conferido. As outras de
+    /// `ids` ficam como estão.
+    pub fn continuar_dormindo(&mut self, ids: &[u32]) {
+        let n = self.particles.len();
+        let s = &mut self.sono;
+        s.quieto.resize(n, 0);
+        s.ilha.resize(n, 0);
+        s.apoio.resize(n, 0.0);
+        for i in ids.iter().map(|&i| i as usize) {
+            if dorme(self.particles.flags[i]) {
+                self.particles.vel[i] = Vec3::ZERO;
+                s.ilha[i] = SOLTA;
+                s.quieto[i] = PEDIDO;
+                // 0 = não se sabe: vale o que houver na primeira conferência
+                s.apoio[i] = 0.0;
+                s.varrer = FATIAS;
+            }
+        }
+    }
+
+    /// Partículas criadas agora com [`ParticleFlags::SLEEPING`], de um corpo já assentado: seguem dormindo juntas,
+    /// como uma ilha só, e acordam pelo que acorda qualquer ilha. As outras de `ids` ficam como estão.
+    pub fn continuar_dormindo_juntas(&mut self, ids: &[u32]) {
+        let n = self.particles.len();
+        let s = &mut self.sono;
+        s.quieto.resize(n, 0);
+        s.ilha.resize(n, 0);
+        s.ultima = ((s.ultima + 1) % SOLTA).max(1);
+        for i in ids.iter().map(|&i| i as usize) {
+            if dorme(self.particles.flags[i]) {
+                self.particles.vel[i] = Vec3::ZERO;
+                s.ilha[i] = s.ultima;
+                s.quieto[i] = PEDIDO;
+            }
+        }
+    }
+
+    /// Alguma de `ids` encosta num colisor estático (com 10% do raio de folga).
+    pub fn encosta_em_colisor(&self, ids: &[u32]) -> bool {
+        let p = &self.particles;
+        let (mut caixa, mut raio) = (Aabb::EMPTY, 0.0f32);
+        for i in ids.iter().map(|&i| i as usize) {
+            caixa.grow(p.pos[i]);
+            raio = raio.max(p.radius[i]);
+        }
+        let folga = Vec3::splat(1.1 * raio);
+        self.colliders.iter().any(|c| {
+            let b = c.shape.aabb();
+            b.min.cmple(caixa.max + folga).all()
+                && b.max.cmpge(caixa.min - folga).all()
+                && (ids.iter().map(|&i| i as usize))
+                    .any(|i| c.shape.sdf(p.pos[i]).0 < 1.1 * p.radius[i])
+        })
+    }
+
+    /// Tira um colisor sem acordar quem está em volta: para os que só guardavam o lugar de um corpo que
+    /// entra agora, e que ele substitui.
+    pub fn retirar_colisor_provisorio(&mut self, c: &StaticCollider) {
+        let Some(k) = self.colliders.iter().position(|x| x == c) else {
+            return;
+        };
+        if self.sono.marcas.len() == self.colliders.len()
+            && self.sono.marcas[k].caixa == c.shape.aabb()
+        {
+            self.sono.marcas.remove(k);
+        }
+        self.colliders.remove(k);
     }
 
     /// Alguma de `quem` está ligada a uma partícula fixa ou a um pino, ou encosta num colisor.
@@ -409,6 +479,10 @@ pub(crate) fn consumir_nascidas(sim: &mut Sim) {
             sim.sono.quieto.get_mut(i as usize),
             sim.sono.ilha.get_mut(i as usize),
         ) {
+            // a de [`Sim::continuar_dormindo`] e a de [`Sim::continuar_dormindo_juntas`] já nascem com o delas
+            if *g != 0 && *q == PEDIDO && dorme(sim.particles.flags[i as usize]) {
+                continue;
+            }
             *q = 0;
             *g = 0;
         }
@@ -425,7 +499,8 @@ pub(crate) fn inicio(sim: &mut Sim) {
     for (i, q) in sim.sono.quieto.iter_mut().enumerate() {
         if *q == PEDIDO {
             *q = 0;
-            if dorme(sim.particles.flags[i]) {
+            // a solta já veio parada: se tem velocidade, foi empurrada depois e acorda
+            if dorme(sim.particles.flags[i]) && sim.sono.ilha[i] != SOLTA {
                 sim.particles.vel[i] = Vec3::ZERO;
                 sim.particles.prev[i] = sim.particles.pos[i];
             }

@@ -45,7 +45,7 @@ use generators::{
     ParticleAsset, RockParams, SdfFillOptions, SdfNode, SdfSpec, SpawnOptions, TerrainSpec,
     TreeParams,
 };
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use import::AssetDatabase;
 use materials::{Composite, MaterialRegistry};
 use serde::{Deserialize, Serialize};
@@ -296,10 +296,56 @@ pub fn gerar_forma(
         for p in pinturas {
             apply_painting(&mut sim, registry, p, Some(&b.particulas));
         }
-        let set = sim_lod::PreservedSet::capture(&sim, registry, &b.particulas);
+        let mut set = sim_lod::PreservedSet::capture(&sim, registry, &b.particulas);
+        if crate::assento::assenta(e) {
+            assentar(&sim.config, registry, raiz, composites, e, &asset, &mut set);
+        }
         (b, set)
     });
     Some(FormaPronta { asset, corpo })
+}
+
+/// Leva o conjunto da construção `e` à pose de repouso, se ela se apoia só na própria fundação.
+fn assentar(
+    config: &sim_core::SimConfig,
+    registry: &MaterialRegistry,
+    raiz: Option<&Path>,
+    composites: &BTreeMap<String, Composite>,
+    e: &SceneEntity,
+    asset: &ParticleAsset,
+    set: &mut sim_lod::PreservedSet,
+) {
+    let giro = e.transform.rotation;
+    // inclinada, o peso puxa para outro lado: a conta é a dela
+    let em_pe = (giro * Vec3::Y - Vec3::Y).length() < 1e-4;
+    let mut base = e.clone();
+    base.transform.translation = Vec3::ZERO;
+    if em_pe {
+        base.transform.rotation = Quat::IDENTITY;
+    }
+    let mut sim = crate::assento::sim_a_parte(config);
+    sim.materials = registry.table();
+    let mut ctx = BuildContext {
+        composites: Some(composites),
+        pronto: Some(asset.clone()),
+        ..BuildContext::new(&mut sim, registry, raiz, CORPO_PROVISORIO)
+    };
+    if build_entity(&mut ctx, &base).is_err() {
+        return;
+    }
+    // pintada de outro material, o peso é outro: ela assenta à vista
+    let mesmas = sim.particles.len() == set.particles.len()
+        && (set.particles.iter().zip(&sim.particles.inv_mass)).all(|(p, w)| p.inv_mass == *w);
+    if mesmas {
+        crate::assento::assentar(
+            set,
+            sim,
+            CORPO_PROVISORIO,
+            |v| {
+                if em_pe { giro * v } else { v }
+            },
+        );
+    }
 }
 
 impl<'a> BuildContext<'a> {
@@ -1064,6 +1110,62 @@ fn build_construcao(
     Ok(())
 }
 
+/// Gerador da árvore que só enfeita: a mesma forma da `arvore`, sem partículas. Não corta, não queima, não cai.
+pub const ARVORE_CENARIO: &str = "arvore_cenario";
+
+/// Gerador da água que só enfeita: uma superfície com o visual da `agua`, sem partículas nem corpo.
+pub const AGUA_CENARIO: &str = "agua_cenario";
+
+/// Gerador que só o desenho conhece: nunca terá partículas.
+pub fn so_cenario(tipo: &str) -> bool {
+    tipo == ARVORE_CENARIO || tipo == AGUA_CENARIO
+}
+
+/// Gerador da mata por área: muitas árvores de cenário numa entidade só ([`crate::ext::mata`]).
+pub const MATA: &str = "mata";
+
+/// Tronco parado de uma árvore de cenário: cápsula da origem dela até onde começa a copa. A copa e os galhos
+/// não têm corpo, então não seguram câmera nem bala. O desenho reconhece a cápsula pela ponta `a`, que é a
+/// origem da árvore, e não a mostra por cima da casca.
+pub(crate) fn tronco_de_cenario(
+    p: &TreeParams,
+    t: &Transform,
+) -> Result<Collider, generators::GenError> {
+    /// Copa que começa no chão ainda precisa parar quem bate nela.
+    const MINIMO_M: f32 = 2.0;
+    /// A cápsula é reta e o estipe do coqueiro faz curva: ela vai só até onde alguém alcança.
+    const ESTIPE_M: f32 = 2.5;
+    let e = generators::grow_tree(p)?;
+    let tronco = || e.segments.iter().filter(|s| s.order == 0);
+    let topo = tronco().map(|s| s.b.y).fold(0.0, f32::max);
+    let copa = (e.segments.iter().filter(|s| s.order > 0))
+        .map(|s| s.a.y)
+        .fold(topo, f32::min);
+    let copa = if p.especie == generators::TreeSpecies::Coqueiro {
+        ESTIPE_M
+    } else {
+        copa
+    };
+    let alto = copa.max(MINIMO_M).min(topo * 0.8);
+    // o segmento em que a altura cai; o raio é o do meio do trecho, porque o tronco afina
+    let em = |y: f32| {
+        tronco()
+            .find(|s| s.b.y >= y)
+            .or_else(|| tronco().next_back())
+    };
+    let fim = em(alto).map_or(Vec3::Y * alto, |s| {
+        let f = (alto - s.a.y) / (s.b.y - s.a.y).max(1e-6);
+        s.a.lerp(s.b, f.clamp(0.0, 1.0))
+    });
+    let raio = em(alto * 0.5).map_or(e.dbh * 0.5, |s| s.ra);
+    let escala = (t.scale.x.abs() + t.scale.y.abs() + t.scale.z.abs()) / 3.0;
+    Ok(Collider::Capsule {
+        a: t.translation,
+        b: t.apply(fim),
+        radius: raio * escala,
+    })
+}
+
 fn build_generator(
     ctx: &mut BuildContext,
     e: &SceneEntity,
@@ -1096,6 +1198,31 @@ fn build_generator(
         "arvore" => {
             let p: TreeParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
             build_spec(ctx, e, GeneratorSpec::Arvore(p), sp, out)
+        }
+        ARVORE_CENARIO => {
+            let p: TreeParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
+            if params.get_bool("colisor", true) {
+                out.colisores.push(StaticCollider {
+                    shape: tronco_de_cenario(&p, &e.transform).map_err(|m| gen_err(&e.id, m))?,
+                    material: (ctx.registry).id(p.material_casca.as_deref().unwrap_or("casca")),
+                });
+            }
+            Ok(())
+        }
+        AGUA_CENARIO => {
+            let p: generators::AguaCenario =
+                params.deserialize_into().map_err(|x| de(x.to_string()))?;
+            p.margem().map_err(|m| gen_err(&e.id, m))?;
+            Ok(())
+        }
+        MATA => {
+            let p: generators::mata::MataParams =
+                params.deserialize_into().map_err(|x| de(x.to_string()))?;
+            p.validar().map_err(|m| gen_err(&e.id, m))?;
+            if ctx.sim.config.dim != Dim::D3 {
+                out.aviso = Some("a mata só existe em 3D".into());
+            }
+            Ok(())
         }
         "rocha" => {
             let p: RockParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
@@ -1132,7 +1259,7 @@ fn build_generator(
         }
         outro => {
             out.aviso = Some(format!(
-                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, rocha, agua, sdf, spec, arquivo, construcao)"
+                "gerador '{outro}' não existe (tipos: plano, caixa_estatica, mapa_alturas, bloco, terreno, arvore, arvore_cenario, mata, rocha, agua, agua_cenario, sdf, spec, arquivo, construcao)"
             ));
             Ok(())
         }
@@ -1460,6 +1587,10 @@ impl Ocupacao {
     }
 }
 
+/// Parâmetro do gerador `agua`, tipo `rio`: velocidade da água, m/s. Com ele, o rio é desenhado inteiro e só o
+/// trecho perto de quem passa tem água simulada ([`crate::ext::rio`]).
+pub const RIO_CORRENTE: &str = "corrente";
+
 /// Gerador `agua`: lagos (`contorno` em volta da posição da entidade, nível = altura dela,
 /// `profundidade_max`), trechos de rio (`pontos`, `larguras`, `profundidade`) e caixas
 /// (`meia`), cheios de partículas líquidas do fundo (o que estiver embaixo: terreno, colisores)
@@ -1476,6 +1607,9 @@ fn build_water(
         return Ok(());
     }
     let tipo = params.get_str("tipo", "lago");
+    if tipo == "rio" && ctx.sim.config.dim == Dim::D3 && params.get_f32(RIO_CORRENTE, 0.0) > 0.0 {
+        return Ok(());
+    }
     let material = params.get_str("material", "agua").to_string();
     let maximo = params
         .get("max_particulas")

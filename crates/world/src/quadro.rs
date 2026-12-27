@@ -17,12 +17,14 @@
 //! de 3 ou 4 números), `ligada` (bool) e `intensidade` (número) nas luzes, `emitindo` (bool),
 //! `disparos` (inteiro, conta as rajadas pedidas) e `emite_desde` (s) nos emissores.
 
-use crate::build::PecaViva;
+use crate::build::{self, PecaViva};
 use crate::camera::{CameraDef, CameraTransition};
 use crate::climate::{Climate, ClimateCell, ClimateSample, GradeClima};
 use crate::clock::WorldClock;
 use crate::ext::lod::LodRegionView;
+use crate::ext::mata::{self, MataExtension, Plantio};
 use crate::ext::repouso::{self, Balanco, RepousoExtension};
+use crate::ext::rio::{RioExtension, TrechoVivo};
 use crate::scene::{
     EmissorDef, EntityKind, LightDef, ModeloDef, SceneEntity, SceneGame, SpriteDef,
 };
@@ -361,15 +363,15 @@ pub struct InstanciaModelo {
     pub na_mao: Option<NaMao>,
 }
 
-/// Nó do personagem em que a arma fica: origem na mão, alto em +Z, frente da arma de tiro em -Y e a da lâmina em +Z.
+/// Nó do personagem em que a arma fica, nos eixos do arquivo: origem na mão, cano em -Y, alto da arma (e lâmina) em +Z.
 pub const NO_DA_ARMA: &str = "arma_mao";
 
 /// O que um personagem tem na mão, preso ao nó [`NO_DA_ARMA`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct NaMao {
-    /// Modelo do objeto (frente em +Z, origem na empunhadura). `None` = mão vazia.
+    /// Modelo do objeto (no arquivo: cano em +Z, lâmina em +Y, origem na empunhadura). `None` = mão vazia.
     pub objeto: Option<Arc<ModeloDef>>,
-    /// Arma de tiro: acompanha o antebraço. A de golpe fica atravessada na mão.
+    /// Arma de tiro.
     pub de_tiro: bool,
 }
 
@@ -539,6 +541,8 @@ pub struct CamerasQuadro {
 pub enum ForaDoSim {
     /// Ainda não construída (longe dos focos): a forma sai da definição.
     Adormecida,
+    /// Só cenário (`arvore_cenario`, `agua_cenario`): nunca terá partículas, a forma sai sempre da definição.
+    Cenario,
     /// Construída e guardada pelos níveis de detalhe.
     Guardada {
         /// Partículas guardadas na memória (0 com `em_disco` = a região está no disco).
@@ -616,6 +620,8 @@ pub struct QuadroMundo {
     pub posicoes_gpu: Option<Versao<PosicoesGpu>>,
     /// Partículas das regiões reduzidas.
     pub reduzidas: Vec<RegiaoReduzida>,
+    /// Trechos de rio com água simulada, que está entre as partículas: o rio desenhado abre espaço para ela.
+    pub rios: Vec<TrechoVivo>,
     /// Entidades (parte que raramente muda).
     pub entidades: Versao<EntidadesQuadro>,
     /// Estado de cada entidade, na ordem de `entidades`.
@@ -643,6 +649,11 @@ pub struct QuadroMundo {
     pub materiais: Versao<MaterialRegistry>,
     /// Colisores estáticos: terreno, chão, caixas.
     pub terreno: Versao<Vec<StaticCollider>>,
+    /// Revisão de [`Self::terreno`] sem contar os troncos da mata, que entram e saem com quem passa: quem só
+    /// desenha o chão se guia por ela.
+    pub chao: u64,
+    /// Matas plantadas.
+    pub matas: Arc<Vec<Arc<Plantio>>>,
     /// Grupos rígidos: partículas, repouso e corpo.
     pub grupos: Versao<Vec<ShapeMatchGroup>>,
     /// Rotação de cada grupo no passo, na ordem de `grupos` (vazio antes do primeiro passo).
@@ -1192,6 +1203,15 @@ pub struct Publicador {
     fora: Versao<BTreeMap<String, ForaDoSim>>,
     fora_sig: Option<u64>,
     reduzidas: BTreeMap<sim_lod::RegionCoord, RegiaoReduzida>,
+    rios: Vec<TrechoVivo>,
+    /// Entidades só de cenário: a revisão muda só quando a lista delas muda.
+    cenario: Versao<Vec<String>>,
+    /// Revisão de `entidades` em que `cenario` foi conferido.
+    cenario_visto: u64,
+    /// Revisão de `cenario` com que `fora` foi montado sem níveis de detalhe.
+    fora_cenario: Option<u64>,
+    chao: u64,
+    matas: Arc<Vec<Arc<Plantio>>>,
     /// Passo do último quadro montado.
     passo_visto: Option<u64>,
     custo: CustoQuadro,
@@ -1265,6 +1285,12 @@ impl Publicador {
             fora: Versao::default(),
             fora_sig: None,
             reduzidas: BTreeMap::new(),
+            rios: Vec::new(),
+            cenario: Versao::default(),
+            cenario_visto: 0,
+            fora_cenario: None,
+            chao: 0,
+            matas: Arc::default(),
             passo_visto: None,
             custo: CustoQuadro::default(),
         }
@@ -1289,6 +1315,7 @@ impl Publicador {
     pub fn saltar(&mut self) {
         self.sessao = nova_sessao();
         self.reduzidas.clear();
+        self.rios.clear();
     }
 
     /// Monta o quadro do estado atual e o publica. `jogo` é o estado do jogo, já tipado.
@@ -1303,6 +1330,9 @@ impl Publicador {
         self.atualizar_compartilhados(w);
         self.custo.conferir_ms = ms(t0);
         self.atualizar_reduzidas(w);
+        self.rios.clear();
+        self.rios
+            .extend(w.extension::<RioExtension>().and_then(|r| r.vivo()));
         let livre = self
             .rodizio
             .iter_mut()
@@ -1370,7 +1400,22 @@ impl Publicador {
                 self.atualizar_entidades(w, comum);
             });
         }
+        self.matas =
+            (w.extension::<MataExtension>()).map_or_else(Default::default, |m| m.matas().clone());
         if self.terreno.revisao == 0 || outro_terreno {
+            let sem_troncos = |l: &[StaticCollider]| -> Vec<usize> {
+                (0..l.len())
+                    .filter(|&k| !mata::e_tronco(&self.matas, &l[k].shape))
+                    .collect()
+            };
+            let (antes, agora) = (sem_troncos(&terreno), sem_troncos(colisores));
+            let mesmo = antes
+                .iter()
+                .map(|&k| &terreno[k])
+                .eq(agora.iter().map(|&k| &colisores[k]));
+            if self.chao == 0 || !mesmo {
+                self.chao = nova_revisao();
+            }
             self.terreno = Versao {
                 revisao: nova_revisao(),
                 dado: Arc::new(w.sim.colliders.clone()),
@@ -1445,15 +1490,40 @@ impl Publicador {
     }
 
     fn atualizar_fora<G: SceneGame>(&mut self, w: &World<G>) {
+        if self.cenario_visto != self.entidades.revisao {
+            self.cenario_visto = self.entidades.revisao;
+            let so_cenario = |e: &&Arc<EntidadeQuadro>| {
+                matches!(e.def.as_deref().map(|d| &d.kind),
+                    Some(EntityKind::Gerador { tipo, .. }) if build::so_cenario(tipo))
+            };
+            let ids = || {
+                self.entidades
+                    .lista
+                    .iter()
+                    .filter(so_cenario)
+                    .map(|e| &e.id)
+            };
+            if !ids().eq(self.cenario.dado.iter()) {
+                self.cenario = Versao {
+                    revisao: nova_revisao(),
+                    dado: Arc::new(ids().cloned().collect()),
+                };
+            }
+        }
+        let cenario = self.cenario.dado.clone();
+        let de_cenario = || cenario.iter().map(|id| (id.clone(), ForaDoSim::Cenario));
         let Some(l) = w.lod_extension() else {
-            if self.fora_sig.take().is_some() || self.fora.revisao == 0 {
+            self.fora_sig = None;
+            if self.fora_cenario != Some(self.cenario.revisao) {
+                self.fora_cenario = Some(self.cenario.revisao);
                 self.fora = Versao {
                     revisao: nova_revisao(),
-                    dado: Arc::default(),
+                    dado: Arc::new(de_cenario().collect()),
                 };
             }
             return;
         };
+        self.fora_cenario = None;
         // a posição e o corpo das entidades decidem a região: entram pela revisão da lista
         // e as que estão entrando em fatias, pela fila
         let mut sig = l.fora_signature();
@@ -1472,6 +1542,7 @@ impl Publicador {
                 soma(w.pieces_revision(id).unwrap_or(0));
             }
         }
+        soma(self.cenario.revisao);
         for x in &w.entradas {
             for c in x.corpos() {
                 sig = (sig ^ c.0 as u64).wrapping_mul(0x0100_0000_01b3);
@@ -1483,7 +1554,7 @@ impl Publicador {
         self.fora_sig = Some(sig);
         let guardadas = l.guarded_bodies();
         let adormecidas = l.dormant_entities();
-        let mut mapa = BTreeMap::new();
+        let mut mapa: BTreeMap<String, ForaDoSim> = de_cenario().collect();
         for (id, e) in &w.entities {
             if adormecidas.contains_key(id) {
                 mapa.insert(id.clone(), ForaDoSim::Adormecida);
@@ -1550,6 +1621,8 @@ impl Publicador {
         q.cameras.lista = self.cameras.clone();
         q.materiais = self.materiais.clone();
         q.terreno = self.terreno.clone();
+        q.chao = self.chao;
+        q.matas = self.matas.clone();
         q.entidades = self.entidades.clone();
         q.fora = self.fora.clone();
         q.grupos = self.grupos.clone();
@@ -1558,6 +1631,7 @@ impl Publicador {
             q.particulas.copiar(&sim.particles);
             q.reduzidas.clear();
             q.reduzidas.extend(self.reduzidas.values().cloned());
+            q.rios.clone_from(&self.rios);
             self.preencher_estados(w, q);
             self.preencher_instancias(w, q);
         } else {
@@ -1566,6 +1640,7 @@ impl Publicador {
                 s.spawn(|_| particulas.copiar(&sim.particles));
                 q.reduzidas.clear();
                 q.reduzidas.extend(self.reduzidas.values().cloned());
+                q.rios.clone_from(&self.rios);
                 self.preencher_estados(w, q);
                 self.preencher_instancias(w, q);
             });
@@ -1624,7 +1699,7 @@ impl Publicador {
             return;
         };
         let agora = w.sim.step_index;
-        for (c, r) in l.reduced_regions() {
+        for (c, r) in l.reduced_regions().chain(l.regioes_voltando()) {
             let s = &r.sim;
             let chave = (s.step_index, s.particles.alive_count());
             let velha = velhas.remove(&c);

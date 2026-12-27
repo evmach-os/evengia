@@ -235,10 +235,8 @@ fn enterrado_na_rampa_nao_escorrega() {
     assert!(ruins.is_empty(), "{ruins:#?}");
 }
 
-/// O que a rampa deveria fazer com o corpo que está em cima dela: nada. Medido em 25/12/2026, nos dois motores e igual
-/// antes da regra da saída: desce 126 mm em 3 s com 4 subpassos, e 21 (CPU) e 23 (GPU) com 24.
+/// O que a rampa faz com o corpo que está em cima dela: nada.
 #[test]
-#[ignore = "defeito conhecido: o corpo apoiado escorrega devagar em rampa que o atrito segura"]
 fn parado_na_rampa_fica_parado() {
     for motor in motores() {
         for subpassos in [4, 24] {

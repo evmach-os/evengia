@@ -222,6 +222,7 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
         let (lam, dens) = (&mut cache.pbf_lambda, &mut cache.density);
         // o gradiente do contorno fica em `delta` até a correção de posição
         let borda = &mut cache.delta;
+        let salas = &cache.salas;
         let (parados, marcas, moveis) = (&sim.colliders, &sim.sono.marcas, &cache.cols);
         let body = |(i, (l, d), b): (usize, (&mut f32, &mut f32), &mut Vec3)| {
             *l = 0.0;
@@ -243,6 +244,8 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
                     parados,
                     marcas,
                     &moveis[(ki & K_RAPIDA != 0) as usize],
+                    salas,
+                    i,
                     xi,
                     alcance,
                     f,
@@ -318,6 +321,7 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
         let rheo = &cache.rheo;
         let delta = &mut cache.delta;
         let n = delta.len();
+        let gravidade = sim.config.gravity;
         let correcao = |i: usize, borda: Vec3| {
             let ki = kind[i];
             let wi = w[i];
@@ -346,6 +350,14 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
             // gelatina, lama); frações por `SHAPE_REF_DT` convertidas para o subpasso. As vizinhas quase
             // sempre são do mesmo material: a potência só é refeita quando muda
             let h = sub.de(ki);
+            // filme: raso (superfície) e com algo sólido embaixo (o gradiente aponta para ele), não na parede de
+            // um recipiente cheio; a pasta tem a própria coesão
+            let filme = if borda != Vec3::ZERO && rh_i.yield_stress <= 0.0 && el_i <= 0.0 {
+                let raso = ((FILM_DENSITY - dens[i]) / LIQUID_SURFACE_DENSITY).clamp(0.0, 1.0);
+                raso * FILM_PULL * gravidade.dot(borda.normalize()).max(0.0) * h * h / ri
+            } else {
+                0.0
+            };
             let mut ultima = (f32::NAN, f32::NAN, 0.0, 0.0);
             let mut lote = Densidade::default();
             let mut fechar = |lote: &mut Densidade| {
@@ -396,10 +408,12 @@ pub(crate) fn solve_pbf(sim: &mut Sim, sub: Sub) {
                         ultima = (cj, ej, f(c + e), f(e));
                     }
                     (lote.perto[k], lote.longe[k]) = (ultima.2, ultima.3);
+                    lote.filme[k] = filme;
                 } else {
                     lote.de_i[k] = 0.0;
                     lote.de_j[k] = li * peso_solido(ri, rj, planar) / s_i;
                     (lote.perto[k], lote.longe[k]) = (0.0, 0.0);
+                    lote.filme[k] = 0.0;
                 }
                 lote.n += 1;
                 if lote.n == LARGURA {
