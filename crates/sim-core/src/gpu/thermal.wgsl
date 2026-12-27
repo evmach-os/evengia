@@ -55,7 +55,8 @@ fn k_thermal_gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_
             var sj = si;
             if (aj > 0.0) { sj = pd[j].moisture / aj; }
             var molha = false;
-            if (!puro_j && aj > 0.0) {
+            // a estrutura que dorme se molha e troca calor dormindo, na CPU (solver/thermal.rs::trocar)
+            if (!puro_j && aj > 0.0 && !ligada(j)) {
                 if (puro_i) {
                     molha = wi > 0.0 && 1.0 - sj > WAKE_MOISTURE;
                 } else {

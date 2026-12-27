@@ -1012,3 +1012,13 @@ fn add_pos(i: u32, d: vec3<f32>, w: f32) {
         pos[i] = vec4<f32>(pos[i].xyz + d, pos[i].w);
     }
 }
+
+// sólido preso a outras por restrições
+fn ligada(j: u32) -> bool {
+    return pd[j].solta == 0u && (kindb[j] & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u;
+}
+
+// `i` é solta e pode andar, e `j` é um sólido preso a outras (SolverCache::solta_em_ligada)
+fn solta_em_ligada(i: u32, j: u32) -> bool {
+    return pd[i].solta != 0u && effective_w(pd[i].flags, pd[i].inv_mass) > 0.0 && ligada(j);
+}

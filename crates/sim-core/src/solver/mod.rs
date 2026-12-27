@@ -311,6 +311,15 @@ pub struct SolverCache {
 }
 
 impl SolverCache {
+    /// `i` é solta e pode andar, e `j` é um sólido preso a outras por restrições.
+    #[inline]
+    pub(crate) fn solta_em_ligada(&self, i: usize, j: usize) -> bool {
+        self.presa[i] == 0
+            && self.w_cheio[i] > 0.0
+            && self.presa[j] != 0
+            && self.kind[j] & (K_LIQUID | K_GAS | K_GRANULAR) == 0
+    }
+
     /// Força a recoloração e a reconstrução das listas derivadas no próximo passo.
     pub fn invalidate(&mut self) {
         self.topo_valid = false;

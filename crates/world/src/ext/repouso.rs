@@ -402,7 +402,7 @@ impl<G: SceneGame> WorldExtension<G> for RepousoExtension {
             }
             let nova = !self.plantas.contains_key(&id);
             let balanca = world.defs.get(&id).is_some_and(balanca);
-            let planta = self.plantas.entry(id).or_default();
+            let planta = self.plantas.entry(id.clone()).or_default();
             if nova {
                 *planta = Planta {
                     corpo,
@@ -472,12 +472,24 @@ impl<G: SceneGame> WorldExtension<G> for RepousoExtension {
                 && agora - planta.troca_s >= f64::from(ACORDADA_S);
             // quem já dorme sozinha também balança no desenho
             let ja_dorme = v.dormindo == v.livres;
-            // com passo em voo na placa, só a `sim` pode pôr alguém para dormir
-            if ja_dorme || (calma && world.sim.motor.motor == sim_core::Motor::Cpu) {
-                planta.trocar(true, agora);
-                if !ja_dorme {
+            if !ja_dorme && !calma {
+                continue;
+            }
+            // com passo em voo na placa, só a `sim` põe alguém para dormir. Sem isto, umas poucas partículas que tremem
+            // na base mantinham a casa inteira acordada
+            let dormiu = ja_dorme
+                || if world.sim.motor.motor == sim_core::Motor::Cpu {
                     repousar(&mut world.sim, &particulas, corpo);
-                }
+                    true
+                } else {
+                    let p = &world.sim.particles;
+                    let dela: Vec<u32> = (particulas.iter().copied())
+                        .filter(|&i| p.is_alive(i) && p.body[i as usize] == corpo)
+                        .collect();
+                    world.sim.repousar(&dela).is_some()
+                };
+            if dormiu && let Some(planta) = self.plantas.get_mut(&id) {
+                planta.trocar(true, agora);
             }
         }
     }

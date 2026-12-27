@@ -118,6 +118,119 @@ fn ao_vento_repousa_e_ao_toque_acorda_na_mesma_pose() {
     assert_eq!(n, d, "volta a repousar");
 }
 
+/// Com a física na placa, a planta que o vento balança também repousa e volta a repousar: o sono comum pede todas as
+/// partículas paradas, e ela nunca as tem.
+#[test]
+fn na_placa_repousa_como_na_cpu() {
+    if sim_core::gpu::enable_shared(true).is_err() {
+        return;
+    }
+    let mut w = mundo(3.0);
+    w.sim.definir_motor(Motor::Gpu);
+    rodar(&mut w, 8.0);
+    let (n, d) = livres_e_dormindo(&w);
+    assert_eq!(n, d, "repousa");
+    let ids = w.entities["arvore"].particulas.clone();
+    w.sim.wake(ids[ids.len() / 2]);
+    rodar(&mut w, 0.1);
+    assert_eq!(livres_e_dormindo(&w).1, 0, "acorda inteira");
+    rodar(&mut w, 12.0);
+    assert_eq!(w.sim.motor.motor, Motor::Gpu);
+    let (n, d) = livres_e_dormindo(&w);
+    assert_eq!(n, d, "volta a repousar");
+}
+
+/// Na placa, a árvore que repousa acorda com a ventania, com um corte no tronco, com o fogo e com alguém subindo nela.
+#[test]
+fn na_placa_acorda_com_vento_corte_fogo_e_quem_sobe() {
+    if sim_core::gpu::enable_shared(true).is_err() {
+        return;
+    }
+    let mut w = mundo(3.0);
+    let pe = w.entities["arvore"].transform.translation;
+    let gente = |em: Vec3| {
+        let mut e = SceneEntity::new(
+            "gente",
+            EntityKind::Modelo(Box::new(world::scene::ModeloDef {
+                caminho: "forma:caixa".into(),
+                personagem: Some(world::scene::PersonagemDef::default()),
+                ..Default::default()
+            })),
+        );
+        e.transform.translation = em;
+        e
+    };
+    w.sim.definir_motor(Motor::Gpu);
+    rodar(&mut w, 8.0);
+    let (n, d) = livres_e_dormindo(&w);
+    assert_eq!(n, d, "repousa");
+    let foto = w.snapshot("parada").expect("snapshot");
+    type Caso<'a> = (&'a str, &'a dyn Fn(&mut World, u32));
+    let casos: [Caso; 4] = [
+        ("vento", &|w, _| {
+            let v = sim_core::ForceField::Wind {
+                region: sim_core::Aabb::new(Vec3::splat(-50.0), Vec3::splat(50.0)),
+                velocity: Vec3::X * 14.0,
+            };
+            if !w.sim.force_fields.contains(&v) {
+                w.sim.force_fields.push(v);
+            }
+        }),
+        ("corte", &|w, passo| {
+            if passo == 0 {
+                let (p, c) = (&w.sim.particles, w.entities["arvore"].corpo);
+                let lado = |i: u32| p.pos[i as usize].y > pe.y + 0.6;
+                let corta: Vec<usize> = (w.sim.constraints.distance.iter().enumerate())
+                    .filter(|(_, d)| p.body[d.a as usize] == c && lado(d.a) != lado(d.b))
+                    .map(|(k, _)| k)
+                    .collect();
+                assert!(w.sim.break_distances(&corta) > 0);
+            }
+        }),
+        ("fogo", &|w, passo| {
+            if passo == 0 {
+                let alvo = w.entities["arvore"].particulas.clone();
+                let p = &mut w.sim.particles;
+                for i in alvo.into_iter().map(|i| i as usize) {
+                    if p.inv_mass[i] > 0.0 && (0.3..0.8).contains(&(p.pos[i].y - pe.y)) {
+                        p.temperature[i] = 700.0;
+                        p.flags[i].insert(ParticleFlags::BURNING);
+                    }
+                }
+            }
+        }),
+        ("quem sobe", &|w, passo| {
+            let em = pe + Vec3::new(0.35, 0.1 + 0.02 * passo as f32, 0.0);
+            if passo == 0 {
+                w.apply_scene_op(&world::SceneOp::AdicionarEntidade {
+                    entidade: gente(em),
+                    indice: None,
+                })
+                .expect("gente");
+            }
+            w.teleportar("gente", sim_core::Transform::from_translation(em));
+        }),
+    ];
+    for (nome, golpe) in casos {
+        w.restore(&foto).expect("restaurar");
+        w.sim.definir_motor(Motor::Gpu);
+        w.step();
+        let (n, d) = livres_e_dormindo(&w);
+        assert_eq!(n, d, "{nome}: partida");
+        let mut em = None;
+        for passo in 0..60 {
+            golpe(&mut w, passo);
+            w.step();
+            if em.is_none() && livres_e_dormindo(&w).1 == 0 {
+                em = Some(passo);
+            }
+        }
+        println!("{nome}: acordou no passo {em:?}");
+        assert_eq!(w.sim.motor.motor, Motor::Gpu, "{nome}");
+        assert!(em.is_some_and(|k| k < 30), "{nome}: {em:?}");
+    }
+}
+
 #[test]
 fn vento_forte_e_fogo_tiram_do_repouso() {
     let mut w = mundo(1.0);

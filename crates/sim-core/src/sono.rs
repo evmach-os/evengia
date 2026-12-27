@@ -547,6 +547,7 @@ pub(crate) fn inicio(sim: &mut Sim) {
         sim.sono.ilha.iter_mut().for_each(|g| *g = 0);
         return;
     }
+    pancadas(sim);
     let tudo = gravidade_mudou;
     let desligado = !sim.config.sono;
     // colisores móveis e cinemáticas em movimento, com o caminho do passo
@@ -828,6 +829,147 @@ fn conferir_apoio(sim: &mut Sim) {
             sim.sono.quieto[i] = 0;
             sim.sono.varrer = FATIAS;
         }
+    }
+}
+
+/// Tamanho da peça que sente uma pancada, m: o pedaço da estrutura a até esta distância do ponto atingido.
+const PECA: f32 = 0.6;
+/// Lado das células em que se procura quem vai bater, m.
+const LADO_BATIDA: f32 = 0.25;
+
+/// Acorda a estrutura em que soltas (gota, grão, pedra) vão bater neste passo, se o impulso, sozinho ou com os outros
+/// do mesmo passo, dá à peça atingida a velocidade que acorda: `SimConfig::wake_speed` para o líquido, e para o sólido
+/// a que já conta como sair do lugar (duas vezes `SimConfig::limiar_sono`). Não basta a velocidade de quem bate: uma
+/// gota de chuva não acorda um telhado, uma pedra acorda, e uma enxurrada também.
+///
+/// Antes do passo, e não depois: quem dorme é um obstáculo parado, e a pancada que ele recebesse dormindo se perderia.
+fn pancadas(sim: &mut Sim) {
+    let (p, presa) = (&sim.particles, &sim.cache.presa);
+    let n = p.len();
+    if presa.len() != n {
+        return;
+    }
+    let (minima, dt) = (sim.config.wake_speed, sim.config.dt);
+    let ligada = |k: usize| {
+        presa[k] != 0
+            && dorme(p.flags[k])
+            && p.is_alive(k as u32)
+            && p.phase[k] == Phase::Solid
+            && p.inv_mass[k] > 0.0
+    };
+    let fora = ParticleFlags::DEAD.0
+        | ParticleFlags::SLEEPING.0
+        | ParticleFlags::FIXED.0
+        | ParticleFlags::KINEMATIC.0
+        | ParticleFlags::NO_COLLIDE.0;
+    let vem: Vec<u32> = (0..n)
+        .filter(|&i| {
+            presa[i] == 0
+                && p.flags[i].0 & fora == 0
+                && p.inv_mass[i] > 0.0
+                && p.phase[i] != Phase::Gas
+                && p.vel[i].length_squared() > minima * minima
+        })
+        .map(|i| i as u32)
+        .collect();
+    if vem.is_empty() {
+        return;
+    }
+    let maior = (0..n).filter(|&k| ligada(k)).map(|k| p.radius[k]);
+    let Some(maior) = maior.reduce(f32::max) else {
+        return;
+    };
+    // células por onde cada uma passa, com a folga de quem ela pode tocar
+    let inv = 1.0 / LADO_BATIDA;
+    let alcance = |i: usize| 1.1 * (p.radius[i] + maior);
+    let mut celulas: Vec<([i32; 3], u32)> = Vec::new();
+    for (q, &i) in vem.iter().enumerate() {
+        let (i, a) = (i as usize, Vec3::splat(alcance(i as usize)));
+        let anda = p.vel[i].clamp_length_max(sim.config.max_velocity) * dt;
+        let trechos = (anda.length() * inv).ceil().max(1.0);
+        for k in 0..trechos as u32 {
+            let (x, y) = (
+                p.pos[i] + anda * (k as f32 / trechos),
+                p.pos[i] + anda * ((k + 1) as f32 / trechos),
+            );
+            let (lo, hi) = (celula(x.min(y) - a, inv), celula(x.max(y) + a, inv));
+            for cz in lo[2]..=hi[2] {
+                for cy in lo[1]..=hi[1] {
+                    for cx in lo[0]..=hi[0] {
+                        celulas.push(([cx, cy, cz], q as u32));
+                    }
+                }
+            }
+        }
+    }
+    celulas.sort_unstable();
+    celulas.dedup();
+    // a primeira que cada uma toca: (distância até tocar, partícula, massa que o impulso acorda)
+    let mut alvo = vec![(f32::MAX, u32::MAX, 0.0f32); vem.len()];
+    for k in (0..n).filter(|&k| ligada(k)) {
+        let c = celula(p.pos[k], inv);
+        let s = celulas.partition_point(|q| q.0 < c);
+        for &(_, q) in celulas[s..].iter().take_while(|q| q.0 == c) {
+            let i = vem[q as usize] as usize;
+            let v = p.vel[i].length();
+            let (d, rel) = (p.vel[i] / v, p.pos[k] - p.pos[i]);
+            let r = 1.1 * (p.radius[i] + p.radius[k]);
+            let ao_longo = rel.dot(d);
+            let lado2 = rel.length_squared() - ao_longo * ao_longo;
+            if ao_longo <= 0.0 || lado2 >= r * r {
+                continue;
+            }
+            let toca = (ao_longo - (r * r - lado2).sqrt()).max(0.0);
+            if toca > v.min(sim.config.max_velocity) * dt || toca >= alvo[q as usize].0 {
+                continue;
+            }
+            let quique = |i: usize| sim.materials.get(p.material[i]).restitution;
+            let normal = (rel - d * toca).normalize_or(d).dot(d).max(0.0);
+            let j = v * normal * (1.0 + 0.5 * (quique(i) + quique(k))) / p.inv_mass[i];
+            let acorda = match p.phase[i] {
+                Phase::Liquid => minima,
+                _ => minima.min(2.0 * sim.config.limiar_sono),
+            };
+            alvo[q as usize] = (toca, k as u32, j / acorda);
+        }
+    }
+    // pancadas juntas por estrutura e por célula
+    let ilha = &sim.sono.ilha;
+    let de = |k: usize| (ilha.get(k).copied().unwrap_or(0), p.body[k]);
+    let mut golpes = std::collections::BTreeMap::<_, (f32, Vec3, u32)>::new();
+    for &(_, k, j) in alvo.iter().filter(|a| a.1 != u32::MAX && a.2 > 0.0) {
+        let x = p.pos[k as usize];
+        let c = golpes
+            .entry((de(k as usize), celula(x, 1.0 / PECA)))
+            .or_insert((0.0, Vec3::ZERO, k));
+        c.0 += j;
+        c.1 += x * j;
+    }
+    if golpes.is_empty() {
+        return;
+    }
+    let golpes: Vec<_> = (golpes.into_iter())
+        .map(|((quem, _), (j, x, k))| (quem, j, x / j, k))
+        .collect();
+    let mut massa = vec![0.0f32; golpes.len()];
+    for k in (0..n).filter(|&k| ligada(k)) {
+        for (g, m) in golpes.iter().zip(&mut massa) {
+            if de(k) == g.0 && p.pos[k].distance_squared(g.2) < PECA * PECA {
+                *m += 1.0 / p.inv_mass[k];
+            }
+        }
+    }
+    let mut acordar = Vec::new();
+    for (g, m) in golpes.iter().zip(&massa) {
+        let perto =
+            |o: &&(_, f32, Vec3, u32)| o.0 == g.0 && o.2.distance_squared(g.2) < PECA * PECA;
+        let j: f32 = golpes.iter().filter(perto).map(|o| o.1).sum();
+        if j > *m {
+            acordar.push(g.3);
+        }
+    }
+    for k in acordar {
+        sim.particles.flags[k as usize].remove(ParticleFlags::SLEEPING);
     }
 }
 

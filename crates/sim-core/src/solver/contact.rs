@@ -491,13 +491,22 @@ fn contact_delta(sim: &Sim, sub: Sub, count: &[u32], acorda: &[AtomicBool], i: u
         };
         let pk = pair_kind(ki, kj, pi.body, pj.body);
         if kj & K_SLEEP != 0 && dist < rsum * (1.0 + 2.0 * CONTACT_SLOP) {
-            let bate = -p.vel[i].dot(n) > wake_speed;
-            let afunda = pk == PAIR_CONTACT && rsum - dist > WAKE_PENETRATION * ri.min(pj.radius);
+            let depressa = -p.vel[i].dot(n) > wake_speed;
+            // grão, pedra ou gota que bate numa estrutura: quem decide é o impulso, antes do passo ([`crate::sono`])
+            let solta = cache.solta_em_ligada(i, j);
+            let bate = depressa && !solta;
+            let afunda = pk == PAIR_CONTACT
+                && !(solta && depressa)
+                && rsum - dist > WAKE_PENETRATION * ri.min(pj.radius);
             // o apoio de quem dorme em cima está saindo do lugar
             let g = sim.config.gravity;
             let lim = 2.0 * sim.config.limiar_sono;
             // (num líquido, qualquer vizinha que escorre abre espaço)
+            // (a gota que pinga do beiral não segura ninguém; a água funda, sim)
+            let pinga =
+                solta && ki & K_LIQUID != 0 && cache.density[i] < 1.0 - LIQUID_SURFACE_DENSITY;
             let apoio = (n.dot(g) > 0.3 * g.length() || kj & K_LIQUID != 0)
+                && !pinga
                 && p.vel[i].length_squared() > lim * lim;
             if bate || afunda || apoio {
                 acorda[j].store(true, Ordering::Relaxed);

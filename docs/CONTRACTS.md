@@ -130,6 +130,10 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   devolve o buffer de posições (`vec4`: xyz e raio).
 - **Sono** (`SimConfig::sono`): ilhas de partículas ligadas ou em contato dormem depois de
   `tempo_sono` (0,5 s) abaixo de `limiar_sono` (0,03 m/s) e acordam por contato, força, calor, edição ou colisor móvel.
+  Gota, grão ou pedra soltos só acordam a estrutura em que batem se o impulso, somado ao dos outros do mesmo passo, dá
+  à peça atingida (a massa dela a até 0,6 m do ponto) `wake_speed`, no líquido, ou duas vezes `limiar_sono`, no sólido:
+  a chuva não acorda a casa, uma pedra e uma enxurrada, sim. Quem dorme preso a outros se molha, seca e
+  troca calor com as vizinhas sem acordar (`solver::thermal`, a cada 16 passos); uma diferença de mais de 20 °C ainda acorda.
 - **Construção nasce assentada** (`world::assento`): a que se apoia só na própria fundação cede ao peso fora do quadro, no
   mesmo solver da CPU, e entra já na pose de repouso e dormindo, inteira: mesmas peças, ligações e reações. Ao abrir a
   cena, isso faz parte da montagem; ao chegar perto, roda numa tarefa e entra num passo marcado (`ATRASO_ASSENTO`).

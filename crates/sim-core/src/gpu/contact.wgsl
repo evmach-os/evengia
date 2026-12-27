@@ -108,11 +108,16 @@ fn k_contact_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
         // numa poça as vizinhas não se encostam: a que escorre acorda até onde a lista alcança
         let toca = select(1.0 + 2.0 * CONTACT_SLOP, INTERACTION_FACTOR, (ki & kj & K_LIQUID) != 0u);
         if ((kj & K_SLEEP) != 0u && dist < rsum * toca) {
-            let bate = -dot(vel[i].xyz, n) > P.ambient.w;
-            let afunda = pk == PAIR_CONTACT && rsum - dist > WAKE_PENETRATION * min(ri, rj);
+            let depressa = -dot(vel[i].xyz, n) > P.ambient.w;
+            // grão, pedra ou gota que bate numa estrutura: quem decide é o impulso, na CPU (sono.rs)
+            let solta = solta_em_ligada(i, j);
+            let bate = depressa && !solta;
+            let afunda = pk == PAIR_CONTACT && !(solta && depressa)
+                && rsum - dist > WAKE_PENETRATION * min(ri, rj);
             // o apoio de quem dorme em cima está saindo do lugar
             // (num líquido, qualquer vizinha que escorre abre espaço)
-            let apoio = (dot(n, P.gravity.xyz) > 0.3 * length(P.gravity.xyz) || (kj & K_LIQUID) != 0u)
+            let pinga = solta && (ki & K_LIQUID) != 0u && density[i] < 1.0 - LIQUID_SURFACE_DENSITY;
+            let apoio = !pinga && (dot(n, P.gravity.xyz) > 0.3 * length(P.gravity.xyz) || (kj & K_LIQUID) != 0u)
                 && length(vel[i].xyz) > 2.0 * P.fluid.w;
             if (bate || afunda || apoio) { atomicStore(&wake[j], 1u); }
             // a água que dorme só responde no passo seguinte (solver/contact.rs)

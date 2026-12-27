@@ -470,3 +470,120 @@ fn vento_forte_acorda_o_que_e_leve_e_nao_o_pesado() {
         "o leve anda com o vento"
     );
 }
+
+fn motores() -> Vec<Motor> {
+    let mut v = vec![Motor::Cpu];
+    if sim_core::gpu::enable_shared(true).is_ok() {
+        v.push(Motor::Gpu);
+    }
+    v
+}
+
+/// Solta `n` partículas de `raio` a `v` m/s para baixo, encostadas umas nas outras, logo acima do telhado, a partir de
+/// `canto` (contado do meio dele).
+fn cair(w: &mut World, material: &str, raio: f32, v: f32, n: u32, canto: (f32, f32)) {
+    let c = corpo(w, "alvo");
+    let topo = |w: &World, x: Vec3| {
+        let p = &w.sim.particles;
+        (w.sim
+            .body_particles(c)
+            .into_iter()
+            .map(|i| p.pos[i as usize]))
+        .filter(|q| (*q - x).with_y(0.0).length() < 0.1 + raio)
+        .map(|q| q.y)
+        .fold(0.0, f32::max)
+    };
+    let material = w.materiais.id(material);
+    let phase = w.sim.materials.get(material).default_phase;
+    let meio = w.sim.body_center_of_mass(c).expect("corpo");
+    for k in 0..n {
+        let (a, b) = ((k % 8) as f32, (k / 8 % 8) as f32);
+        let x = meio + Vec3::new(canto.0 + 2.0 * raio * a, 0.0, canto.1 + 2.0 * raio * b);
+        let y = topo(w, x) + 0.05 + raio * (1.1 + 2.0 * (k / 64) as f32);
+        w.sim.spawn_particle(sim_core::ParticleDesc {
+            pos: x.with_y(y),
+            vel: Vec3::NEG_Y * v,
+            radius: raio,
+            material,
+            phase,
+            moisture: if phase == sim_core::Phase::Liquid {
+                1.0
+            } else {
+                0.0
+            },
+            ..Default::default()
+        });
+    }
+}
+
+/// A chuva molha a casa sem a acordar; a pedra e a enxurrada a acordam. Pela velocidade só, uma gota já a acordava, e
+/// chovendo ela nunca dormia.
+#[test]
+fn chuva_molha_a_casa_que_dorme_e_pedra_a_acorda() {
+    for motor in motores() {
+        let mut c = cena(vec![casa("alvo", Vec3::ZERO)]);
+        c.sim.thermal = true;
+        let nova = || {
+            let mut w = mundo(c.clone(), WorldOptions::default());
+            w.sim.definir_motor(motor);
+            for _ in 0..10 {
+                w.step();
+            }
+            assert!(
+                w.sim.corpo_dormindo(corpo(&w, "alvo")),
+                "{motor:?}: partida"
+            );
+            w
+        };
+        let agua = |w: &World| {
+            let (p, m) = (&w.sim.particles, &w.sim.materials);
+            (w.sim
+                .body_particles(corpo(w, "alvo"))
+                .into_iter()
+                .map(|i| i as usize))
+            .filter(|&i| p.inv_mass[i] > 0.0 && m.get(p.material[i]).water_absorption > 0.0)
+            .map(|i| p.moisture[i] / p.inv_mass[i])
+            .sum::<f32>()
+        };
+        let mut w = nova();
+        let seca = agua(&w);
+        let mut acordou = 0;
+        for passo in 0..240 {
+            // umas 8 gotas por segundo numa casa de 9 m²: um temporal
+            if passo % 7 == 0 {
+                let k = passo / 7;
+                let em = |k: u32| (k % 11) as f32 * 0.25 - 1.25;
+                cair(
+                    &mut w,
+                    "agua",
+                    0.05,
+                    10.5,
+                    1,
+                    (em(k * 3), em(k * 7 + k / 11)),
+                );
+            }
+            w.step();
+            acordou += u32::from(!w.sim.corpo_dormindo(corpo(&w, "alvo")));
+        }
+        let molhada = agua(&w);
+        println!(
+            "{motor:?}: chuva acorda {acordou} de 240 passos, água na casa {seca:.4} -> {molhada:.4} kg"
+        );
+        assert_eq!(acordou, 0, "{motor:?}: a chuva acordou a casa");
+        assert!(molhada > seca + 0.001, "{motor:?}: não molhou");
+        for (nome, material, raio, v, n) in [
+            ("pedra pequena", "pedra", 0.05, 10.0, 1),
+            ("pedra média", "pedra", 0.1, 6.0, 1),
+            ("enxurrada", "agua", 0.05, 8.0, 256),
+        ] {
+            let mut w = nova();
+            cair(&mut w, material, raio, v, n, (0.4, 0.3));
+            let em = (1..=30).find(|_| {
+                w.step();
+                !w.sim.corpo_dormindo(corpo(&w, "alvo"))
+            });
+            println!("{motor:?}: {nome} acorda no passo {em:?}");
+            assert!(em.is_some(), "{motor:?}: {nome} não acordou a casa");
+        }
+    }
+}
