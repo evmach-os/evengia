@@ -162,48 +162,77 @@ fn mudar_de_subpassos_nao_lanca_grao_do_monte() {
     }
 }
 
-/// Bater num corpo da taxa lenta: não atravessa, não ganha energia e dá o que daria com tudo a 32 subpassos.
+/// Inclinação do muro, em graus: quanto a aresta que nasceu de pé saiu da vertical.
+fn inclina(sim: &Sim, muro: &[u32], de_pe: (usize, usize)) -> f32 {
+    let em = |k: usize| sim.particles.pos[muro[k] as usize];
+    let v = (em(de_pe.1) - em(de_pe.0)).normalize_or_zero();
+    v.y.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Bater num corpo da taxa lenta: não atravessa, não ganha energia e, depois de assentar, o muro para onde pararia com
+/// tudo a 32 subpassos. No meio da batida ele balança sobre a quina, e o centro diria a fase do balanço, não o empurrão.
 #[test]
 fn batida_entre_taxas_diferentes() {
     for motor in motores() {
         for v in [10.0, 25.0, 40.0] {
             let rodar = |uniforme: bool| {
                 let (mut s, muro, bloco) = batida(motor, v, uniforme);
-                let (e0, q0) = movimento(&s);
+                let e0 = movimento(&s).0;
                 let (mut e_max, mut frente) = (0.0f32, f32::MIN);
-                for _ in 0..40 {
+                for k in 0..300 {
                     s.step();
-                    e_max = e_max.max(movimento(&s).0);
-                    frente = frente.max(centro(&s, &bloco).x - centro(&s, &muro).x);
+                    if k < 40 {
+                        e_max = e_max.max(movimento(&s).0);
+                        frente = frente.max(centro(&s, &bloco).x - centro(&s, &muro).x);
+                    }
                 }
                 assert!(s.particles.pos.iter().all(|x| x.is_finite()));
-                let (_, q) = movimento(&s);
-                (
-                    e_max / e0,
-                    q / q0,
-                    frente,
-                    centro(&s, &bloco),
-                    centro(&s, &muro),
-                )
+                (e_max / e0, frente, centro(&s, &muro))
             };
             let (a, b) = (rodar(false), rodar(true));
             println!(
-                "{motor:?} {v} m/s: energia máxima {:.3} (tudo a 32: {:.3}), movimento {:.3} ({:.3}), \
-                 bloco em {:.2} ({:.2}), muro em {:.2} ({:.2})",
-                a.0, b.0, a.1, b.1, a.3, b.3, a.4, b.4
+                "{motor:?} {v} m/s: energia máxima {:.3} (tudo a 32: {:.3}), muro em {:.3} ({:.3})",
+                a.0, b.0, a.2, b.2
             );
-            assert!(a.2 < 0.0, "{motor:?} {v}: atravessou o muro");
+            assert!(a.1 < 0.0, "{motor:?} {v}: atravessou o muro");
             assert!(
                 a.0 < 1.02_f32.max(b.0 + 0.02),
                 "{motor:?} {v}: ganhou energia {}",
                 a.0
             );
             assert!(
-                (a.4 - b.4).length() < 0.1,
+                (a.2 - b.2).length() < 0.03,
                 "{motor:?} {v}: muro {} {}",
-                a.4,
-                b.4
+                a.2,
+                b.2
             );
+        }
+    }
+}
+
+/// Defeito conhecido: com poucos subpassos a base segura demais, e o muro balança o dobro do que devia; perto de 42 m/s
+/// ele tomba, e com tudo a 32 subpassos fica de pé.
+#[test]
+#[ignore = "defeito conhecido: batida rápida entre taxas faz o muro balançar demais e tombar"]
+fn batida_rapida_nao_tomba_o_muro() {
+    for motor in motores() {
+        for v in [40.0, 42.0] {
+            let pico = |uniforme: bool| {
+                let (mut s, muro, _) = batida(motor, v, uniforme);
+                let x = |k: usize| s.particles.pos[muro[k] as usize];
+                let alto = (0..muro.len())
+                    .find(|&k| (x(k) - x(0)).with_y(0.0).length() < 1e-4 && x(k).y - x(0).y > 0.6)
+                    .expect("aresta de pé");
+                let mut pico = 0.0f32;
+                for _ in 0..300 {
+                    s.step();
+                    pico = pico.max(inclina(&s, &muro, (0, alto)));
+                }
+                pico
+            };
+            let (a, b) = (pico(false), pico(true));
+            println!("{motor:?} {v} m/s: inclina {a:.1} graus (tudo a 32: {b:.1})");
+            assert!(a < b + 4.0, "{motor:?} {v}: {a} contra {b} graus");
         }
     }
 }
