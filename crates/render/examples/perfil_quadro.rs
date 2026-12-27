@@ -8,7 +8,10 @@
 //! ```
 //!
 //! Nos três modos, `--camera x,y,z,alvo_x,alvo_y,alvo_z` fixa a câmera e `--sem-agua-na-placa` desliga as alturas da água
-//! na placa. `--jogador x,y,z` põe o jogador nesse ponto, e `--anda x,z` o faz andar enquanto se mede. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
+//! na placa. `--jogador x,y,z` põe o jogador nesse ponto, e `--anda x,z` o faz andar enquanto se mede; com `--cintila`,
+//! `--anda 1.4` move a câmera de lado a 1,4 m/s, e `--anda 0,1.4`, para a frente. De lado e
+//! depressa, a folha que passa na frente do pixel também conta como piscar, até na imagem perfeita: com `--serrilhado`, a
+//! mesma conta é feita na diferença para o quadro desenhado três vezes maior, e sobra só o defeito do desenho. Com `--tira <pasta>`, a medida de tempos também grava seis quadros seguidos, um a cada `--cada` (3).
 //!
 //! A placa sai de `EVENGIA_PLACA`; sem ela, a mais potente. O projeto roda numa cópia temporária,
 //! sem scripts.
@@ -28,6 +31,8 @@ type Erro = Box<dyn std::error::Error>;
 
 const LARGURA: u32 = 1920;
 const ALTURA: u32 = 1080;
+/// Quantas vezes maior é o quadro de comparação de `--serrilhado`.
+const FINO: u32 = 3;
 
 fn arg(nome: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -100,6 +105,8 @@ struct Banca {
     projeto: PathBuf,
     posicoes_cpu: bool,
     mao: Vec<render::NaMao>,
+    /// Desenha maior, para comparar (`--serrilhado`).
+    fino: Option<Renderer>,
 }
 
 impl Banca {
@@ -202,7 +209,14 @@ fn rodar(projeto: &Path, origem: &Path) -> Result<(), Erro> {
     let q = arg("--qualidade").unwrap_or_else(|| "alta".into());
     renderer.set_quality(QualityPreset::por_nome(&q).ok_or("qualidade desconhecida")?);
     renderer.set_agua_na_placa(!tem("--sem-agua-na-placa"));
+    let fino = tem("--serrilhado").then(|| {
+        let mut r = Renderer::novo(&ctx, wgpu::TextureFormat::Rgba8UnormSrgb);
+        r.set_quality(renderer.quality());
+        r.set_sequencia(true);
+        r
+    });
     let banca = Banca {
+        fino,
         renderer,
         cache: ExtractCache::new(),
         rig: CameraRig::new(),
@@ -303,8 +317,12 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
             Some(a.parse().ok()?..b.parse().ok()?)
         })
         .unwrap_or(0..0);
+    // `--anda 1.4`: de lado a esta velocidade, m/s, no lugar dos 4 mm por quadro; `--anda 0,1.4`: para a frente
+    let passo = numeros::<1>("--anda").map_or(0.004, |[v]| v / 60.0);
+    let (passo, frente) = numeros("--anda").map_or((passo, 0.0), |[l, f]| (l / 60.0, f / 60.0));
     for (caso, anda) in [("parada", false), ("lenta", true)] {
         let mut m = MedidorCintilacao::default();
+        let mut serrilha = MedidorCintilacao::default();
         for k in 0..60usize {
             // dois quadros por passo, como o jogo a 60 Hz com passo de 30
             if k.is_multiple_of(2) && !tem("--congelado") {
@@ -315,13 +333,27 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
             let alpha = if k.is_multiple_of(2) { 0.5 } else { 1.0 };
             let mut pose = base;
             if anda {
-                pose.position += pose.right() * 0.004 * k as f32 + Vec3::Y * 0.0015 * k as f32;
+                let reto = pose.forward().with_y(0.0).normalize_or_zero();
+                pose.position += pose.right() * passo * k as f32 + Vec3::Y * 0.0015 * k as f32;
+                pose.position += reto * frente * k as f32;
                 pose.rotation = Quat::from_rotation_y(0.00025 * k as f32) * pose.rotation;
             }
             let mut cena = b.extrair(&par, alpha, &pose, false, dentro.as_deref());
             // riscos de chuva e estrelas mudam a cada quadro de propósito
             cena.environment.rain = 0.0;
             let img = b.renderer.render_to_rgba(&cena, &pose, 1280, 720)?;
+            if let Some(r) = &mut b.fino {
+                let grande = r.render_to_rgba(&cena, &pose, 1280 * FINO, 720 * FINO)?;
+                let certo = image::imageops::thumbnail(&grande, 1280, 720);
+                let mut resto = img.clone();
+                for (p, c) in resto.pixels_mut().zip(certo.pixels()) {
+                    for k in 0..3 {
+                        let d = i16::from(p.0[k]) - i16::from(c.0[k]);
+                        p.0[k] = (128 + d).clamp(0, 255) as u8;
+                    }
+                }
+                serrilha.quadro(&resto);
+            }
             if guarda.contains(&k) {
                 img.save(pasta.join(format!("{nome}-{caso}-q{k}.png")))?;
             }
@@ -336,6 +368,12 @@ fn cintila(mut b: Banca, cfg: EngineConfig, nome: &str, pasta: &Path) -> Result<
             limite * 100.0
         );
         m.mapa().save(pasta.join(format!("{nome}-{caso}.png")))?;
+        if b.fino.is_some() {
+            println!("  {:.4}% por serrilhado", serrilha.fracao() * 100.0);
+            serrilha
+                .mapa()
+                .save(pasta.join(format!("{nome}-{caso}-serrilhado.png")))?;
+        }
     }
     if ruim {
         Err("cintilação acima do limite".into())
