@@ -1,0 +1,8 @@
+// Fuzil no chão, com as medidas do modelo de tiro em primeira pessoa.
+(
+    version: 2,
+    nome: "Fuzil",
+    entidades: [
+        (id: "arma", kind: Modelo((caminho: "forma:caixa", material: "ferro", fisica: Some((tipo: Dinamico, massa: Some(3.4), forma: Caixa((0.022, 0.075, 0.44)), centro: (0.0, 0.02, -0.19)))))),
+    ],
+)

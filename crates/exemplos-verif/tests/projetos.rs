@@ -364,3 +364,69 @@ fn queda_segue_o_golpe_e_respeita_a_parede() {
     }
     assert_eq!(quedas.len(), 4, "finais vistos: {quedas:?}");
 }
+
+/// Registro lido de volta pelo teste.
+#[derive(Clone, Default)]
+struct Registro(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Registro {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("registro").extend_from_slice(b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A arma de quem cai entre caixotes nasce onde cabe. Dentro de um deles, a física a tirava girando até 17 graus por
+/// passo, sem velocidade nenhuma, e a peça era refeita a cada empurrão.
+#[test]
+fn arma_solta_nasce_onde_cabe() {
+    use agents::sessao::Sessao;
+    use game::comandos;
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/dados/queda");
+    let registro = Registro::default();
+    let r = registro.clone();
+    let quem = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || r.clone())
+        .finish();
+    let _quem = tracing::subscriber::set_default(quem);
+    let mut s = Sessao::abrir(&raiz, Some("cenas/caixotes.scene.ron")).expect("abrir");
+    s.imprimir = false;
+    s.rodar(0.5);
+    let mut t = (s.engine.world().entity("jogador").expect("jogador")).transform;
+    t.translation = glam::Vec3::new(-6.0, 0.05, 7.0);
+    s.engine.teleportar("jogador", t).expect("ir");
+    s.rodar(0.3);
+    s.engine
+        .apply_input(comandos::atacar("jogador", "aberto"))
+        .expect("tiro");
+    let (mut caiu, mut refeita, mut maior, mut coube) = (0, 0, 0.0f32, false);
+    let mut antes: Option<glam::Quat> = None;
+    for _ in 0..180 {
+        for e in s.passo() {
+            if e.tipo == "combat.drop" {
+                let w = s.engine.world();
+                let t = w.entity("rifle_solta").expect("arma").transform;
+                (caiu, coube) = (caiu + 1, w.cabe("rifle_solta", &t, &[]));
+            }
+            refeita += usize::from(e.tipo == "scene.entity_rebuilt");
+        }
+        let giro = (s.engine.world().entity("rifle_solta/arma")).map(|e| e.transform.rotation);
+        if let (Some(a), Some(b)) = (antes, giro) {
+            maior = maior.max(a.angle_between(b).to_degrees());
+        }
+        antes = giro;
+    }
+    let log = String::from_utf8_lossy(&registro.0.lock().expect("registro")).into_owned();
+    println!("coube: {coube}, refeita {refeita} vezes, {maior:.1} graus no maior passo\n{log}");
+    assert_eq!(caiu, 1);
+    assert!(coube, "nasceu dentro de um caixote");
+    assert!(antes.is_some(), "a arma sumiu");
+    assert!(!log.contains("girou"), "{log}");
+    assert_eq!(refeita, 0, "a arma foi refeita");
+}

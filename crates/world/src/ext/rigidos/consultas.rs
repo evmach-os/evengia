@@ -317,6 +317,30 @@ impl<G: SceneGame> World<G> {
         v.into_iter().collect()
     }
 
+    /// A entidade cabe na pose `t`: nenhum corpo rígido dela, nem dos filhos, encostaria em outro. Quem não tem corpo
+    /// rígido cabe em qualquer lugar.
+    pub fn cabe(&self, id: &str, t: &Transform, ignorar: &[&str]) -> bool {
+        let (Some(est), Some(raiz)) = (self.rigidos(), self.live_pose(id)) else {
+            return true;
+        };
+        let leva = t.matrix() * raiz.matrix().inverse();
+        let mut f = self.filtro(ignorar);
+        let mut familia = vec![id.to_string()];
+        let mut k = 0;
+        while let Some(e) = familia.get(k).and_then(|id| self.entities.get(id)) {
+            familia.extend(e.filhos.iter().cloned());
+            k += 1;
+        }
+        let corpos: Vec<(rigid::CorpoId, Transform)> = (familia.iter())
+            .filter_map(|id| Some((est.entes.get(id)?.corpo?, self.live_pose(id)?)))
+            .collect();
+        f.ignorar.extend(corpos.iter().map(|c| c.0));
+        corpos.iter().all(|(c, pose)| {
+            let (_, giro, em) = (leva * pose.matrix()).to_scale_rotation_translation();
+            (est.mundo.tocaria(*c, em, giro, &f)).is_ok_and(|v| v.is_empty())
+        })
+    }
+
     /// Entidades que tocam uma esfera, em ordem de id (sensores inclusive).
     pub fn sobreposicao(&self, centro: Vec3, raio: f32) -> Vec<String> {
         if !centro.is_finite() || raio.is_nan() || raio <= 0.0 {

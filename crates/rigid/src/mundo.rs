@@ -355,6 +355,18 @@ impl MundoRigido {
         no!(&self.nucleo, n => n.sobreposicao(forma, posicao, rotacao, f))
     }
 
+    /// Em que outros corpos este encostaria se estivesse noutra pose, em ordem. Vale a forma dele.
+    pub fn tocaria(
+        &self,
+        id: CorpoId,
+        posicao: Vec3,
+        rotacao: Quat,
+        f: &Filtro,
+    ) -> Resultado<Vec<CorpoId>> {
+        finito(posicao, "posição")?;
+        Ok(no!(&self.nucleo, n => n.tocaria(id, posicao, rotacao, f)))
+    }
+
     /// Distância com sinal de um ponto à superfície do corpo (negativa dentro) e normal para fora.
     pub fn distancia(&self, id: CorpoId, ponto: Vec3) -> Option<(f32, Vec3)> {
         no!(&self.nucleo, n => n.distancia(id, ponto))

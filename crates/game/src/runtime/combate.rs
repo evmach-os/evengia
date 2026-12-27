@@ -8,7 +8,7 @@ use super::jog::{Deslize, EstadoLuta, Golpe, PedidoAtaque, ProjetilVivo, Recarga
 use super::visoes::CombateView;
 use crate::error::GameError;
 use crate::rules::{ArmaDef, ExplosaoDef, FicaCorpo, GameRules, Modelo, ModoArma};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use sim_core::{Aabb, Dim, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -897,8 +897,55 @@ impl GameRuntime {
         if let Some(nova) =
             self.criar_entidade(w, &format!("{arma}_solta"), &modelo, ponto, guinada, &tags)
         {
+            self.caber(w, &nova, id, centro, lado, eixo);
             self.empurrar(w, &nova, lado * 0.3);
             w.emit(WorldEvent::new("combat.drop", id, &nova).with("arma", arma));
+        }
+    }
+
+    /// A arma que nasceria dentro de um caixote ou da parede vai para o lugar livre mais parecido: criada ali, a física
+    /// a tiraria aos trancos, girando dezenas de graus por passo.
+    fn caber(
+        &mut self,
+        w: &mut World<GameRules>,
+        id: &str,
+        morto: &str,
+        centro: Vec3,
+        lado: Vec3,
+        eixo: Vec3,
+    ) {
+        let Some((t, mut fora)) = w.entity(id).map(|e| (e.transform, e.filhos.clone())) else {
+            return;
+        };
+        w.sincronizar_consultas();
+        if w.cabe(id, &t, &[]) {
+            return;
+        }
+        fora.extend([id.to_string(), morto.to_string()]);
+        let fora: Vec<&str> = fora.iter().map(String::as_str).collect();
+        let ao_longo = eixo.x.atan2(eixo.z);
+        let longe = (t.translation - centro).length();
+        for lado in [lado, -lado] {
+            // do outro lado de uma parede ninguém a acharia
+            let livre = (w.raio(centro, lado, longe, &fora)).map_or(longe, |h| h.distancia);
+            for sobe in [0.0, 0.3, 0.6] {
+                for d in [longe, 0.5, 0.25, 0.0].into_iter().filter(|d| *d <= livre) {
+                    // paralela ao corpo, para um lado e para o outro, e de través
+                    for giro in [0.0, 180.0, 20.0, -20.0, 160.0, -160.0, 90.0, -90.0f32] {
+                        let nova = Transform {
+                            translation: centro + lado * d + Vec3::Y * sobe,
+                            rotation: Quat::from_rotation_y(ao_longo + giro.to_radians()),
+                            ..t
+                        };
+                        if w.cabe(id, &nova, &[]) {
+                            if let Err(e) = w.move_entity(id, nova) {
+                                self.erro(w, id, format!("arma no chão: {e}"));
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
         }
     }
 
