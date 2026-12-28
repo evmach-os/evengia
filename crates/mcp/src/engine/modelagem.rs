@@ -35,7 +35,7 @@ fn props_comuns(mut p: Value, assentar: bool) -> Value {
     p["nome"] = json!({ "type": "string" });
     p["tags"] = json!({ "type": "array", "items": { "type": "string" } });
     if assentar {
-        p["no_chao"] = json!({ "type": "boolean", "description": "Assenta no que estiver embaixo (padrão: true)." });
+        p["no_chao"] = json!({ "type": "boolean", "description": "Assenta no que há embaixo (padrão: true)." });
     }
     p
 }
@@ -106,8 +106,8 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
             objeto(
                 props_comuns(
                     json!({
-                        "forma": { "type": "object", "description": "Árvore SDF (ver descrição)." },
-                        "material": { "type": "string", "description": "Material (ex.: pedra, madeira, argila)." }
+                        "forma": { "type": "object", "description": "Ver descrição." },
+                        "material": { "type": "string", "description": "Ex.: pedra, madeira, argila." }
                     }),
                     false,
                 ),
@@ -178,8 +178,8 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
                         "oitavas": { "type": "integer", "minimum": 1, "maximum": 10 },
                         "cristas": { "type": "number", "description": "0..1 (padrão: 0,2)." },
                         "distorcao": { "type": "number" },
-                        "rocha": { "type": "string", "description": "Material da rocha (padrão: pedra)." },
-                        "solo": { "type": "string", "description": "Material da camada de solo (padrão: terra)." },
+                        "rocha": { "type": "string", "description": "Material (padrão: pedra)." },
+                        "solo": { "type": "string", "description": "Material (padrão: terra)." },
                         "espessura_solo": { "type": "number", "description": "m (padrão: 0,5)." },
                         "regiao_ativa": {
                             "type": "object",
@@ -187,7 +187,7 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
                             "description": "Onde o solo vira partículas (padrão: min [-3,-4,-3], max [3,6,3])."
                         },
                         "espacamento_solo": { "type": "number", "description": "m (padrão: 0,2)." },
-                        "params": { "type": "object", "description": "Campos extras do gerador, mesclados por cima." }
+                        "params": { "type": "object", "description": "Campos extras do gerador." }
                     }),
                     false,
                 ),
@@ -253,15 +253,15 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
             "arvore_gerar",
             G,
             "Gerar árvore",
-            "Árvore ou arbusto procedural (galhos e folhas em partículas) de uma espécie e idade.",
+            "Árvore ou arbusto de partículas, com galhos e folhas.",
             objeto(
                 props_comuns(
                     json!({
-                        "especie": { "type": "string", "enum": ["Carvalho", "Pinheiro", "Betula", "Samambaia", "Azaleia", "Aveleira", "Lavanda", "Cotoneaster", "Buxo", "AlecrimDoCampo", "Hibisco", "Sabugueiro", "Bambu"], "description": "Padrão: Carvalho. De Samambaia em diante são arbustos." },
+                        "especie": { "type": "string", "enum": ["Carvalho", "Pinheiro", "Betula", "Samambaia", "Azaleia", "Aveleira", "Lavanda", "Cotoneaster", "Buxo", "AlecrimDoCampo", "Hibisco", "Sabugueiro", "Bambu"], "description": "Padrão: Carvalho. Arbustos: de Samambaia em diante." },
                         "idade_anos": { "type": "number", "minimum": 0.5, "description": "Padrão: 10." },
                         "seed": { "type": "integer", "minimum": 0 },
                         "folhas": { "type": "boolean", "description": "Padrão: true." },
-                        "params": { "type": "object", "description": "Campos extras do gerador de árvores (materiais, agrupamento...)." }
+                        "params": { "type": "object", "description": "Campos extras do gerador (materiais, agrupamento...)." }
                     }),
                     true,
                 ),
@@ -293,7 +293,7 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
             "rocha_gerar",
             G,
             "Gerar rocha",
-            "Rocha procedural (forma facetada e rugosa) de partículas ligadas, que pode rachar.",
+            "Rocha facetada de partículas ligadas, que pode rachar.",
             objeto(
                 props_comuns(
                     json!({
