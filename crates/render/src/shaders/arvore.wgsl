@@ -160,6 +160,8 @@ fn rareia(camada: f32) -> vec3<f32> {
     }
 }
 
+// Além disto o arbusto não faz sombra, m (`sem_sombra` em `gpu/quadro.rs`).
+const SOMBRA_DO_ARBUSTO_ATE: f32 = 48.0;
 // Além disto o arbusto de uma mata não é desenhado, m (`Rareia::ATE_NA_MATA`).
 const SUB_BOSQUE_ATE: f32 = 90.0;
 
@@ -197,6 +199,10 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
         }
     }
     f = f * parte;
+    if (jeito.x > 0.0 && parte < 0.9) {
+        // a sombra do arbusto encolhe até sumir
+        some = some * (1.0 - smoothstep(0.75, 0.98, d / SOMBRA_DO_ARBUSTO_ATE));
+    }
     // sem orçamento a malha vem com menos cartões: os que ela tem crescem
     if (p.params.w > 0.0) {
         f = min(f, p.params.w);

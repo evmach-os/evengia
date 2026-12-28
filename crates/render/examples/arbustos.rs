@@ -3,6 +3,7 @@
 //! ```text
 //! arbustos <projeto> <vistas.txt> <pasta>
 //! arbustos --passar <projeto> <pasta> x y z ax ay az fov   a entidade `gente` anda 10 s em +X; um PNG por quadro
+//! arbustos --medir-cenas <antes> <depois> <vistas>   quanto a segunda versão custa a mais
 //! arbustos --medir [--quadros 200]   300 arbustos de cenário na vista, com e sem eles
 //! ```
 //!
@@ -199,7 +200,94 @@ fn passar() -> Result<(), Erro> {
     Ok(())
 }
 
+/// Duas versões de um projeto, das mesmas câmeras: quanto a segunda custa a mais na placa.
+fn medir_cenas() -> Result<(), Erro> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let [antes, depois, vistas] = args.as_slice() else {
+        return Err("faltam os dois projetos e as vistas".into());
+    };
+    let ctx = render::criar_contexto(render::placa::nome_do_ambiente().as_deref())?;
+    let mut motores = Vec::new();
+    for p in [antes, depois] {
+        let mut cfg = EngineConfig::new(p, EngineMode::Editor);
+        cfg.scripts = ScriptHostMode::Off;
+        let mut eng = Engine::open(cfg).map_err(|e| e.to_string())?;
+        eng.step(60);
+        motores.push((eng, ExtractCache::default()));
+    }
+    let mut r = Renderer::novo(&ctx, wgpu::TextureFormat::Rgba8UnormSrgb);
+    r.set_quality(QualityPreset::Alta);
+    let (device, queue) = (r.device().clone(), r.queue().clone());
+    let alvo = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("medida"),
+        size: wgpu::Extent3d {
+            width: 1920,
+            height: 1080,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let vista = alvo.create_view(&wgpu::TextureViewDescriptor::default());
+    for linha in std::fs::read_to_string(vistas)?.lines() {
+        let mut c = linha.split_whitespace();
+        let Some(nome) = c.next() else { continue };
+        let n: Vec<f32> = c.map(|v| v.parse()).collect::<Result<_, _>>()?;
+        let [hora, x, y, z, ax, ay, az, fov] = n[..] else {
+            return Err(format!("vista incompleta: {linha}").into());
+        };
+        let pose = CameraPose::look_at(
+            Vec3::new(x, y, z),
+            Vec3::new(ax, ay, az),
+            Vec3::Y,
+            Projection::Perspectiva {
+                fov: fov.to_radians(),
+                near: 0.05,
+                far: 2000.0,
+            },
+        );
+        let mut tempos: [Vec<f64>; 2] = Default::default();
+        for bloco in 0..8 {
+            let (eng, cache) = &mut motores[bloco % 2];
+            for k in 0..90 {
+                let opts = ExtractOptions {
+                    esperar: k < 2,
+                    ..ExtractOptions::default()
+                }
+                .with_camera(&pose);
+                let mut s = extract_scene(eng.world(), &opts, cache);
+                s.environment.time_of_day = hora;
+                r.render(&s, &pose, &vista, 1920, 1080)?;
+                let fim = queue.submit([]);
+                let _ = device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(fim),
+                    timeout: None,
+                });
+                if let Some(t) = r.last_stats().etapas.filter(|_| k >= 30) {
+                    tempos[bloco % 2].push(t.total());
+                }
+            }
+        }
+        let [a, b] = tempos.map(|mut v| {
+            v.sort_by(f64::total_cmp);
+            v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+        });
+        println!(
+            "CENA;{nome};antes {a:.3} ms;depois {b:.3} ms;a mais {:.3} ms",
+            b - a
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Erro> {
+    if std::env::args().any(|a| a == "--medir-cenas") {
+        return medir_cenas();
+    }
     if std::env::args().any(|a| a == "--medir") {
         return medir();
     }

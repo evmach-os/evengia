@@ -295,7 +295,7 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
 mod testes {
     use super::*;
 
-    /// As árvores do kit são geradores que a cena aceita, com as medidas que o kit diz.
+    /// As árvores e os arbustos do kit são geradores que a cena aceita, com as medidas que o kit diz.
     #[test]
     fn arvores_do_kit_tem_as_medidas_ditas() {
         let mut quantas = 0;
@@ -326,7 +326,7 @@ mod testes {
                 p.nome
             );
         }
-        assert_eq!(quantas, 5);
+        assert_eq!(quantas, 8);
     }
 
     #[test]

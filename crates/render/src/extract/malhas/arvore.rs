@@ -378,6 +378,8 @@ struct Tubo<'a> {
     alto: f32,
     /// Haste fina ou verde: sem o musgo que o tronco tem no pé.
     limpa: bool,
+    /// Caule de arbusto.
+    arbusto: bool,
 }
 
 /// Quanto o ponto a esta altura balança ([`arvore.wgsl`], `balanco`).
@@ -502,7 +504,12 @@ impl Tubo<'_> {
                             quanto_balanca(pos.y - self.chao, self.alto),
                         ],
                         color: [1.0, 1.0, 1.0, sobre_o_pe + sem_musgo],
-                        params: [1.0, 0.0, 0.0, self.camada as f32],
+                        params: [
+                            1.0,
+                            f32::from(u8::from(self.arbusto)),
+                            0.0,
+                            self.camada as f32,
+                        ],
                         state: [0.0; 2],
                     });
                     m.j.push(j);
@@ -803,6 +810,7 @@ fn montar_com(
                 chao,
                 alto,
                 limpa,
+                arbusto: e_arbusto,
             }
             .montar(&mut m);
         }
@@ -828,6 +836,7 @@ fn montar_com(
                     chao,
                     alto,
                     limpa,
+                    arbusto: e_arbusto,
                 }
                 .montar(&mut m);
             }
@@ -856,6 +865,7 @@ fn montar_com(
             chao,
             alto,
             limpa,
+            arbusto: e_arbusto,
         }
         .montar(&mut vara);
     }

@@ -676,7 +676,14 @@ impl Renderer {
         let faixa_sol = r.particulas.sombras();
         let mut sombras_sol = Vec::with_capacity(cascatas.len());
         for c in &cascatas {
-            sombras_sol.push(self.lista_sombra(c, lista, desvio, r, faixa_sol.clone()));
+            sombras_sol.push(self.lista_sombra(
+                c,
+                camera.position,
+                lista,
+                desvio,
+                r,
+                faixa_sol.clone(),
+            ));
         }
         let (vista_teto, lista_teto) =
             self.montar_teto(scene, olho, lista, desvio, r, stats, esperar);
@@ -734,7 +741,7 @@ impl Renderer {
                 .unwrap_or(0);
             sombras_luzes.push(if refaz[primeira] {
                 let faixa = faixa_de.get(&primeira).cloned().unwrap_or(0..0);
-                Some(self.lista_sombra(&f, lista, desvio, r, faixa))
+                Some(self.lista_sombra(&f, camera.position, lista, desvio, r, faixa))
             } else {
                 None
             });
@@ -1066,7 +1073,7 @@ impl Renderer {
             return (None, None);
         }
         (self.teto_pronto, self.teto_velho) = (Some(lugar), false);
-        let mut l = self.lista_sombra(&v, objetos, desvio, r, 0..0);
+        let mut l = self.lista_sombra(&v, olho, objetos, desvio, r, 0..0);
         // o chão não é teto de si mesmo, e quem anda na chuva não deixa mancha seca
         l.terreno.clear();
         let t = Tronco::da_luz(v.view_proj());
@@ -1084,6 +1091,7 @@ impl Renderer {
     fn lista_sombra(
         &self,
         v: &VistaSombra,
+        olho: Vec3,
         objetos: &[crate::scene::ObjetoCena],
         desvio: u32,
         r: &mut Rascunho,
@@ -1094,7 +1102,11 @@ impl Renderer {
             objetos,
             desvio,
             // capim fino: a sombra dele só cintilaria
-            |o| t.ve(&o.limites) && !e_grama(o),
+            |o| {
+                t.ve(&o.limites)
+                    && !e_grama(o)
+                    && !(e_arbusto(o) && sem_sombra(v, olho, &o.limites))
+            },
             &mut r.bases,
             &mut r.ordem,
         );
@@ -1696,6 +1708,28 @@ fn inverter_profundidade(p: glam::Mat4) -> glam::Mat4 {
     let mut t = p.transpose();
     t.z_axis = t.w_axis - t.z_axis;
     t.transpose()
+}
+
+/// Caule ou folhagem de arbusto.
+fn e_arbusto(o: &crate::scene::ObjetoCena) -> bool {
+    let v = o.malha.vertices().first();
+    match Parte::de(&o.malha) {
+        Parte::Copa => {
+            v.is_some_and(|v| v.params[3] > super::arvores::CAMADA_ARBUSTOS as f32 - 0.5)
+        }
+        Parte::Tronco => v.is_some_and(|v| v.params[1] > 0.5),
+        Parte::Comum => false,
+    }
+}
+
+/// O arbusto não deixa sombra nesta cascata: ou ele está tão antes dela que a sombra não chega lá, ou longe demais
+/// para a mancha aparecer (`SOMBRA_DO_ARBUSTO_ATE` em `arvore.wgsl` a encolhe até lá).
+fn sem_sombra(v: &VistaSombra, olho: Vec3, b: &Aabb) -> bool {
+    /// Comprimento da sombra de um arbusto de 3 m com o sol baixo, m.
+    const SOMBRA_M: f32 = 9.0;
+    const ATE_M: f32 = 48.0;
+    let longe = (b.min - olho).abs().max((b.max - olho).abs()).length();
+    v.ini > longe + SOMBRA_M || distancia(olho, b) > ATE_M
 }
 
 fn e_grama(o: &crate::scene::ObjetoCena) -> bool {
