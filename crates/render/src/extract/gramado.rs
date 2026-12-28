@@ -27,13 +27,13 @@ type Canto = (i32, i32);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Vegetacao {
     /// Os tufos simples de antes.
-    #[default]
     Simples,
     /// Pouca e perto.
     Baixa,
     /// Média.
     Media,
     /// Cheia.
+    #[default]
     Alta,
     /// Cheia até mais longe.
     Ultra,

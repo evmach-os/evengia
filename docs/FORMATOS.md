@@ -271,7 +271,10 @@ ambiente: (clima: Temperado, grama: Some((especie: Gramado, densidade: 1.2))),
 
 Quem passa deita a grama no rumo do movimento. A pisada leve levanta em segundos; a pesada, em minutos; o lugar muito
 pisado vira trilha. Isso é estado do mundo e vai no save. O jogador escolhe quanto ver em `Opcao("vegetacao")`: `Simples`
-(os tufos de antes, o padrão), `Baixa`, `Média`, `Alta` ou `Ultra`.
+(os tufos de antes), `Baixa`, `Média`, `Alta` (o padrão) ou `Ultra`.
+
+Limite de hoje: o gramado de folhas não queima, não corta e não molha. O fogo passa por ele sem mudar as folhas, e a
+lâmina e a água também. O material `grama` posto na cena em partículas (feno, fardo) reage a tudo isso.
 
 `grade_clima` (`world::ClimateConfig`): `celula` (16 m), `area` (`None` = limites da simulação),
 `passo` (1 s), `material_agua` (`"agua"`), `raio_gota` (0.05 m), `velocidade_gota` (6 m/s),
