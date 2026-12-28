@@ -19,8 +19,10 @@ const ALCANCE: f32 = 0.35;
 const APOIO: f32 = 0.04;
 /// Pisoteio de uma pisada e de uma passada de roda, de 255.
 pub(super) const PISADA: f32 = 16.0;
-/// Sola: meia largura e meio comprimento, m. A canela e o pé que se arrasta abrem um pouco mais que o sapato.
-const SOLA: (f32, f32) = (0.11, 0.14);
+/// Sola: meia largura e meio comprimento, m. A folha que o sapato empurra leva junto a do lado.
+const SOLA: (f32, f32) = (0.085, 0.06);
+/// Altura do pé que avança: até a primeira prensa tudo, da segunda em diante só roça, m.
+const PASSA: (f32, f32) = (0.14, 0.24);
 /// Uma partícula em cada tantas é olhada por passo.
 const RODIZIO: usize = 4;
 /// Vento de um campo local que começa a deitar e que deita de vez, m/s.
@@ -87,38 +89,47 @@ pub(super) fn do_passo<G: SceneGame>(w: &World<G>) -> Vec<Contato> {
     let mut v = Vec::new();
     let corpos = w.extension::<RigidosExtension>();
     for c in corpos.iter().flat_map(|r| r.no_chao(|id| w.defs.get(id))) {
-        let Some(alto) = acima(&mapas, c.base) else {
+        let baixo = if c.pontas[0].y < c.pontas[1].y {
+            c.pontas[0]
+        } else {
+            c.pontas[1]
+        };
+        let Some(alto) = acima(&mapas, baixo) else {
             continue;
         };
         let anda = plano(c.velocidade) * dt;
-        let apoiado = alto < APOIO;
-        let raio = c.meia.min_element().max(CELULA * 0.5);
-        // o lado comprido da pegada vira trecho
-        let sobra = c.eixo * (c.meia.max_element() - raio).max(0.0);
-        let meio = plano(c.base);
-        let area = (4.0 * c.meia.x * c.meia.y).max(0.004);
-        let mut novo = Contato {
-            a: meio - sobra - anda,
-            b: meio + sobra,
-            raio,
-            rumo: if anda.length() > 0.1 * dt {
-                anda.normalize()
-            } else {
-                Vec2::ZERO
-            },
-            deita: 1.0 - degrau(0.0, ALCANCE, alto) * 0.8,
-            prensa: if apoiado {
-                prensa_da_pressao(c.massa * 9.81 / area)
-            } else {
-                0.02
-            },
-            pisoteio: 0.0,
+        let leva = plano(c.leva);
+        let rumo = if leva.length() > 0.1 {
+            leva.normalize()
+        } else {
+            Vec2::ZERO
         };
-        if c.roda {
-            let s = anda.length();
-            novo.pisoteio = PISADA * s / (2.0 * raio + s);
+        let apoiado = alto < APOIO;
+        let prensa = if apoiado || c.pe {
+            let inteira = prensa_da_pressao(c.massa * 9.81 / c.area.max(0.004));
+            inteira * (1.0 - degrau(PASSA.0, PASSA.1, alto))
+        } else {
+            0.02
+        };
+        // o pé que avança depressa pula células: o caminho do passo é marcado aos pedaços, cada um com a forma da sola
+        let pedacos = (anda.length() / (CELULA * 0.5)).ceil().clamp(1.0, 16.0);
+        for u in 0..pedacos as u32 {
+            let atras = anda * (u as f32 / pedacos);
+            let mut novo = Contato {
+                a: plano(c.pontas[0]) - atras,
+                b: plano(c.pontas[1]) - atras,
+                raio: c.raio.max(if c.pe { SOLA.0 } else { CELULA * 0.5 }),
+                rumo,
+                deita: 1.0 - degrau(0.0, ALCANCE, alto) * 0.8,
+                prensa,
+                pisoteio: 0.0,
+            };
+            if c.roda && u == 0 {
+                let s = anda.length();
+                novo.pisoteio = PISADA * s / (2.0 * novo.raio + s);
+            }
+            v.push(novo);
         }
-        v.push(novo);
     }
     // bicho articulado, tronco que rola, peça caída: partículas de corpo que se mexem perto do chão
     let q = &w.sim.particles;
