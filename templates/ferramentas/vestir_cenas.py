@@ -78,10 +78,11 @@ ARVORES = {
     "coqueiro_a": ("Coqueiro", 6.5, {}),
     "coqueiro_b": ("Coqueiro", 5.2, {}),
 }
-# Arbustos: várias espécies para a mesma peça, uma depois da outra; a altura é a da peça em escala 1 (m)
+# Arbustos: várias espécies para a mesma peça, uma depois da outra; a altura (m), em escala 1, dá à planta o
+# volume da peça, que era baixa e larga
 ARBUSTOS = {
-    "arbusto_a": (("Azaleia", "Buxo", "AlecrimDoCampo", "Azaleia", "Hibisco"), 0.85),
-    "arbusto_b": (("Sabugueiro", "Hibisco", "Buxo", "Aveleira"), 1.25),
+    "arbusto_a": (("Azaleia", "Buxo", "AlecrimDoCampo", "Azaleia", "Hibisco"), 1.1),
+    "arbusto_b": (("Sabugueiro", "Hibisco", "Buxo", "Aveleira"), 1.6),
     "juncos": (("Bambu",), 1.42),
 }
 IDADES = {"Carvalho": (8, 12, 17, 24), "Betula": (6, 9, 14), "Pinheiro": (8, 12, 17, 24), "Coqueiro": (8, 12),
