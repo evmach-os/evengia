@@ -35,9 +35,16 @@
                         filhos: [
                             Seletor((id: "placa", rotulo: "Placa de vídeo", ligacao: PlacaVideo, visivel: "video.placas > 0")),
                             Seletor((id: "qualidade", rotulo: "Qualidade", ligacao: Qualidade)),
-                            Seletor((id: "respingos", rotulo: "Respingos", ligacao: Opcao("respingos"), opcoes: ["Ligado", "Desligado"])),
-                            Seletor((id: "chamas", rotulo: "Chamas", ligacao: Opcao("chamas"), opcoes: ["Completas", "Simples", "Desligadas"])),
-                            Seletor((id: "vegetacao", rotulo: "Vegetação", ligacao: Opcao("vegetacao"), opcoes: ["Simples", "Baixa", "Média", "Alta", "Ultra"])),
+                            Grade((
+                                id: "opcoes_efeitos",
+                                colunas: 2,
+                                espacamento: 14,
+                                filhos: [
+                                    Seletor((id: "respingos", rotulo: "Respingos", ligacao: Opcao("respingos"), opcoes: ["Ligado", "Desligado"])),
+                                    Seletor((id: "chamas", rotulo: "Chamas", ligacao: Opcao("chamas"), opcoes: ["Completas", "Simples", "Desligadas"])),
+                                    Seletor((id: "vegetacao", rotulo: "Vegetação", ligacao: Opcao("vegetacao"), opcoes: ["Simples", "Baixa", "Média", "Alta", "Ultra"])),
+                                ],
+                            )),
                             Slider((id: "escala", rotulo: "Escala da resolução", ligacao: EscalaResolucao, minimo: 0.5, maximo: 1.0, passo: 0.05)),
                             Alternador((id: "tela_cheia", rotulo: "Tela cheia", ligacao: TelaCheia)),
                             Alternador((id: "sincronia", rotulo: "Sincronia vertical", ligacao: SincroniaVertical)),
