@@ -19,7 +19,10 @@ use std::collections::BTreeMap;
 /// Teto de árvores por hectare no miolo dos grupos.
 pub const DENSIDADE_MAX: f32 = 400.0;
 
-/// Teto de árvores de uma mata.
+/// Teto de arbustos por hectare no miolo dos grupos.
+pub const ARBUSTOS_MAX: f32 = 1500.0;
+
+/// Teto de plantas de uma mata, com o sub-bosque.
 pub const ARVORES_MAX: usize = 200_000;
 
 /// Até onde a água deixa o chão mais úmido, m.
@@ -73,6 +76,36 @@ pub struct Evitar {
     pub folga: f32,
 }
 
+/// Arbustos embaixo das árvores.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubBosque {
+    /// Arbustos por hectare no miolo dos grupos; 0 = sem sub-bosque.
+    pub densidade: f32,
+    /// Espécies (vazio = samambaia, azaleia e aveleira).
+    pub especies: Vec<EspecieDaMata>,
+}
+
+impl SubBosque {
+    fn escolhidas(&self) -> Vec<EspecieDaMata> {
+        if self.densidade <= 0.0 || !self.especies.is_empty() {
+            return self.especies.clone();
+        }
+        let e = |especie, umidade, peso, idades: [f32; 2]| EspecieDaMata {
+            especie,
+            umidade,
+            peso,
+            idades: idades.to_vec(),
+            ..EspecieDaMata::default()
+        };
+        vec![
+            e(TreeSpecies::Samambaia, 0.7, 2.0, [2.0, 6.0]),
+            e(TreeSpecies::Azaleia, 0.5, 0.8, [4.0, 12.0]),
+            e(TreeSpecies::Aveleira, 0.4, 0.6, [3.0, 7.0]),
+        ]
+    }
+}
+
 /// Parâmetros do gerador `mata`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -107,6 +140,8 @@ pub struct MataParams {
     pub livres: Vec<Livre>,
     /// O que a mata contorna.
     pub evitar: Vec<Evitar>,
+    /// Arbustos embaixo das árvores. Sem isto a mata não tem nenhum, e com ele as árvores são as mesmas.
+    pub sub_bosque: SubBosque,
     /// Os troncos perto de quem se move seguram corpos e câmera.
     pub colisor: bool,
 }
@@ -129,6 +164,7 @@ impl Default for MataParams {
             espacamento: 0.2,
             livres: Vec::new(),
             evitar: Vec::new(),
+            sub_bosque: SubBosque::default(),
             colisor: true,
         }
     }
@@ -167,6 +203,7 @@ impl MataParams {
             self.inclinacao[1],
             self.umidade,
             self.espacamento,
+            self.sub_bosque.densidade,
         ];
         if numeros.iter().any(|v| !v.is_finite() || *v < 0.0) {
             return ruim("os números precisam ser zero ou mais".into());
@@ -174,10 +211,20 @@ impl MataParams {
         if self.densidade > DENSIDADE_MAX {
             return ruim(format!("densidade acima de {DENSIDADE_MAX} por hectare"));
         }
+        if self.sub_bosque.densidade > ARBUSTOS_MAX {
+            return ruim(format!("sub_bosque acima de {ARBUSTOS_MAX} por hectare"));
+        }
         if !self.contorno.is_empty() && self.contorno.len() < 3 {
             return ruim("o contorno precisa de três pontos ou mais".into());
         }
-        for e in self.escolhidas() {
+        if let Some(e) = self.escolhidas().iter().find(|e| e.especie.arbusto()) {
+            return ruim(format!("{:?} é arbusto: vai em `sub_bosque`", e.especie));
+        }
+        let baixas = self.sub_bosque.escolhidas();
+        if let Some(e) = baixas.iter().find(|e| !e.especie.arbusto()) {
+            return ruim(format!("{:?} não é arbusto: vai em `especies`", e.especie));
+        }
+        for e in self.escolhidas().into_iter().chain(baixas) {
             if e.especie == TreeSpecies::Coqueiro {
                 return ruim("o coqueiro ainda não entra na mata: use `arvore_cenario`".into());
             }
@@ -354,12 +401,12 @@ pub fn plantar(
     em_volta: &Arredores,
 ) -> Result<Mata, GenError> {
     p.validar()?;
-    let especies = p.escolhidas();
+    let (arvoredo, baixas) = (p.escolhidas(), p.sub_bosque.escolhidas());
     let sementes = p.formas.clamp(1, 8);
     let mut formas = Vec::new();
     // primeira forma de cada espécie
     let mut primeira = Vec::new();
-    for e in &especies {
+    for e in arvoredo.iter().chain(&baixas) {
         primeira.push(formas.len());
         for &idade_anos in &e.idades {
             for s in 0..sementes {
@@ -367,7 +414,12 @@ pub fn plantar(
                     especie: e.especie,
                     idade_anos,
                     seed: u64::from(s) + 1,
-                    espacamento: p.espacamento,
+                    // o do arbusto sai do tamanho dele
+                    espacamento: if e.especie.arbusto() {
+                        0.0
+                    } else {
+                        p.espacamento
+                    },
                     folhas_por_ponta: 1,
                     ..TreeParams::default()
                 });
@@ -377,7 +429,7 @@ pub fn plantar(
     if formas.len() > usize::from(u16::MAX) {
         return Err(GenError::InvalidParam("mata: formas demais".into()));
     }
-    if p.densidade <= 0.0 {
+    if p.densidade <= 0.0 && baixas.is_empty() {
         return Ok(Mata::default());
     }
     let meio = Vec2::new(centro.x, centro.z);
@@ -404,14 +456,30 @@ pub fn plantar(
     // do ruído à parte da área: os extremos quase não aparecem
     let abre = (p.clareiras.clamp(0.0, 1.0) - 0.5) * 0.9;
     let escala = p.escala.max(5.0);
-    let casa = 100.0 / p.densidade.sqrt();
+    let casa = 100.0 / p.densidade.max(1e-3).sqrt();
+    let casa_baixa = 100.0 / p.sub_bosque.densidade.max(1e-3).sqrt();
     // a segunda passada é das mudas, numa grade mais fina
-    let passadas = [(casa, 1.0, 0u64), (casa * 0.72, p.mudas.min(1.0) * 0.52, 1)];
+    // e a terceira, a do sub-bosque; cada uma tem os próprios sorteios
+    let tem = |sim: bool, quantas: f32| if sim { quantas } else { 0.0 };
+    let passadas = [
+        (casa, tem(p.densidade > 0.0, 1.0), 0u64),
+        (
+            casa * 0.72,
+            tem(p.densidade > 0.0, p.mudas.min(1.0) * 0.52),
+            1,
+        ),
+        (casa_baixa, tem(p.sub_bosque.densidade > 0.0, 1.0), 2),
+    ];
     let mut arvores: Vec<ArvoreDaMata> = Vec::new();
     for (lado, quantas, passada) in passadas {
         if quantas <= 0.0 {
             continue;
         }
+        let (especies, primeira) = if passada == 2 {
+            (&baixas, &primeira[arvoredo.len()..])
+        } else {
+            (&arvoredo, &primeira[..arvoredo.len()])
+        };
         let n = ((hi - lo) / lado).ceil().max(Vec2::ONE);
         if n.x * n.y > 4.0e6 {
             return Err(GenError::InvalidParam("mata: área grande demais".into()));
@@ -520,7 +588,7 @@ pub fn plantar(
     }
     if arvores.len() > ARVORES_MAX {
         return Err(GenError::InvalidParam(format!(
-            "mata: {} árvores, o teto é {ARVORES_MAX}: divida a área ou baixe a densidade",
+            "mata: {} plantas, o teto é {ARVORES_MAX}: divida a área ou baixe a densidade",
             arvores.len()
         )));
     }
@@ -561,6 +629,38 @@ mod tests {
             "{}",
             a.arvores.len()
         );
+    }
+
+    /// O sub-bosque é só somado: as árvores de uma mata já aprovada não saem do lugar.
+    #[test]
+    fn sub_bosque_nao_muda_as_arvores() {
+        let sem = plantar(&grande(), Vec3::ZERO, plano, &Arredores::default()).expect("mata");
+        let p = MataParams {
+            sub_bosque: SubBosque {
+                densidade: 300.0,
+                especies: Vec::new(),
+            },
+            ..grande()
+        };
+        let com = plantar(&p, Vec3::ZERO, plano, &Arredores::default()).expect("mata");
+        let (n, f) = (sem.arvores.len(), sem.formas.len());
+        assert_eq!(sem.arvores[..], com.arvores[..n]);
+        assert_eq!(sem.formas[..], com.formas[..f]);
+        assert!(sem.formas.iter().all(|t| !t.especie.arbusto()));
+        let baixas = &com.arvores[n..];
+        assert!(baixas.len() > n, "{} arbustos", baixas.len());
+        assert!(
+            (baixas.iter()).all(|a| com.formas[usize::from(a.forma)].especie.arbusto()),
+            "árvore no sub-bosque"
+        );
+        let trocada = MataParams {
+            especies: vec![EspecieDaMata {
+                especie: TreeSpecies::Buxo,
+                ..EspecieDaMata::default()
+            }],
+            ..grande()
+        };
+        assert!(trocada.validar().is_err());
     }
 
     #[test]

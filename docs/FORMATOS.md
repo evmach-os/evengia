@@ -345,7 +345,9 @@ Tipos (`kind`, `world::EntityKind`):
 
 **Arbustos.** São espécies da `arvore` e da `arvore_cenario`, com vários caules saindo do chão. Em partículas, a
 touceira se divide onde é cortada, e os galhos cedem mais que os de uma árvore. No cenário eles
-nascem sem `colisor` (ligue com `colisor: true`).
+nascem sem `colisor` (ligue com `colisor: true`) e abrem passagem: os ramos se afastam dos pés de quem passa e
+voltam em poucos segundos. Nenhuma folha atravessa a flor da própria planta: ela se vira, recua ou encurta. Quem diz onde alguém pisou é a memória do chão, que só existe em terreno que cria
+vegetação; em areia e pedra os ramos não se mexem.
 
 | `especie` | porte adulto | flor ou fruto |
 | --- | --- | --- |
@@ -394,10 +396,11 @@ cena, sempre igual:
 | `mudas` | 0.3 | mudas entre as crescidas e na beira dos grupos |
 | `inclinacao` | `[18, 38]` | graus: cheia até a primeira, nenhuma árvore a partir da segunda |
 | `umidade` | 0.4 | umidade longe da água; perto de rios e lagos (`agua`) sobe |
-| `especies` | as três | `especie` (o coqueiro não), `peso`, `altitude` (m, no mundo), `umidade` preferida, `idades` (da mais nova para a mais velha) |
+| `especies` | as três | `especie` (o coqueiro e os arbustos não), `peso`, `altitude` (m, no mundo), `umidade` preferida, `idades` (da mais nova para a mais velha) |
 | `formas` | 2 | formas diferentes de cada espécie e idade |
 | `espacamento` | 0.2 | o da `arvore`, para montar as formas |
 | `livres` | vazio | círculos sem árvores (`centro` x, z no mundo; `raio`) |
+| `sub_bosque` | nenhum | arbustos embaixo das árvores: `densidade` por hectare (0; até 1500) e `especies`, no mesmo formato (vazio = samambaia, azaleia e aveleira). As árvores da mata continuam as mesmas com ou sem ele |
 | `evitar` | vazio | contorna as entidades com a `tag`, a `folga` metros da forma delas: contorno de pintura e de lago, traçado de rio, ou o ponto |
 | `colisor` | `true` | o tronco segura corpos e câmera |
 
@@ -407,7 +410,9 @@ cena, sempre igual:
   Além disso, um raio ou um projétil passa pelo tronco.
 - Cada espécie × idade × forma é uma malha na memória: 18 formas dão uma mata variada, com giro, tamanho e cor
   de cada árvore. Longe, a copa fica com menos cartões e maiores, aos poucos.
-- Até 200 mil árvores por mata. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
+- Os arbustos do sub-bosque não têm corpo, abrem passagem como os de `arvore_cenario` e somem aos poucos entre 60 e
+  85 m, onde têm poucos pixels.
+- Até 200 mil plantas por mata, com os arbustos. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
 - Só em 3D.
 
 **Rio com corrente.** Com `corrente` (m/s, até 4; só em 3D), o rio é desenhado inteiro e só o trecho perto do

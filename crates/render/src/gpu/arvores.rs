@@ -53,7 +53,7 @@ fn folha(k: u32) -> &'static Niveis {
 }
 
 /// Todas as espécies, na ordem das camadas.
-const ESPECIES: [TreeSpecies; 14] = [
+pub(crate) const ESPECIES: [TreeSpecies; 14] = [
     TreeSpecies::Carvalho,
     TreeSpecies::Pinheiro,
     TreeSpecies::Betula,
@@ -846,14 +846,23 @@ mod testes {
     /// A copa não pode ralear nem sumir ao longe: cada nível recorta a mesma área.
     #[test]
     fn niveis_guardam_a_area_da_folha() {
-        for n in (0..CAMADAS_DE_FOLHA).map(folha) {
+        for (camada, n) in (0..CAMADAS_DE_FOLHA).map(|k| (k, folha(k))) {
             let area = |v: &Vec<u8>| {
                 v.chunks(4).filter(|p| p[3] >= 128).count() as f32 / (v.len() / 4) as f32
             };
             let cheia = area(&n[0]);
-            assert!((0.15..0.75).contains(&cheia), "área {cheia}");
+            // a folha do arbusto pode ser uma agulha
+            let menor = if camada < CAMADA_ARBUSTOS { 0.15 } else { 0.08 };
+            assert!(
+                (menor..0.75).contains(&cheia),
+                "camada {camada}: área {cheia}"
+            );
             for k in &n[1..6] {
-                assert!((area(k) - cheia).abs() < 0.06, "{} de {cheia}", area(k));
+                assert!(
+                    (area(k) - cheia).abs() < 0.06,
+                    "camada {camada}: {} de {cheia}",
+                    area(k)
+                );
             }
         }
     }

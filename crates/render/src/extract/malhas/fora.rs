@@ -335,6 +335,17 @@ impl Tabela {
     }
 }
 
+/// O chão embaixo da caixa guarda a passagem de alguém.
+fn lembra(m: &world::ext::memoria::Memoria, b: &Aabb) -> bool {
+    use world::ext::memoria::BLOCO;
+    if m.vazia() {
+        return false;
+    }
+    let canto = |v: f32| (v / BLOCO).floor() as i32;
+    (canto(b.min.x)..=canto(b.max.x))
+        .any(|x| (canto(b.min.z)..=canto(b.max.z)).any(|z| m.blocos().contains_key(&(x, z))))
+}
+
 /// Índice de um material (pelo nome) na tabela da extração.
 fn mat_de(reg: &MaterialRegistry, nome: &str) -> u32 {
     reg.id(nome).index() as u32
@@ -1313,11 +1324,16 @@ impl Fora {
             if menos > 0 {
                 pose.params[3] = a.teto_da_copa(d, menos);
             }
+            // só onde o chão lembra de alguém: nos outros o shader nem procura
+            let pisado = a.abre_passagem() && lembra(&c.q.memoria, &limites);
             for malha in a.malhas_simples(d, menos) {
                 let mut pose = pose;
                 if malha.kind() == VisualMeshKind::Copa {
                     let t = Arvore::tom_no_lugar(p.seed, p.xf.translation);
                     pose.cor = [t.x, t.y, t.z, 1.0];
+                }
+                if pisado {
+                    pose.cor[3] = 2.0;
                 }
                 let ini = s.cena.poses.len();
                 s.cena.poses.push(pose);

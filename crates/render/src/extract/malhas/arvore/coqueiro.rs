@@ -515,7 +515,7 @@ pub(in crate::extract::malhas) fn montar(
         passo: 0.0,
         limites,
         miudo: false,
-        rareia: super::Rareia::ARVORE,
+        rareia: None,
     };
     Some((forma, poses.to_vec()))
 }

@@ -208,8 +208,9 @@ impl Traits {
             bark_min: 0.001,
             bark_frac: 0.08,
             wood: "madeira",
-            // ramo verde: quem pisa na touceira o empurra para muito longe do pé, e ele volta
-            break_strain: 60.0,
+            // Ramo verde: verga até longe do pé e volta. Na planta alta o raminho que se prende em quem passa
+            // precisa ceder antes de tombar a touceira; na baixa, quem passa pisa nela inteira.
+            break_strain: if h_max > 1.4 { 30.0 } else { 60.0 },
         }
     }
 }
@@ -828,7 +829,9 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
     let spacing = if params.espacamento > 0.0 {
         params.espacamento
     } else if arbusto {
-        (skel.target_height * 0.022).clamp(0.025, 0.07)
+        // o buxo, de galho miúdo e cerrado, teria o dobro de partículas dos outros
+        let cerrado = params.especie == TreeSpecies::Buxo;
+        (skel.target_height * 0.022).clamp(0.025, 0.07) * if cerrado { 1.5 } else { 1.0 }
     } else {
         (skel.dbh / 5.0).clamp(0.03, 0.15)
     };
@@ -967,8 +970,13 @@ pub fn generate_tree(params: &TreeParams) -> Result<GeneratedTree, GenError> {
     // ligações do pé, poucas partículas leves seguravam a árvore inteira, e ela tombava sozinha.
     // Por isso esse grupo se divide quando o tronco é cortado; sem isso, o corte não derrubaria nada.
     if params.agrupamento != TreeGrouping::Nenhum {
-        // o arbusto cede a quem passa por dentro e volta
-        let stiffness = params.rigidez_grupos * if arbusto { 0.35 } else { 1.0 };
+        // o arbusto cede a quem passa por dentro e volta; o hibisco, de poucos galhos longos, ficaria balançando
+        let cede = match params.especie {
+            TreeSpecies::Hibisco => 0.63,
+            e if e.arbusto() => 0.35,
+            _ => 1.0,
+        };
+        let stiffness = params.rigidez_grupos * cede;
         let mut anchored = vec![false; asset.particles.len()];
         for &k in &asset.anchors {
             anchored[k as usize] = true;

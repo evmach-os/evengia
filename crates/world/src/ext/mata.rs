@@ -44,6 +44,8 @@ impl Plantio {
     fn novo(id: &str, mata: Mata, colisor: bool) -> Self {
         let troncos = (mata.formas.iter())
             .map(|p| match tronco_de_cenario(p, &Transform::IDENTITY) {
+                // quem passa afasta o arbusto
+                _ if p.especie.arbusto() => (Vec3::ZERO, 0.0),
                 Ok(Collider::Capsule { b, radius, .. }) if colisor => (b, radius),
                 _ => (Vec3::ZERO, 0.0),
             })

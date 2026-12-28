@@ -374,20 +374,20 @@ struct Miudo {
     lados: u32,
     /// Quanto a ponta da folha é redonda, 0..1.
     redonda: f32,
-    /// Brilho da folha grossa, 0..1.
-    brilho: f32,
+    /// Folha grossa, de beirada escura e com este brilho, 0..1; `None` = fina e lisa.
+    brilho: Option<f32>,
     tom: (f32, f32),
 }
 
 const COTONEASTER: Miudo = Miudo {
-    folhas: 15,
-    comp: (0.125, 0.165),
-    larg: 0.37,
-    abre: (0.75, 1.2),
+    folhas: 20,
+    comp: (0.1, 0.145),
+    larg: 0.36,
+    abre: (0.75, 1.25),
     pares: false,
     lados: 2,
     redonda: 0.8,
-    brilho: 0.5,
+    brilho: None,
     tom: (0.36, 0.68),
 };
 
@@ -399,8 +399,8 @@ const BUXO: Miudo = Miudo {
     pares: true,
     lados: 1,
     redonda: 0.9,
-    brilho: 0.75,
-    tom: (0.32, 0.66),
+    brilho: Some(0.75),
+    tom: (0.298, 0.615),
 };
 
 const BUXO_NOVO: Miudo = Miudo {
@@ -411,25 +411,25 @@ const BUXO_NOVO: Miudo = Miudo {
     pares: true,
     lados: 0,
     redonda: 0.9,
-    brilho: 0.5,
+    brilho: Some(0.5),
     tom: (0.55, 0.85),
 };
 
 const ALECRIM: Miudo = Miudo {
-    folhas: 15,
-    comp: (0.14, 0.23),
-    larg: 0.12,
-    abre: (0.4, 0.9),
+    folhas: 17,
+    comp: (0.13, 0.22),
+    larg: 0.105,
+    abre: (0.35, 0.85),
     pares: false,
     lados: 2,
     redonda: 0.0,
-    brilho: 0.0,
+    brilho: None,
     tom: (0.36, 0.72),
 };
 
 /// Folha pequena e grossa: a beirada escura a separa da vizinha, a nervura é um vinco claro e metade dela pega o
 /// brilho do céu.
-fn folha_miuda(t: &mut Tela, f: &Folha, r: &Miudo) {
+fn folha_miuda(t: &mut Tela, f: &Folha, r: &Miudo, brilho_max: f32) {
     let lado = Vec2::new(-f.dir.y, f.dir.x);
     let ponta = f.pe + f.dir * f.comp;
     let folga = Vec2::splat(f.comp * 0.45);
@@ -443,14 +443,26 @@ fn folha_miuda(t: &mut Tela, f: &Folha, r: &Miudo) {
         }
         // cabinho e lâmina
         let corpo = ((u - 0.07) / 0.93).max(0.0).powf(1.0 + 0.2 * r.redonda);
-        let meia = (r.larg * (corpo * PI).sin().max(0.0).powf(expoente)).max(if u < 0.12 { 0.022 } else { 0.0 });
+        let meia = (r.larg * (corpo * PI).sin().max(0.0).powf(expoente)).max(if u < 0.12 {
+            0.022
+        } else {
+            0.0
+        });
         let dentro = (meia - v.abs()) / r.larg;
         let beirada = 1.0 - smooth(0.02, 0.24, dentro);
         let nervo = 1.0 - smooth(0.012, 0.045, v.abs());
         let dobra = if v > 0.0 { 1.12 } else { 0.86 };
-        let brilho = (1.0 - smooth(0.1, 0.62, ((v / r.larg - 0.42).powi(2) * 3.0 + (u - 0.52).powi(2) * 5.0).sqrt())) * r.brilho;
+        let brilho =
+            (1.0 - smooth(
+                0.1,
+                0.62,
+                ((v / r.larg - 0.42).powi(2) * 3.0 + (u - 0.52).powi(2) * 5.0).sqrt(),
+            )) * brilho_max;
         let tom = f.tom * (dobra + 0.3 * nervo) * (1.0 - 0.58 * beirada);
-        Some((f.cor * tom + Vec3::new(0.24, 0.24, 0.3) * brilho, (meia - v.abs()) * f.comp * 0.9))
+        Some((
+            f.cor * tom + Vec3::new(0.24, 0.24, 0.3) * brilho,
+            (meia - v.abs()) * f.comp * 0.9,
+        ))
     });
 }
 
@@ -490,7 +502,19 @@ fn ramo_miudo(g: &mut DetRng, r: &Miudo) -> Tela {
                 cor: Vec3::new(g.range_f32(0.88, 1.18), 1.0, g.range_f32(0.78, 1.1)),
                 tom: g.range_f32(r.tom.0, r.tom.1),
             };
-            folha_miuda(&mut t, &f, r);
+            if let Some(brilho) = r.brilho {
+                folha_miuda(&mut t, &f, r, brilho);
+                continue;
+            }
+            let expoente = 0.75 - 0.35 * r.redonda;
+            t.folha(&f, |t, _| {
+                let corpo = r.larg
+                    * (t.powf(1.0 + 0.25 * r.redonda) * PI)
+                        .sin()
+                        .max(0.0)
+                        .powf(expoente);
+                corpo.max(if t < 0.1 { 0.02 } else { 0.0 })
+            });
         }
     }
     t

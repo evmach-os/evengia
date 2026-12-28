@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! arbustos <projeto> <vistas.txt> <pasta>
+//! arbustos --passar <projeto> <pasta> x y z ax ay az fov   a entidade `gente` anda 10 s em +X; um PNG por quadro
 //! arbustos --medir [--quadros 200]   300 arbustos de cenário na vista, com e sem eles
 //! ```
 //!
@@ -52,11 +53,17 @@ fn medir() -> Result<(), Erro> {
     let mut r = Renderer::novo(&ctx, wgpu::TextureFormat::Rgba8UnormSrgb);
     r.set_quality(QualityPreset::Alta);
     let (device, queue) = (r.device().clone(), r.queue().clone());
+    let args: Vec<String> = std::env::args().collect();
+    let encolhe: u32 = (args.iter().position(|a| a == "--encolhe"))
+        .and_then(|i| args.get(i + 1)?.parse().ok())
+        .unwrap_or(1);
+    // numa tela minúscula sobra só o custo dos vértices
+    let (largo, alto) = (1920 / encolhe, 1080 / encolhe);
     let alvo = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("medida"),
         size: wgpu::Extent3d {
-            width: 1920,
-            height: 1080,
+            width: largo,
+            height: alto,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -67,7 +74,6 @@ fn medir() -> Result<(), Erro> {
         view_formats: &[],
     });
     let vista = alvo.create_view(&wgpu::TextureViewDescriptor::default());
-    let args: Vec<String> = std::env::args().collect();
     let quadros: usize = (args.iter().position(|a| a == "--quadros"))
         .and_then(|i| args.get(i + 1)?.parse().ok())
         .unwrap_or(200);
@@ -104,7 +110,7 @@ fn medir() -> Result<(), Erro> {
             if q == 1 {
                 vertices = s.objetos.iter().map(|o| o.malha.vertices().len()).sum();
             }
-            r.render(&s, &pose, &vista, 1920, 1080)?;
+            r.render(&s, &pose, &vista, largo, alto)?;
             let fim = queue.submit([]);
             let _ = device.poll(wgpu::PollType::Wait {
                 submission_index: Some(fim),
@@ -143,9 +149,62 @@ fn medir() -> Result<(), Erro> {
     Ok(())
 }
 
+/// Dez segundos a 30 quadros por segundo.
+fn passar() -> Result<(), Erro> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let [projeto, pasta, resto @ ..] = args.as_slice() else {
+        return Err("faltam o projeto e a pasta".into());
+    };
+    let n: Vec<f32> = resto.iter().map(|v| v.parse()).collect::<Result<_, _>>()?;
+    let [x, y, z, ax, ay, az, fov] = n[..] else {
+        return Err("faltam a câmera e o ângulo".into());
+    };
+    std::fs::create_dir_all(pasta)?;
+    let mut cfg = EngineConfig::new(projeto, EngineMode::Editor);
+    cfg.scripts = ScriptHostMode::Off;
+    let mut eng = Engine::open(cfg).map_err(|e| e.to_string())?;
+    eng.step(90);
+    let mut r = Renderer::new_headless()?;
+    r.set_quality(QualityPreset::Alta);
+    let mut cache = ExtractCache::default();
+    let pose = CameraPose::look_at(
+        Vec3::new(x, y, z),
+        Vec3::new(ax, ay, az),
+        Vec3::Y,
+        Projection::Perspectiva {
+            fov: fov.to_radians(),
+            near: 0.05,
+            far: 2000.0,
+        },
+    );
+    for k in 0..300 {
+        for _ in 0..2 {
+            let anda = world::ext::rigidos::comando_velocidade("gente", Vec3::X * 1.7);
+            eng.apply_input(anda).map_err(|e| e.to_string())?;
+            eng.step(1);
+        }
+        let opts = ExtractOptions {
+            esperar: k == 0,
+            ..ExtractOptions::default()
+        }
+        .with_camera(&pose);
+        let mut s = extract_scene(eng.world(), &opts, &mut cache);
+        s.environment.time_of_day = 15.0;
+        s.environment.cloud_cover = 0.2;
+        let img = r.render_to_rgba(&s, &pose, 1280, 720)?;
+        img.save(format!("{pasta}/{k:03}.png"))?;
+    }
+    let fim = eng.world().entities["gente"].transform.translation;
+    println!("gente parou em {fim}");
+    Ok(())
+}
+
 fn main() -> Result<(), Erro> {
     if std::env::args().any(|a| a == "--medir") {
         return medir();
+    }
+    if std::env::args().any(|a| a == "--passar") {
+        return passar();
     }
     let args: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     let [projeto, vistas, pasta] = args.as_slice() else {

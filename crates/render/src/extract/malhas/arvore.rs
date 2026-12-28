@@ -80,8 +80,9 @@ pub(super) struct NaMata {
     pub raio: f32,
     /// Menor fração dos cartões que aparece.
     pub piso: f32,
-    /// Quanto um cartão pode crescer.
+    /// Quanto um cartão pode crescer; -1 = é arbusto, que tem conta própria e abre passagem.
     pub cresce: f32,
+    rareia: Option<Rareia>,
 }
 
 impl NaMata {
@@ -90,6 +91,16 @@ impl NaMata {
 
     /// Quantos índices da copa pedir a esta distância: os cartões que o shader mostra, em degraus de um oitavo.
     pub(super) fn cartoes(&self, d: f32) -> u32 {
+        if let Some(r) = self.rareia {
+            if d > Rareia::ATE_NA_MATA {
+                return 0;
+            }
+            let precisa = fracao_no_arbusto(d - 0.5, r.inteiro).max(r.piso) * 1.3;
+            let degrau = precisa.min(1.0).log(0.88).floor();
+            let ate = 0.88f32.powf(degrau);
+            let cartoes = self.copa.vertices().as_chunks::<4>().0;
+            return cartoes.partition_point(|c| c[0].params[2] < ate) as u32 * 6;
+        }
         let todos = self.copa.indices().len() as u32 / 6;
         // o shader mede até cada ramo, aqui até a caixa: a folga cobre a diferença
         let precisa = fracao_na_mata((d - 1.5).max(0.0), self.piso) * 1.3;
@@ -104,6 +115,9 @@ impl NaMata {
     }
 
     pub(super) fn tronco(&self, d: f32) -> Option<&Arc<VisualMesh>> {
+        if let Some(r) = self.rareia {
+            return (d < Rareia::ATE_NA_MATA * 0.5).then(|| &self.madeira[r.nivel_da_madeira(d)]);
+        }
         if d > Self::SEM_TRONCO {
             None
         } else if d > UMA_LINHA {
@@ -114,38 +128,65 @@ impl NaMata {
     }
 }
 
-/// Como a planta fica mais simples com a distância. A mesma tabela de `rareia` em `arvore.wgsl`.
+/// Como um arbusto fica mais simples com a distância. A mesma tabela de `rareia` em `arvore.wgsl`. Um arbusto de
+/// 1 m a 30 m tem 45 pixels de alto: na conta das árvores ele levaria até lá um terço das folhas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rareia {
-    /// Quantas vezes mais cedo que numa árvore: a folhagem é menor, e a mesma distância a deixa com menos pixels.
-    cedo: f32,
+    /// Até esta distância está inteiro, m.
+    inteiro: f32,
     /// Menor fração da folhagem que aparece.
     piso: f32,
 }
 
-impl Rareia {
-    const ARVORE: Self = Self {
-        cedo: 1.0,
-        piso: 0.0,
-    };
+/// Ordens de saída guardadas em cada nível de um arbusto.
+const CORTES_DO_ARBUSTO: [f32; 9] = [1.0, 0.7, 0.45, 0.28, 0.17, 0.1, 0.058, 0.033, 0.02];
 
-    fn de(e: TreeSpecies) -> Self {
-        let (cedo, piso) = match e {
+/// Fração da folhagem do arbusto que fica a esta distância. A mesma conta de `fracao_no_arbusto` em `arvore.wgsl`.
+fn fracao_no_arbusto(d: f32, inteiro: f32) -> f32 {
+    // a mesma quantidade de folhas por pixel, a qualquer distância
+    (inteiro / d.max(0.1)).powi(2).clamp(0.015, 1.0)
+}
+
+impl Rareia {
+    /// Numa mata, além disto o arbusto não aparece, m: tem poucos pixels, e a copa das árvores está na frente.
+    const ATE_NA_MATA: f32 = 90.0;
+
+    /// `None` = árvore.
+    fn de(e: TreeSpecies) -> Option<Self> {
+        let (inteiro, piso) = match e {
             // poucas frondes, e grandes: tirar muitas mudaria a silhueta
-            TreeSpecies::Samambaia => (2.0, 0.4),
-            TreeSpecies::Azaleia => (3.0, 0.0),
-            TreeSpecies::Aveleira | TreeSpecies::Sabugueiro | TreeSpecies::Bambu => (1.4, 0.0),
-            TreeSpecies::Lavanda | TreeSpecies::Cotoneaster | TreeSpecies::Buxo => (3.0, 0.0),
-            TreeSpecies::AlecrimDoCampo => (2.5, 0.0),
-            TreeSpecies::Hibisco => (1.8, 0.0),
-            _ => return Self::ARVORE,
+            TreeSpecies::Samambaia => (4.0, 0.4),
+            TreeSpecies::Lavanda | TreeSpecies::Cotoneaster => (4.0, 0.0),
+            TreeSpecies::Azaleia | TreeSpecies::Buxo | TreeSpecies::AlecrimDoCampo => (4.5, 0.0),
+            TreeSpecies::Hibisco
+            | TreeSpecies::Aveleira
+            | TreeSpecies::Sabugueiro
+            | TreeSpecies::Bambu => (7.0, 0.0),
+            _ => return None,
         };
-        Self { cedo, piso }
+        Some(Self { inteiro, piso })
     }
 
     fn nivel_da_copa(self, d: f32) -> usize {
-        // a folga da caixa, embutida na conta, é em metros de verdade
-        nivel_da_copa((d - 1.5) * self.cedo + 1.5)
+        // a caixa está sempre mais perto que o ramo: o nível nunca tem folha de menos
+        let precisa = fracao_no_arbusto(d - 0.2, self.inteiro) * 1.3;
+        let nivel = CORTES_DO_ARBUSTO.iter().rposition(|&c| c >= precisa);
+        nivel.unwrap_or(0)
+    }
+
+    fn nivel_da_madeira(self, d: f32) -> usize {
+        usize::from(d > self.inteiro) + usize::from(d > self.inteiro * 2.6)
+    }
+
+    /// Lados de um galho no nível `n`; `None` = não aparece.
+    fn lados(n: usize, ordem: u32, r: f32) -> Option<u32> {
+        match n {
+            // mais fino que isto tem menos de um pixel
+            1 if r > 0.0035 => Some(if r > 0.012 { 4 } else { 3 }),
+            // haste de folha tem uma fração de pixel
+            2 if ordem == 0 && r > 0.005 => Some(3),
+            _ => None,
+        }
     }
 }
 
@@ -197,7 +238,8 @@ pub(super) struct Arvore {
     limites: Aabb,
     /// Galhos de poucos centímetros: a diferença de uma partícula não conta como galho partido.
     miudo: bool,
-    rareia: Rareia,
+    /// `None` = a curva das árvores.
+    rareia: Option<Rareia>,
 }
 
 /// O que a copa e a casca têm de próprio em cada espécie.
@@ -565,6 +607,16 @@ fn tom_da_copa(semente: u64) -> Vec3 {
 
 /// Monta a árvore de uma definição.
 pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Option<Arvore> {
+    montar_com(t, p, xf, true).map(|a| a.0)
+}
+
+/// `desviar` = as folhas dos arbustos dão lugar às flores. Devolve também as tiras da copa deles.
+fn montar_com(
+    t: &GeneratedTree,
+    p: &TreeParams,
+    xf: &Transform,
+    desviar: bool,
+) -> Option<(Arvore, Vec<arbusto::Tira>)> {
     crate::gpu::arvores::preparar_especies(&[p.especie]);
     let vis = tree_visual(t, p);
     if vis.segments.is_empty() {
@@ -676,7 +728,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         let dona = |q: Vec3| nas.achar(q, 12).and_then(|k| indice.get(&k).copied());
         let mut g = DetRng::new(semente ^ 0xC09A);
         if e_arbusto {
-            tiras = arbusto::copa(p, &galhos, (chao, alto), &mut g, dona);
+            tiras = arbusto::copa(p, &galhos, (chao, alto), &mut g, dona, desviar);
             extras = arbusto::aneis(p.especie, &galhos);
         } else {
             brotar(
@@ -703,12 +755,11 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         }
     }
     let copa = if !tiras.is_empty() {
-        CORTES
+        let piso = rareia.map_or(0.0, |r| r.piso * 1.3);
+        CORTES_DO_ARBUSTO
             .iter()
             .enumerate()
-            .map(|(n, &corte)| {
-                arbusto::malha(&tiras, corte.max(rareia.piso * 1.3), n, total as u32 * 2)
-            })
+            .map(|(n, &corte)| arbusto::malha(&tiras, corte.max(piso), n, total as u32 * 2))
             .collect()
     } else if cartoes.is_empty() {
         Vec::new()
@@ -725,11 +776,19 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
     let madeira = std::array::from_fn(|n| {
         let mut m = Massa::default();
         for g in galhos.iter().chain(&extras) {
-            let Some((lados, aneis)) = detalhe(n, g.ordem, g.raios[0], muitos) else {
+            let base = detalhe(if e_arbusto { 0 } else { n }, g.ordem, g.raios[0], muitos);
+            let Some((lados, aneis)) = base else {
                 continue;
             };
             // galho de poucos centímetros não precisa de arco
             let aneis = if e_arbusto && g.ordem > 1 { 1 } else { aneis };
+            let (lados, aneis) = match rareia {
+                Some(_) if n > 0 => match Rareia::lados(n, g.ordem, g.raios[0]) {
+                    Some(l) => (l, 1),
+                    None => continue,
+                },
+                _ => (lados, aneis),
+            };
             Tubo {
                 pontos: &g.pontos,
                 raios: &g.raios,
@@ -808,7 +867,7 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
             limites.grow(b.max);
         }
     }
-    Some(Arvore {
+    let arvore = Arvore {
         madeira,
         copa,
         vara,
@@ -825,7 +884,8 @@ pub(super) fn montar(t: &GeneratedTree, p: &TreeParams, xf: &Transform) -> Optio
         limites,
         miudo: e_arbusto,
         rareia,
-    })
+    };
+    Some((arvore, tiras))
 }
 
 /// Carvalho até esta altura, m, ganha o líder desenhado.
@@ -1252,15 +1312,31 @@ impl Arvore {
         d: f32,
         menos: usize,
     ) -> impl Iterator<Item = &Arc<VisualMesh>> {
-        let madeira = (nivel_da_madeira(d * self.rareia.cedo) + menos).min(MADEIRA.len());
-        let copa = (self.rareia.nivel_da_copa(d) + menos).min(MAIS_SIMPLES);
+        let madeira = self
+            .rareia
+            .map_or_else(|| nivel_da_madeira(d), |r| r.nivel_da_madeira(d));
+        let madeira = (madeira + menos).min(MADEIRA.len());
+        let copa = (self.nivel_da_copa(d) + menos).min(match self.rareia {
+            Some(_) => CORTES_DO_ARBUSTO.len() - 1,
+            None => MAIS_SIMPLES,
+        });
         std::iter::once(&self.madeira[madeira]).chain(self.copa.get(copa))
     }
 
     /// Fração dos cartões que a malha simplificada tem inteira: vai na pose (`params.w`), e o shader aumenta
     /// os que sobram para a copa não ralear.
     pub(super) fn teto_da_copa(&self, d: f32, menos: usize) -> f32 {
-        CORTES[(self.rareia.nivel_da_copa(d) + menos).min(MAIS_SIMPLES)] / 1.3
+        let cortes: &[f32] = if self.rareia.is_some() {
+            &CORTES_DO_ARBUSTO
+        } else {
+            &CORTES
+        };
+        cortes[(self.nivel_da_copa(d) + menos).min(cortes.len() - 1)] / 1.3
+    }
+
+    fn nivel_da_copa(&self, d: f32) -> usize {
+        self.rareia
+            .map_or_else(|| nivel_da_copa(d), |r| r.nivel_da_copa(d))
     }
 
     /// A forma para muitas árvores iguais: a aparência das `poses` (as de [`Self::paradas`]) vai para os
@@ -1322,7 +1398,8 @@ impl Arvore {
             limites: self.limites(),
             raio: raio + 0.5,
             piso,
-            cresce,
+            cresce: if self.rareia.is_some() { -1.0 } else { cresce },
+            rareia: self.rareia,
         })
     }
 
@@ -1345,6 +1422,11 @@ impl Arvore {
         (self.malhas_simples(d, menos))
             .map(|m| m.vertices().len())
             .sum()
+    }
+
+    /// Quem passa por dentro afasta os ramos, só no desenho (`abre_passagem` em `arvore.wgsl`).
+    pub(super) fn abre_passagem(&self) -> bool {
+        self.miudo
     }
 
     pub(super) fn limites(&self) -> Aabb {
@@ -1590,6 +1672,105 @@ mod testes {
                     "a {d} m sumiu {ordem}"
                 );
             }
+        }
+    }
+
+    /// Nenhuma folha atravessa a flor da própria planta, de perto nem nas versões de longe.
+    #[test]
+    fn folha_nao_atravessa_flor() {
+        let mut ruins = Vec::new();
+        for e in [
+            TreeSpecies::Azaleia,
+            TreeSpecies::Aveleira,
+            TreeSpecies::Lavanda,
+            TreeSpecies::Cotoneaster,
+            TreeSpecies::AlecrimDoCampo,
+            TreeSpecies::Hibisco,
+            TreeSpecies::Sabugueiro,
+        ] {
+            let r = Rareia::de(e).expect("arbusto");
+            let mut soma = [[(0, 0, 0); 4]; 2];
+            let mut tempo = [0.0f32; 2];
+            for seed in 1..=4 {
+                let p = TreeParams {
+                    especie: e,
+                    seed,
+                    floracao: 0.6,
+                    ..TreeParams::default()
+                };
+                let t = generators::generate_tree(&p).expect("arbusto");
+                for (q, desviar) in [false, true].into_iter().enumerate() {
+                    let inicio = std::time::Instant::now();
+                    let (_, tiras) =
+                        montar_com(&t, &p, &Transform::IDENTITY, desviar).expect("forma");
+                    tempo[q] += inicio.elapsed().as_secs_f32() * 1000.0 / 4.0;
+                    for (k, d) in [1.0f32, 6.0, 9.0, 14.0].into_iter().enumerate() {
+                        let f = fracao_no_arbusto(d, r.inteiro);
+                        let n =
+                            arbusto::prova::contar(&tiras, r.nivel_da_copa(d), f, f.powf(-0.45));
+                        let s = &mut soma[q][k];
+                        *s = (s.0 + n.0, s.1 + n.1, s.2 + n.2);
+                    }
+                }
+            }
+            println!(
+                "CRUZAM;{e:?};antes {:?};depois {:?};montar {tempo:.0?} ms",
+                soma[0], soma[1]
+            );
+            let (antes, perto) = (soma[0][0], soma[1][0]);
+            if perto.2 * 1000 > perto.1
+                || perto.0 * 100 < antes.0 * 95
+                || perto.1 * 100 < antes.1 * 97
+            {
+                ruins.push(format!("{e:?}: {antes:?} -> {perto:?}"));
+            }
+        }
+        assert!(ruins.is_empty(), "{ruins:#?}");
+    }
+
+    /// O mesmo nos arbustos, com a curva deles; e de longe um arbusto custa pouco.
+    #[test]
+    fn arbusto_de_longe_custa_pouco_e_nao_perde_ramo_visivel() {
+        for e in [
+            TreeSpecies::Azaleia,
+            TreeSpecies::Bambu,
+            TreeSpecies::Lavanda,
+        ] {
+            let r = Rareia::de(e).expect("arbusto");
+            for k in 0..4000 {
+                let d = k as f32 * 0.05;
+                let mostra = fracao_no_arbusto(d, r.inteiro) * 1.3;
+                assert!(
+                    CORTES_DO_ARBUSTO[r.nivel_da_copa(d)] >= mostra.min(1.0),
+                    "{e:?} a {d} m"
+                );
+            }
+        }
+        for e in (0..10).map(|k| crate::gpu::arvores::ESPECIES[4 + k]) {
+            let p = TreeParams {
+                especie: e,
+                folhas_por_ponta: 1,
+                ..TreeParams::default()
+            };
+            let t = generators::generate_tree(&p).expect("arbusto");
+            let a = montar(&t, &p, &Transform::IDENTITY).expect("forma");
+            let v = |d: f32| {
+                let m: Vec<usize> = a.malhas(d).map(|m| m.vertices().len()).collect();
+                (m[0], m[1])
+            };
+            println!(
+                "VERTICES;{e:?};2 m {:?};8 m {:?};15 m {:?};30 m {:?};60 m {:?}",
+                v(2.0),
+                v(8.0),
+                v(15.0),
+                v(30.0),
+                v(60.0)
+            );
+            let (madeira, copa) = v(30.0);
+            assert!(
+                madeira + copa < 6000,
+                "{e:?}: {madeira} e {copa} vértices a 30 m"
+            );
         }
     }
 

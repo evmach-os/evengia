@@ -66,6 +66,37 @@ fn balanco(w: vec3<f32>, k: f32, vento: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(d.x, 0.0, d.y) * (0.003 * k);
 }
 
+// Até onde os ramos se afastam de quem passa, m, e até que distância da câmera isso é feito.
+const ABRE: f32 = 0.34;
+const ABRE_ATE: f32 = 22.0;
+
+// O arbusto de cenário abre passagem: o ramo foge dos pés que pisam ali perto agora e volta quando o chão começa a
+// esquecer deles. `cor.a` = 2 marca a pose desses arbustos; a planta simulada cede de verdade. A folha se move
+// menos rente ao chão, e nada acima da cabeça de quem passa.
+fn abre_passagem(w: vec3<f32>, m: Afim, p: Pose) -> vec3<f32> {
+    // numa mata, onde `cor.a` é outra coisa, o arbusto vem com -1
+    let abre = select(p.cor.a > 1.5, p.cor.a < 0.0, p.params.w < 0.0);
+    if (!abre || distance(w.xz, frame.camera_pos.xz) > ABRE_ATE) {
+        return vec3<f32>(0.0);
+    }
+    let h = w.y - afim_ponto(m, vec3<f32>(0.0)).y;
+    let quanto = smoothstep(0.0, 0.3, h) * (1.0 - 0.85 * smoothstep(1.5, 2.3, h));
+    var empurra = vec2<f32>(0.0);
+    let meio = memoria_em(w.xz, MEMORIA_DEITADO);
+    empurra = meio * smoothstep(0.6, 0.95, length(meio));
+    for (var k = 0u; k < 8u; k = k + 1u) {
+        let a = f32(k) * 0.7853982;
+        let fora = vec2<f32>(cos(a), sin(a));
+        let longe = select(0.5, 0.25, (k & 1u) == 0u);
+        let pisa = length(memoria_em(w.xz + fora * longe, MEMORIA_DEITADO));
+        empurra = empurra - fora * (smoothstep(0.6, 0.95, pisa) * (0.75 - longe) * 1.5);
+    }
+    let l = length(empurra);
+    let d = empurra * (min(l, 1.0) / max(l, 1e-4) * ABRE * quanto);
+    // o ramo gira em volta do pé: quem vai para o lado baixa um pouco
+    return vec3<f32>(d.x, -0.25 * length(d), d.y);
+}
+
 fn aparencia(inp: AIn, out: ptr<function, AOut>) {
     let p = poses[inp.base + inp.juntas.x];
     (*out).color = vec4<f32>(inp.color.rgb * p.cor.rgb, inp.color.a);
@@ -79,7 +110,8 @@ fn aparencia(inp: AIn, out: ptr<function, AOut>) {
 
 fn ponto_do_tronco(inp: AIn, m: Afim) -> vec3<f32> {
     let w = afim_ponto(m, inp.position);
-    return w + balanco(w, inp.local.z, poses[inp.base + inp.juntas.x].estado.zw);
+    let p = poses[inp.base + inp.juntas.x];
+    return w + balanco(w, inp.local.z, p.estado.zw) + abre_passagem(w, m, p);
 }
 
 // Camada dos folíolos do coqueiro (`CAMADA_FOLIOLOS` em `gpu/arvores.rs`).
@@ -114,20 +146,27 @@ fn ponto_da_folha_longa(inp: AIn, m: Afim, pe: vec3<f32>, vento: vec2<f32>) -> v
     return w + x + balanco(pe, inp.color.a, vento);
 }
 
-// Quanto mais cedo que numa árvore o arbusto rareia, a menor fração da folhagem que aparece e quanto ela pode
+// Até que distância o arbusto está inteiro (0 = é árvore), a menor fração da folhagem que aparece e quanto ela pode
 // crescer. A mesma tabela de `Rareia` em `extract/malhas/arvore.rs`.
 fn rareia(camada: f32) -> vec3<f32> {
     if (camada < f32(ARBUSTOS) - 0.5) {
-        return vec3<f32>(1.0, 0.0, 1.0e6);
+        return vec3<f32>(0.0, 0.0, 1.0e6);
     }
     switch ((u32(camada + 0.5) - ARBUSTOS) / 3u) {
-        case 0u: { return vec3<f32>(2.0, 0.4, 1.25); }
-        case 1u: { return vec3<f32>(3.0, 0.0, 1.0e6); }
-        case 2u, 8u, 9u: { return vec3<f32>(1.4, 0.0, 1.0e6); }
-        case 3u, 4u, 5u: { return vec3<f32>(3.0, 0.0, 1.0e6); }
-        case 6u: { return vec3<f32>(2.5, 0.0, 1.0e6); }
-        default: { return vec3<f32>(1.8, 0.0, 1.0e6); }
+        case 0u: { return vec3<f32>(4.0, 0.4, 1.25); }
+        case 3u, 4u: { return vec3<f32>(4.0, 0.0, 1.0e6); }
+        case 1u, 5u, 6u: { return vec3<f32>(4.5, 0.0, 1.0e6); }
+        default: { return vec3<f32>(7.0, 0.0, 1.0e6); }
     }
+}
+
+// Além disto o arbusto de uma mata não é desenhado, m (`Rareia::ATE_NA_MATA`).
+const SUB_BOSQUE_ATE: f32 = 90.0;
+
+// A mesma conta de `fracao_no_arbusto` em `extract/malhas/arvore.rs`.
+fn fracao_no_arbusto(d: f32, inteiro: f32) -> f32 {
+    let r = inteiro / max(d, 0.1);
+    return clamp(r * r, 0.015, 1.0);
 }
 
 // `parte` = fração dos cartões que fica além da que a distância já tira (a sombra usa menos e maiores).
@@ -139,7 +178,7 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     }
     let d = distance(pe, frame.camera_pos.xyz);
     let jeito = rareia(inp.params.w);
-    var f = fracao_da_copa(d * jeito.x);
+    var f = fracao_da_copa(d);
     var cresce = jeito.z;
     var some = 1.0;
     if (p.params.w < 0.0) {
@@ -150,12 +189,19 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
         // no fim do alcance a árvore encolhe até sumir
         some = 1.0 - smoothstep(0.8, 0.97, d / max(frame.sun_radiance.w, 1.0));
     }
+    if (jeito.x > 0.0) {
+        f = fracao_no_arbusto(d, jeito.x);
+        cresce = jeito.z;
+        if (p.params.w < 0.0) {
+            some = 1.0 - smoothstep(0.65, 0.95, d / SUB_BOSQUE_ATE);
+        }
+    }
     f = f * parte;
     // sem orçamento a malha vem com menos cartões: os que ela tem crescem
     if (p.params.w > 0.0) {
         f = min(f, p.params.w);
     }
-    f = max(f, jeito.y);
+    f = max(f, jeito.y * min(2.0 * parte, 1.0));
     // sai quem passa de 1,3 f; até f o cartão está inteiro
     let fica = clamp((f * 1.3 - inp.params.z) / (f * 0.3), 0.0, 1.0);
     // queimando, o ramo encolhe
@@ -166,7 +212,7 @@ fn ponto_da_copa(inp: AIn, m: Afim, parte: f32) -> vec3<f32> {
     let fase = dot(inp.local, vec3<f32>(5.1, 7.3, 6.2));
     let treme = vec3<f32>(sin(t * 2.7 + fase), sin(t * 3.9 + fase * 1.7), cos(t * 3.1 + fase * 0.6));
     braco = braco + treme * (length(braco) * 0.07 * v);
-    return pe + braco + balanco(pe, inp.color.a, p.estado.zw);
+    return pe + braco + balanco(pe, inp.color.a, p.estado.zw) + abre_passagem(pe, m, p);
 }
 
 @vertex
@@ -305,7 +351,8 @@ fn fs_copa(in: AOut) -> @location(0) vec4<f32> {
     // a sombra é lida um pouco para dentro da luz: as folhas de fora não se apagam umas às outras
     let longe = distance(in.world, frame.camera_pos.xyz);
     var sh: f32;
-    if (longe > 25.0) {
+    // na folha miúda a borda macia da sombra some mais perto
+    if (longe > select(25.0, 10.0, in.camada >= ARBUSTOS)) {
         sh = sombra_simples(in.world + l * 0.4);
     } else {
         sh = shadow_factor(in.world + l * 0.4, l);
@@ -362,8 +409,8 @@ fn vs_tronco_sombra(inp: AIn) -> SOut {
 // A sombra usa metade dos ramos, maiores: a mancha no chão é a mesma e custa menos. A malha é desenhada
 // só até `SOMBRA_DA_COPA` × 1,3 (`FRACAO_NA_SOMBRA` em `gpu/quadro.rs`).
 const SOMBRA_DA_COPA: f32 = 0.5;
-// Na mata as sombras se juntam: um quarto dos ramos basta.
-const SOMBRA_NA_MATA: f32 = 0.25;
+// Na mata as sombras se juntam, e a do arbusto é pequena: um quarto dos ramos basta.
+const SOMBRA_RALA: f32 = 0.25;
 
 @vertex
 fn vs_copa_mascara(inp: AIn) -> SOut {
@@ -372,8 +419,8 @@ fn vs_copa_mascara(inp: AIn) -> SOut {
 
 @vertex
 fn vs_copa_sombra(inp: AIn) -> SOut {
-    let mata = poses[inp.base + inp.juntas.x].params.w < 0.0;
-    return copa_simples(inp, select(SOMBRA_DA_COPA, SOMBRA_NA_MATA, mata));
+    let rala = poses[inp.base + inp.juntas.x].params.w < 0.0 || inp.params.w > f32(ARBUSTOS) - 0.5;
+    return copa_simples(inp, select(SOMBRA_DA_COPA, SOMBRA_RALA, rala));
 }
 
 fn copa_simples(inp: AIn, parte: f32) -> SOut {
