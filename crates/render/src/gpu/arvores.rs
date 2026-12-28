@@ -1,10 +1,15 @@
 //! Texturas das árvores, desenhadas por código uma vez por processo: ramos de folhas recortados e casca,
 //! por espécie. Nada vem de arquivo; o sorteio é o do `DetRng`, então saem sempre iguais.
 
+use generators::TreeSpecies;
 use glam::{Vec2, Vec3};
 use sim_core::DetRng;
+use std::collections::BTreeSet;
 use std::f32::consts::{PI, TAU};
+use std::ops::Range;
 use std::sync::OnceLock;
+
+pub(crate) mod arbustos;
 
 /// Lado das texturas, px.
 const LADO: usize = 512;
@@ -14,6 +19,9 @@ pub(crate) const RAMOS: u32 = 2;
 
 /// Camada dos folíolos do coqueiro. A mesma `FOLIOLOS` de `arvore.wgsl`.
 pub(crate) const CAMADA_FOLIOLOS: u32 = 3 * RAMOS;
+/// Primeira camada dos arbustos: três por espécie. A mesma `ARBUSTOS` de `arvore.wgsl`.
+pub(crate) const CAMADA_ARBUSTOS: u32 = CAMADA_FOLIOLOS + 1;
+const CAMADAS_DE_FOLHA: u32 = CAMADA_ARBUSTOS + arbustos::ESPECIES * arbustos::POR_ESPECIE;
 /// Folíolos lado a lado na imagem, que se repete.
 pub(crate) const FOLIOLOS_NA_IMAGEM: f32 = 8.0;
 /// Cascas do coqueiro: estipe com anéis, e a fibra da bainha e dos cocos.
@@ -23,59 +31,111 @@ pub(crate) const CAMADA_FIBRA: u32 = 4;
 /// Níveis de uma camada, do maior para o menor (RGBA8).
 type Niveis = Vec<Vec<u8>>;
 
-struct Desenhos {
-    folhas: Vec<Niveis>,
-    casca: Vec<Niveis>,
+/// Casca lisa dos arbustos de haste verde ou fina: só fios em pé, sem mancha.
+pub(crate) const CAMADA_LISA: u32 = CAMADA_FIBRA + 1;
+/// Quantas cascas há.
+const CASCAS: u32 = CAMADA_LISA + 1;
+
+static FOLHAS: [OnceLock<Niveis>; CAMADAS_DE_FOLHA as usize] =
+    [const { OnceLock::new() }; CAMADAS_DE_FOLHA as usize];
+static CASCA: [OnceLock<Niveis>; CASCAS as usize] = [const { OnceLock::new() }; CASCAS as usize];
+
+fn folha(k: u32) -> &'static Niveis {
+    FOLHAS[k as usize].get_or_init(|| {
+        niveis_da_folha(if k >= CAMADA_ARBUSTOS {
+            arbustos::desenho(k - CAMADA_ARBUSTOS)
+        } else if k == CAMADA_FOLIOLOS {
+            foliolos()
+        } else {
+            ramo(k / RAMOS, k % RAMOS)
+        })
+    })
 }
 
-/// Uma thread comum por textura, sem rayon: as montagens esperam por esta trava, e uma thread do rayon que
+/// Todas as espécies, na ordem das camadas.
+pub(crate) const ESPECIES: [TreeSpecies; 14] = [
+    TreeSpecies::Carvalho,
+    TreeSpecies::Pinheiro,
+    TreeSpecies::Betula,
+    TreeSpecies::Coqueiro,
+    TreeSpecies::Samambaia,
+    TreeSpecies::Azaleia,
+    TreeSpecies::Aveleira,
+    TreeSpecies::Lavanda,
+    TreeSpecies::Cotoneaster,
+    TreeSpecies::Buxo,
+    TreeSpecies::AlecrimDoCampo,
+    TreeSpecies::Hibisco,
+    TreeSpecies::Sabugueiro,
+    TreeSpecies::Bambu,
+];
+
+/// Camadas de folha e de casca de uma espécie.
+fn camadas(e: TreeSpecies) -> (Range<u32>, Range<u32>) {
+    match e {
+        TreeSpecies::Carvalho => (0..2, 0..1),
+        TreeSpecies::Pinheiro => (2..4, 1..2),
+        TreeSpecies::Betula => (4..6, 2..3),
+        TreeSpecies::Coqueiro => (6..7, CAMADA_ESTIPE..CAMADA_LISA),
+        e => {
+            let k = e as u32 - TreeSpecies::Samambaia as u32;
+            let k = CAMADA_ARBUSTOS + k * arbustos::POR_ESPECIE;
+            let casca = match e {
+                TreeSpecies::Azaleia | TreeSpecies::Aveleira => 2,
+                _ => CAMADA_LISA,
+            };
+            (k..k + arbustos::POR_ESPECIE, casca..casca + 1)
+        }
+    }
+}
+
+/// As espécies que o texto de uma cena usa. Sem nenhuma citada, a padrão; na mata, também as três dela.
+pub fn especies_citadas(texto: &str) -> Vec<TreeSpecies> {
+    let mata = texto.contains("\"mata\"");
+    let mut v: Vec<TreeSpecies> = (ESPECIES.into_iter().enumerate())
+        .filter(|(k, e)| (mata && *k < 3) || texto.contains(&format!("{e:?}")))
+        .map(|(_, e)| e)
+        .collect();
+    if v.is_empty() {
+        v.push(TreeSpecies::default());
+    }
+    v
+}
+
+/// Desenha as texturas das espécies que ainda não as têm. Quem monta a primeira planta de cada uma chama, fora da
+/// thread do quadro; chamada antes, na abertura do jogo, evita que a planta espere por elas.
+///
+/// Uma thread comum por textura, sem rayon: as montagens esperam por estas travas, e uma thread do rayon que
 /// esperasse os pedaços com a trava na mão pegaria outra montagem da fila, que pediria a mesma trava, e o jogo
 /// pararia para sempre.
-fn desenhos() -> &'static Desenhos {
-    static D: OnceLock<Desenhos> = OnceLock::new();
-    D.get_or_init(|| {
-        let inicio = std::time::Instant::now();
-        let d = desenhar();
-        tracing::debug!(
-            ms = inicio.elapsed().as_secs_f32() * 1000.0,
-            "texturas das árvores"
-        );
-        d
-    })
-}
-
-fn desenhar() -> Desenhos {
+pub fn preparar_especies(especies: &[TreeSpecies]) {
+    let mut folhas = BTreeSet::new();
+    let mut cascas = BTreeSet::new();
+    for &e in especies {
+        let (f, c) = camadas(e);
+        folhas.extend(f.filter(|&k| FOLHAS[k as usize].get().is_none()));
+        cascas.extend(c.filter(|&k| CASCA[k as usize].get().is_none()));
+    }
+    if folhas.is_empty() && cascas.is_empty() {
+        return;
+    }
+    let inicio = std::time::Instant::now();
     std::thread::scope(|s| {
-        let folhas: Vec<_> = (0..=CAMADA_FOLIOLOS)
-            .map(|k| {
-                s.spawn(move || {
-                    niveis_da_folha(if k == CAMADA_FOLIOLOS {
-                        foliolos()
-                    } else {
-                        ramo(k / RAMOS, k % RAMOS)
-                    })
-                })
-            })
-            .collect();
-        let cascas: Vec<_> = (0..=CAMADA_FIBRA)
-            .map(|e| s.spawn(move || casca(e)))
-            .collect();
-        let colher = |v: Vec<std::thread::ScopedJoinHandle<'_, Niveis>>| {
-            v.into_iter()
-                .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        };
-        Desenhos {
-            folhas: colher(folhas),
-            casca: colher(cascas),
+        for k in folhas {
+            s.spawn(move || {
+                folha(k);
+            });
         }
-    })
-}
-
-/// Desenha as texturas, se ainda não estão prontas. Quem monta a primeira árvore chama, fora da thread do
-/// quadro. Chamada antes, na abertura do jogo, evita que a primeira árvore espere por elas.
-pub fn preparar() {
-    desenhos();
+        for k in cascas {
+            s.spawn(move || {
+                CASCA[k as usize].get_or_init(|| casca(k));
+            });
+        }
+    });
+    tracing::debug!(
+        ms = inicio.elapsed().as_secs_f32() * 1000.0,
+        "texturas das plantas"
+    );
 }
 
 // ---------------------------------------------------------------- ramos
@@ -525,6 +585,11 @@ fn relevo_da_casca(especie: u32, p: Vec2) -> (f32, f32) {
             let mancha = smooth(0.62, 0.85, fbm(p, 5, 5, 3, 107));
             (0.42 + 0.45 * fio, mancha * 0.35)
         }
+        CAMADA_LISA => {
+            let fio = fbm(p, 22, 2, 3, 113);
+            let leve = fbm(p, 4, 3, 3, 127);
+            (0.5 + 0.22 * fio + 0.12 * leve, 0.0)
+        }
         // bétula: lisa e clara, riscos deitados e fendas escuras
         _ => {
             let mut mancha = 0.0f32;
@@ -557,7 +622,7 @@ fn casca(especie: u32) -> Niveis {
             relevo_da_casca(especie, p)
         })
         .collect();
-    let forca = [7.0, 5.0, 2.0, 4.5, 3.0][especie as usize];
+    let forca = [7.0, 5.0, 2.0, 4.5, 3.0, 1.6][especie as usize];
     let em = |x: usize, y: usize| pontos[(y % n) * n + x % n].0;
     let mut px: Vec<[f32; 4]> = (0..n * n)
         .map(|k| {
@@ -625,66 +690,83 @@ pub(crate) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-fn enviar(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    camadas: &[Niveis],
-    formato: wgpu::TextureFormat,
-) -> wgpu::TextureView {
-    let lado = LADO as u32;
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("render: árvores"),
-        size: wgpu::Extent3d {
-            width: lado,
-            height: lado,
-            depth_or_array_layers: camadas.len() as u32,
-        },
-        mip_level_count: camadas[0].len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: formato,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    for (z, niveis) in camadas.iter().enumerate() {
-        for (k, dados) in niveis.iter().enumerate() {
-            let l = lado >> k;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &tex,
-                    mip_level: k as u32,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: z as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                dados,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(l * 4),
-                    rows_per_image: Some(l),
-                },
-                wgpu::Extent3d {
-                    width: l,
-                    height: l,
-                    depth_or_array_layers: 1,
-                },
-            );
+/// Textura de camadas na placa. As camadas chegam aos poucos: cada espécie só é desenhada quando aparece.
+struct Imagem {
+    tex: wgpu::Texture,
+    vista: wgpu::TextureView,
+    postas: Vec<bool>,
+}
+
+impl Imagem {
+    fn nova(device: &wgpu::Device, camadas: u32, format: wgpu::TextureFormat) -> Self {
+        let lado = LADO as u32;
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("render: árvores"),
+            size: wgpu::Extent3d {
+                width: lado,
+                height: lado,
+                depth_or_array_layers: camadas,
+            },
+            mip_level_count: lado.ilog2() + 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let vista = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        Self {
+            tex,
+            vista,
+            postas: vec![false; camadas as usize],
         }
     }
-    tex.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
-    })
+
+    /// Sobe as camadas que já têm desenho e ainda não foram.
+    fn completar(&mut self, queue: &wgpu::Queue, desenhos: &[OnceLock<Niveis>]) {
+        for (z, posta) in self.postas.iter_mut().enumerate() {
+            let Some(niveis) = desenhos[z].get().filter(|_| !*posta) else {
+                continue;
+            };
+            *posta = true;
+            for (k, dados) in niveis.iter().enumerate() {
+                let l = LADO as u32 >> k;
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.tex,
+                        mip_level: k as u32,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: z as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    dados,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(l * 4),
+                        rows_per_image: Some(l),
+                    },
+                    wgpu::Extent3d {
+                        width: l,
+                        height: l,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+    }
 }
 
 /// Grupo das árvores na placa. Nasce no primeiro quadro que tem árvore.
 #[derive(Default)]
 pub(crate) struct ArvoresGpu {
     grupo: Option<(u16, wgpu::BindGroup)>,
-    imagens: Option<[wgpu::TextureView; 2]>,
+    imagens: Option<[Imagem; 2]>,
 }
 
 impl ArvoresGpu {
@@ -695,21 +777,30 @@ impl ArvoresGpu {
         layout: &wgpu::BindGroupLayout,
         anisotropia: u16,
     ) {
+        // sem arbusto na cena, as camadas deles nem ocupam memória da placa
+        let precisa = if FOLHAS[CAMADA_ARBUSTOS as usize..]
+            .iter()
+            .any(|f| f.get().is_some())
+        {
+            CAMADAS_DE_FOLHA
+        } else {
+            CAMADA_ARBUSTOS
+        };
+        if (self.imagens.as_ref()).is_none_or(|i| i[0].postas.len() < precisa as usize) {
+            self.imagens = Some([
+                Imagem::nova(device, precisa, wgpu::TextureFormat::Rgba8UnormSrgb),
+                Imagem::nova(device, CASCAS, wgpu::TextureFormat::Rgba8Unorm),
+            ]);
+            self.grupo = None;
+        }
+        let Some([folhas, casca]) = &mut self.imagens else {
+            return;
+        };
+        folhas.completar(queue, &FOLHAS);
+        casca.completar(queue, &CASCA);
         if self.grupo.as_ref().is_some_and(|g| g.0 == anisotropia) {
             return;
         }
-        let [folhas, casca] = self.imagens.get_or_insert_with(|| {
-            let d = desenhos();
-            [
-                enviar(
-                    device,
-                    queue,
-                    &d.folhas,
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                ),
-                enviar(device, queue, &d.casca, wgpu::TextureFormat::Rgba8Unorm),
-            ]
-        });
         let amostrador = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("render: árvores"),
             // a casca dá a volta no tronco; os ramos têm a borda vazia
@@ -724,11 +815,11 @@ impl ArvoresGpu {
         let entries = [
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(folhas),
+                resource: wgpu::BindingResource::TextureView(&folhas.vista),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(casca),
+                resource: wgpu::BindingResource::TextureView(&casca.vista),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
@@ -755,30 +846,48 @@ mod testes {
     /// A copa não pode ralear nem sumir ao longe: cada nível recorta a mesma área.
     #[test]
     fn niveis_guardam_a_area_da_folha() {
-        for n in &desenhos().folhas {
+        for (camada, n) in (0..CAMADAS_DE_FOLHA).map(|k| (k, folha(k))) {
             let area = |v: &Vec<u8>| {
                 v.chunks(4).filter(|p| p[3] >= 128).count() as f32 / (v.len() / 4) as f32
             };
             let cheia = area(&n[0]);
-            assert!((0.15..0.75).contains(&cheia), "área {cheia}");
+            // a folha do arbusto pode ser uma agulha
+            let menor = if camada < CAMADA_ARBUSTOS { 0.15 } else { 0.08 };
+            assert!(
+                (menor..0.75).contains(&cheia),
+                "camada {camada}: área {cheia}"
+            );
             for k in &n[1..6] {
-                assert!((area(k) - cheia).abs() < 0.06, "{} de {cheia}", area(k));
+                assert!(
+                    (area(k) - cheia).abs() < 0.06,
+                    "camada {camada}: {} de {cheia}",
+                    area(k)
+                );
             }
         }
     }
 
-    /// Quanto demora criar as texturas; nada disto roda na thread do quadro.
+    /// Quanto demora criar as texturas de cada espécie; nada disto roda na thread do quadro.
     #[test]
     #[ignore = "medida"]
     fn tempo_de_criar() {
-        for _ in 0..5 {
+        for e in ESPECIES {
             let t = std::time::Instant::now();
-            assert_eq!(desenhar().casca.len(), 5);
-            println!(
-                "criar as texturas: {:.1} ms",
-                t.elapsed().as_secs_f64() * 1000.0
-            );
+            preparar_especies(&[e]);
+            println!("{e:?}: {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
         }
+    }
+
+    /// Cada camada é de uma espécie só, e a cena pede apenas as das espécies que cita.
+    #[test]
+    fn cada_especie_tem_as_suas_camadas() {
+        let mut todas: Vec<u32> = ESPECIES.iter().flat_map(|&e| camadas(e).0).collect();
+        todas.sort_unstable();
+        assert!(todas.into_iter().eq(0..CAMADAS_DE_FOLHA));
+        let c = |t: &str| especies_citadas(t);
+        assert_eq!(c(r#"tipo: "arvore", params: {}"#), [TreeSpecies::Carvalho]);
+        assert_eq!(c(r#""especie": "Azaleia""#), [TreeSpecies::Azaleia]);
+        assert_eq!(c(r#"tipo: "mata""#), ESPECIES[..3]);
     }
 
     /// Grava as texturas para olhar: `EVENGIA_TEXTURAS=<pasta>`.
@@ -787,9 +896,9 @@ mod testes {
         let Ok(pasta) = std::env::var("EVENGIA_TEXTURAS") else {
             return;
         };
-        let d = desenhos();
-        for (nome, camadas) in [("folha", &d.folhas), ("casca", &d.casca)] {
-            for (k, c) in camadas.iter().enumerate() {
+        preparar_especies(&ESPECIES);
+        for (nome, camadas) in [("folha", &FOLHAS[..]), ("casca", &CASCA[..])] {
+            for (k, c) in camadas.iter().filter_map(OnceLock::get).enumerate() {
                 let img = crate::RgbaImage::from_raw(LADO as u32, LADO as u32, c[0].clone());
                 let png = crate::gpu::encode_png(&img.expect("tamanho")).expect("png");
                 std::fs::write(format!("{pasta}/{nome}-{k}.png"), png).expect("gravar");

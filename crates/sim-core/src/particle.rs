@@ -68,6 +68,9 @@ impl ParticleFlags {
     /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela. A peça que se parte de um corpo rígido
     /// nasce com as duas marcas inteiras, e o prazo só começa quando ela sai de dentro das outras dele.
     pub const ENTRE: Self = Self(1 << 18);
+    /// Folha ou galho de arbusto: cede a quem passa por dentro. Os corpos rígidos a empurram, mas não se apoiam
+    /// nela nem esbarram nela. A que está presa ao chão continua firme.
+    pub const RAMAGEM: Self = Self(1 << 19);
 
     /// Tem todos os bits de `other`.
     pub fn contains(self, other: Self) -> bool {

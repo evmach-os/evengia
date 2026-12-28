@@ -205,12 +205,15 @@ impl Posta {
                     let Some(f) = &self.formas[g.forma] else {
                         continue;
                     };
+                    let copa = (f.copa.clone(), f.cartoes(d));
+                    if copa.1 == 0 {
+                        continue;
+                    }
                     let ini = s.cena.poses.len();
                     s.cena
                         .poses
                         .extend_from_slice(&self.por_setor[g.arvores.clone()]);
                     let n = g.arvores.len() as u32;
-                    let copa = (f.copa.clone(), f.cartoes(d));
                     s.parte_do_objeto(copa.0, copa.1, ini, n, setor.todo.limites, false);
                 }
                 continue;
@@ -221,7 +224,14 @@ impl Posta {
                     let Some(f) = &self.formas[g.forma] else {
                         continue;
                     };
+                    if f.cartoes(d) == 0 {
+                        continue;
+                    }
                     let mut por = |arvores: Range<usize>, d: f32, limites: Aabb| {
+                        let cartoes = f.cartoes(d);
+                        if cartoes == 0 {
+                            return;
+                        }
                         let ini = s.cena.poses.len();
                         let n = arvores.len() as u32;
                         let com_vento = self.por_quadra[arvores].iter().map(|p| {
@@ -235,7 +245,7 @@ impl Posta {
                         if let Some(m) = f.tronco(d) {
                             s.objeto(m.clone(), ini, n, limites, false);
                         }
-                        s.parte_do_objeto(f.copa.clone(), f.cartoes(d), ini, n, limites, false);
+                        s.parte_do_objeto(f.copa.clone(), cartoes, ini, n, limites, false);
                     };
                     if d > UMA_A_UMA {
                         por(g.arvores.clone(), d, q.limites);

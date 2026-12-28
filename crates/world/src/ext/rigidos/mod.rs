@@ -40,6 +40,7 @@
 
 mod animacao;
 mod antigo;
+mod apoios;
 mod campos;
 mod cenario;
 mod consultas;

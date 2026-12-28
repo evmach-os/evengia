@@ -24,7 +24,25 @@ enum Campo {
 fn campos_do_gerador(tipo: &str) -> &'static [Campo] {
     match tipo {
         "arvore" => &[
-            Campo::Escolha("especie", "espécie", &["Carvalho", "Pinheiro", "Betula"]),
+            Campo::Escolha(
+                "especie",
+                "espécie",
+                &[
+                    "Carvalho",
+                    "Pinheiro",
+                    "Betula",
+                    "Samambaia",
+                    "Azaleia",
+                    "Aveleira",
+                    "Lavanda",
+                    "Cotoneaster",
+                    "Buxo",
+                    "AlecrimDoCampo",
+                    "Hibisco",
+                    "Sabugueiro",
+                    "Bambu",
+                ],
+            ),
             Campo::Real("idade_anos", "idade, anos", 0.5, 200.0),
             Campo::Inteiro("seed", "semente"),
             Campo::Real("espacamento", "espaçamento, m", 0.02, 1.0),

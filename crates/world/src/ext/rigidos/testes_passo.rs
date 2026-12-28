@@ -334,3 +334,201 @@ fn a_pegada_sai_da_pisada() {
     assert!(lados.len() >= 3, "{lados:?}");
     assert!(lados.windows(2).all(|p| p[0] != p[1]), "{lados:?}");
 }
+
+/// Terreno plano de terra, no lugar do piso de pedra.
+fn no_campo(entidades: Vec<crate::scene::SceneEntity>) -> World {
+    let mut w = mundo(Dim::D3, entidades);
+    let terra = w.materiais.id("terra");
+    w.sim.colliders.push(sim_core::StaticCollider {
+        shape: Collider::Heightfield(sim_core::Heightfield {
+            origin: Vec3::new(-40.0, 0.0, -40.0),
+            cell: 1.0,
+            nx: 81,
+            nz: 81,
+            heights: vec![0.0; 81 * 81],
+        }),
+        material: terra,
+    });
+    w
+}
+
+/// Quem anda deixa o chão marcado no rumo dele, o rastro vai no save, e onde ninguém passou não há bloco.
+#[test]
+fn quem_anda_deixa_rastro_na_memoria() {
+    use crate::ext::memoria::{DEITADO, MemoriaExtension, PISOTEIO};
+    let memoria = |w: &World| {
+        w.extension::<MemoriaExtension>()
+            .expect("memória")
+            .memoria()
+            .clone()
+    };
+    let mut w = no_campo(vec![heroi(Vec3::ZERO)]);
+    olhar_e_andar(&mut w, true);
+    rodar(&mut w, 120);
+    let (m, fim) = (memoria(&w), pos(&w, "heroi"));
+    assert!(fim.x > 1.5, "andou até {}", fim.x);
+    let perto = |camada: &str| {
+        (-3..=3)
+            .flat_map(|a| (-3..=3).map(move |b| glam::Vec2::new(a as f32, b as f32) * 0.12))
+            .filter_map(|d| m.em(glam::Vec2::new(fim.x * 0.5, 0.0) + d, camada))
+            .max_by(|a, b| a.quanto().total_cmp(&b.quanto()))
+            .expect("camada")
+    };
+    assert!(
+        perto(DEITADO).rumo().x > 0.25,
+        "deitado no rumo de quem passou: {:?}",
+        perto(DEITADO)
+    );
+    assert!(!m.vazia() && m.blocos().len() < 12);
+    assert!(
+        w.memoria_em(glam::Vec2::new(30.0, 30.0), PISOTEIO)
+            .is_some_and(|v| v.quanto() == 0.0)
+    );
+    // o save guarda o rastro, e dali o mundo segue igual
+    let s = w.snapshot("memoria").expect("snapshot");
+    rodar(&mut w, 60);
+    let depois = memoria(&w);
+    w.restore(&s).expect("restaurar");
+    assert_eq!(memoria(&w), m);
+    rodar(&mut w, 60);
+    assert_eq!(memoria(&w), depois);
+}
+
+/// O que fica deitado contra onde as solas passaram, em voltas, freadas, corrida e agachado.
+#[test]
+fn so_deita_a_grama_onde_a_sola_passou() {
+    use crate::ext::memoria::{CELULA, DEITADO, MemoriaExtension};
+    use glam::Vec2;
+    let manda = |w: &mut World, yaw: f32, anda: f32, extra: Option<&str>| {
+        let p = [("yaw", yaw), ("pitch", 0.0)].map(|(k, v)| (k.to_string(), Value::from(v)));
+        agir(w, "olhar", 1.0, Vec2::ZERO, p.into_iter().collect());
+        agir(w, "mover", anda, Vec2::Y * anda, ValueMap::new());
+        for acao in ["correr", "agachar"] {
+            let v = f32::from(u8::from(extra == Some(acao)));
+            agir(w, acao, v, Vec2::ZERO, ValueMap::new());
+        }
+    };
+    // (nome, patas, o que faz em cada passo: rumo, andar, botão)
+    type Roteiro = fn(u32) -> (f32, f32, Option<&'static str>);
+    let casos: [(&str, f32, Roteiro); 8] = [
+        ("reta", 0.0, |_| (-90.0, 1.0, None)),
+        ("volta no lugar", 0.0, |k| {
+            (-90.0 + (k as f32 * 3.0).min(180.0), 0.0, None)
+        }),
+        ("ida e volta", 0.0, |k| {
+            (if k < 60 { -90.0 } else { 90.0 }, 1.0, None)
+        }),
+        ("curva fechada", 0.0, |k| {
+            (-90.0 + k as f32 * 3.0, 1.0, None)
+        }),
+        ("parada brusca", 0.0, |k| {
+            (-90.0, if k < 60 { 1.0 } else { 0.0 }, None)
+        }),
+        ("corrida com volta", 0.0, |k| {
+            (if k < 60 { -90.0 } else { 90.0 }, 1.0, Some("correr"))
+        }),
+        ("agachado com volta", 0.0, |k| {
+            (if k < 60 { -90.0 } else { 90.0 }, 1.0, Some("agachar"))
+        }),
+        ("quatro patas", 0.45, |k| {
+            (if k < 60 { -90.0 } else { 90.0 }, 1.0, None)
+        }),
+    ];
+    let mut erros = Vec::new();
+    let mut total = (0, 0);
+    for (nome, patas, roteiro) in casos {
+        let mut h = heroi(Vec3::ZERO);
+        if let crate::scene::EntityKind::Modelo(m) = &mut h.kind
+            && let Some(p) = &mut m.personagem
+        {
+            p.gira_ao_andar = nome != "volta no lugar";
+            p.pes = Some(crate::scene::PesDef {
+                patas,
+                ..Default::default()
+            });
+        }
+        let mut w = no_campo(vec![h]);
+        rodar(&mut w, 30);
+        // o segmento de cada sola em cada passo, com o de antes: a área varrida
+        let mut solas: Vec<[Vec2; 2]> = Vec::new();
+        let mut varridas: Vec<(Vec2, Vec2)> = Vec::new();
+        let mut raio = 0.0f32;
+        let mut mapa_no_fim = None;
+        // as formas são as do começo do passo: um passo a mais mostra onde os pés terminaram
+        for k in 0..151 {
+            if k == 150 {
+                mapa_no_fim = w
+                    .extension::<MemoriaExtension>()
+                    .map(|m| m.memoria().clone());
+            }
+            let (yaw, anda, extra) = roteiro(k);
+            manda(&mut w, yaw, anda, extra);
+            w.step();
+            let agora: Vec<[Vec2; 2]> = formas(&w)[1..]
+                .iter()
+                .step_by(2)
+                .filter_map(|f| match f.shape {
+                    Collider::Capsule { a, b, radius } => {
+                        raio = radius;
+                        Some([Vec2::new(a.x, a.z), Vec2::new(b.x, b.z)])
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (a, b) in solas.iter().zip(&agora) {
+                for u in 0..=8 {
+                    let u = u as f32 / 8.0;
+                    varridas.push((a[0].lerp(b[0], u), a[1].lerp(b[1], u)));
+                }
+            }
+            solas = agora;
+        }
+        let longe = |p: Vec2| {
+            (varridas.iter())
+                .map(|(a, b)| {
+                    let t = ((p - *a).dot(*b - *a) / (*b - *a).length_squared().max(1e-9))
+                        .clamp(0.0, 1.0);
+                    p.distance(a.lerp(*b, t)) - raio
+                })
+                .fold(f32::MAX, f32::min)
+        };
+        let memoria = mapa_no_fim.expect("memória");
+        let (mut marcadas, mut perto, mut pior) = (0, 0, 0.0f32);
+        let mut mapa = String::new();
+        let n = (6.0 / CELULA) as i32;
+        for z in -n / 2..n / 2 {
+            for x in -n / 2..n {
+                let p = (Vec2::new(x as f32, z as f32) + 0.5) * CELULA;
+                let d = longe(p);
+                let q = memoria.em(p, DEITADO).expect("camada").quanto();
+                // a sola toca a célula, ou passa a meia célula dela
+                perto += i32::from(d < CELULA * 0.5);
+                if q > 0.1 {
+                    marcadas += 1;
+                    pior = pior.max(d);
+                }
+                mapa.push(match (d < 0.0, q > 0.1) {
+                    (true, _) => '#',
+                    (_, true) if d > 0.15 => 'X',
+                    (_, true) => '+',
+                    _ => '.',
+                });
+            }
+            mapa.push('\n');
+        }
+        let vezes = marcadas as f32 / perto.max(1) as f32;
+        println!(
+            "{nome}: {marcadas} marcadas, {perto} varridas ({vezes:.2} vez), a mais longe a {:.1} cm\n{mapa}",
+            pior * 100.0
+        );
+        total = (total.0 + marcadas, total.1 + perto);
+        if pior > 0.15 {
+            erros.push(format!("{nome}: {:.1} cm", pior * 100.0));
+        }
+    }
+    // na soma: numa faixa só, a sola mais estreita que a célula ocupa duas ou quatro fileiras conforme cai na grade
+    let vezes = total.0 as f32 / total.1 as f32;
+    println!("na soma, {vezes:.2} vez a área das solas");
+    assert!(vezes < 1.3, "{vezes}");
+    assert!(erros.is_empty(), "{}", erros.join("\n"));
+}

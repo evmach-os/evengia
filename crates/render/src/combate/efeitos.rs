@@ -7,7 +7,7 @@ use super::guardadas::{IMPACTOS, VidroGuardado};
 use super::respingo::Respingos;
 use super::{Acontecimento, RegrasVisuais, VisaoNaMao};
 use crate::extract::raio::acerto_nos_modelos;
-use crate::extract::{ExtractCache, NaMao, Sangue};
+use crate::extract::{ExtractCache, NaMao, Sangue, capim_em};
 use crate::hibridos::{EmissorCena, FormaLuz, LuzCena, ModeloCena, SpriteCena};
 use crate::marcas::{Marca, TipoMarca, semente_do_lugar};
 use crate::pose::{CameraPose, Projection};
@@ -412,7 +412,7 @@ impl Efeitos {
                     }
                 }
                 "combat.explosion" => self.explosao(m, a, cache),
-                "superficie.rastro" => passagem(a, cache),
+                "superficie.rastro" => passagem(&m.par.atual, a, cache),
                 "combat.toque" if m.respingos => self.respingos.golpe(m, a),
                 _ => {}
             }
@@ -1004,13 +1004,18 @@ impl Efeitos {
 }
 
 /// Roda ou pé sujo que marcou o chão.
-fn passagem(a: &Acontecimento, cache: &mut ExtractCache) {
+fn passagem(q: &QuadroMundo, a: &Acontecimento, cache: &mut ExtractCache) {
     let numero = |k: &str| a.dados.get(k).and_then(world::Value::as_f32);
     let (Some(ponto), Some(normal), Some(raio)) =
         (a.vetor("pos"), a.vetor("normal"), numero("raio"))
     else {
         return;
     };
+    // pó e água não carimbam uma sola lisa nas folhas: ali, quem mostra a pisada é a folha deitada
+    if matches!(a.texto("canal"), "poeira" | "molhado") && cache.tem_folhas() && capim_em(q, ponto)
+    {
+        return;
+    }
     let cor = match a.texto("canal") {
         "molhado" => Vec3::splat(0.03),
         "poeira" => Vec3::new(0.40, 0.34, 0.26),

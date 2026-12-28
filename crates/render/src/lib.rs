@@ -65,9 +65,11 @@ pub use extract::{
     LodRegionsSource, ModoChamas, NaMao, QuadroCameraView, Sangue, WindGrid, WorldCameraView,
     active_camera_pose, active_camera_pose_quadro, active_camera_pose_with,
     camera_em_terceira_pessoa, depuracao_para, entidade_em_primeira_pessoa, extract_into,
-    extract_quadro, extract_quadro_into, extract_scene, overview_pose, overview_pose_quadro,
+    extract_quadro, extract_quadro_into, extract_scene,
+    gramado::{GramadoCena, Vegetacao},
+    overview_pose, overview_pose_quadro,
 };
-pub use gpu::arvores::preparar as preparar_arvores;
+pub use gpu::arvores::{especies_citadas, preparar_especies as preparar_arvores};
 pub use gpu::{FrameStats, Renderer, RgbaImage, TempoEtapas, encode_png, scene_bounds};
 pub use hibridos::{
     EmissorCena, EstiloGota, FormaGota, FormaIcone, FormaLuz, IconeCena, LuzCena, MaterialTrocado,

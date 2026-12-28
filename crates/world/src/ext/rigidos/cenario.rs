@@ -159,6 +159,7 @@ fn sustenta(sim: &Sim, i: u32) -> bool {
         && !p.flags[k].contains(ParticleFlags::NO_COLLIDE)
         && p.phase[k] == Phase::Solid
         && !p.escoa(i)
+        && (p.inv_mass[k] == 0.0 || !p.flags[k].contains(ParticleFlags::RAMAGEM))
         && (p.inv_mass[k] == 0.0 || p.vel[k].length_squared() < RAPIDA * RAPIDA)
 }
 

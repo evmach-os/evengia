@@ -111,6 +111,58 @@ struct Pose {
 // Células grudadas nos modelos (`CelulaSuperficie`): 16 bytes cada; a de índice 0 é a limpa
 @group(0) @binding(9) var<storage, read> superficies: array<vec4<u32>>;
 
+// O que o chão lembra em volta da câmera (`world::ext::memoria`): alcance e distância com todas as folhas do gramado
+// (f32; 0 = sem folhas desenhadas), duas sobras e as células, 32 × 32 blocos de 32 × 32, cada bloco sempre no mesmo lugar.
+@group(0) @binding(10) var<storage, read> memoria: array<u32>;
+
+// camadas de `memoria_em`
+const MEMORIA_DEITADO: u32 = 0u;
+const MEMORIA_PISOTEIO: u32 = 1u;
+
+fn celula_da_memoria(c: vec2<i32>) -> vec4<f32> {
+    let k = c & vec2<i32>(1023);
+    let b = k >> vec2<u32>(5u);
+    let i = k & vec2<i32>(31);
+    let v = memoria[4 + (b.y * 32 + b.x) * 1024 + i.y * 32 + i.x];
+    return vec4<f32>(unpack4x8snorm(v).xy, unpack4x8unorm(v).zw);
+}
+
+// As camadas todas de uma vez, no ponto (x, z) do chão: deitado em xy, pisoteio em z. Quem lê duas ou mais usa esta.
+fn memoria_do_chao(p: vec2<f32>) -> vec4<f32> {
+    let longe = abs(floor(p / 4.0) - floor(frame.camera_pos.xz / 4.0));
+    if (max(longe.x, longe.y) > 15.0) {
+        return vec4<f32>(0.0);
+    }
+    let q = p * 8.0 - 0.5;
+    let i = floor(q);
+    let f = q - i;
+    let c = vec2<i32>(i);
+    return mix(
+        mix(celula_da_memoria(c), celula_da_memoria(c + vec2<i32>(1, 0)), f.x),
+        mix(celula_da_memoria(c + vec2<i32>(0, 1)), celula_da_memoria(c + vec2<i32>(1, 1)), f.x),
+        f.y
+    );
+}
+
+// Uma camada no ponto (x, z) do chão: o rumo, com comprimento de 0 a 1, ou a quantidade em x (y = 0). Vale com ou sem
+// gramado desenhado, até uns 60 m da câmera; além disso, zero.
+fn memoria_em(p: vec2<f32>, camada: u32) -> vec2<f32> {
+    let m = memoria_do_chao(p);
+    if (camada == MEMORIA_DEITADO) {
+        return m.xy;
+    }
+    if (camada == MEMORIA_PISOTEIO) {
+        return vec2<f32>(m.z, 0.0);
+    }
+    return vec2<f32>(0.0);
+}
+
+// Luz do sol que atravessa as folhas para quem olha contra ele.
+fn luz_na_folha(cor: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    let contra = pow(max(dot(-v, frame.light_dir.xyz), 0.0), 3.0);
+    return vec3<f32>(1.15, 1.25, 0.42) * cor * frame.light_radiance.rgb * (0.12 + 1.5 * contra);
+}
+
 // Posição e raio de uma instância de partícula: prontos, ou lidos do solver (bit 6 do estado, com o
 // índice nos bits de x; o bit 31 dele = sem interpolar).
 fn posicao_da_instancia(pr: vec4<f32>, estado: u32) -> vec4<f32> {

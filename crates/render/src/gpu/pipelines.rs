@@ -32,6 +32,7 @@ const EMISSOR: &str = include_str!("../shaders/emissor.wgsl");
 const ARVORE: &str = include_str!("../shaders/arvore.wgsl");
 const CHAMA: &str = include_str!("../shaders/chama.wgsl");
 const AR_DO_FOGO: &str = include_str!("../shaders/ar_do_fogo.wgsl");
+const GRAMADO: &str = include_str!("../shaders/gramado.wgsl");
 const ICONES: &str = include_str!("../shaders/icones.wgsl");
 
 /// Fonte completa de cada shader, como vai para a GPU (com e sem MSAA).
@@ -64,6 +65,7 @@ fn fontes(ms: bool) -> Vec<(&'static str, String)> {
             "render_chama.wgsl",
             cena(&CHAMA.replace("SCENE_DEPTH_TYPE", tipo)),
         ),
+        ("render_gramado.wgsl", cena(GRAMADO)),
         ("render_bloom.wgsl", BLOOM.to_string()),
         ("render_composite.wgsl", COMPOSITE.to_string()),
         (
@@ -92,6 +94,7 @@ struct Modulos {
     marcas: wgpu::ShaderModule,
     arvore: wgpu::ShaderModule,
     chama: wgpu::ShaderModule,
+    gramado: wgpu::ShaderModule,
 }
 
 impl Modulos {
@@ -113,6 +116,7 @@ impl Modulos {
             marcas: prox(),
             arvore: prox(),
             chama: prox(),
+            gramado: prox(),
         }
     }
 }
@@ -268,6 +272,7 @@ impl Layouts {
                 storage_entry(7),
                 storage_entry(8),
                 storage_entry(9),
+                storage_entry(10),
             ],
         });
         let alturas = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -440,6 +445,8 @@ pub(crate) struct Pipelines {
     pub temporal: wgpu::RenderPipeline,
     pub particles: wgpu::RenderPipeline,
     pub mesh: wgpu::RenderPipeline,
+    /// Folhas do gramado.
+    pub gramado: wgpu::RenderPipeline,
     /// Por modo (opaco, recorte, mistura) e por lados (um, dois).
     pub modelo: [[wgpu::RenderPipeline; 2]; 3],
     /// Tronco e copa das árvores.
@@ -894,6 +901,17 @@ impl Pipelines {
                 "vs_mesh",
                 "fs_mesh",
                 &mesh_buf[..],
+                true,
+                false,
+                None,
+            ),
+            gramado: opaco(
+                "render: gramado",
+                &layouts.main_pl,
+                &m.gramado,
+                "vs_grama",
+                "fs_grama",
+                &[Some(super::gramado::GramadoGpu::layout())],
                 true,
                 false,
                 None,

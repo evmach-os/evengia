@@ -22,6 +22,7 @@
 #![warn(missing_docs)]
 
 pub mod agua_cenario;
+mod arbusto;
 pub mod asset;
 pub mod construcao;
 pub mod error;

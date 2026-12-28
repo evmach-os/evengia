@@ -16,6 +16,8 @@ pub(crate) struct VistaSombra {
     pub proj: Mat4,
     /// Distância à câmera (no eixo da vista) onde a cascata termina, m.
     pub fim: f32,
+    /// Onde ela começa, m (0 = não é cascata).
+    pub ini: f32,
     /// Lado do texel no mundo, m.
     pub texel: f32,
     /// Extensão de profundidade, m.
@@ -143,6 +145,7 @@ pub(crate) fn cascatas(
             view,
             proj,
             fim: b,
+            ini: if k == 0 { 0.0 } else { a },
             texel,
             alcance: (z1 - z0).max(1e-3),
         });
@@ -175,6 +178,7 @@ pub(crate) fn teto(olho: Vec3, lado: u32) -> VistaSombra {
         view,
         proj,
         fim: m,
+        ini: 0.0,
         texel: m * 2.0 / lado.max(1) as f32,
         alcance: TETO_ACIMA + TETO_ABAIXO,
     }
@@ -196,6 +200,7 @@ pub(crate) fn faces_da_luz(l: &LuzCena, lado: u32) -> Vec<VistaSombra> {
             }
             .matrix(1.0),
             fim: longe,
+            ini: 0.0,
             texel: 2.0 * (fov * 0.5).tan() / lado.max(1) as f32,
             alcance: longe - perto,
         }

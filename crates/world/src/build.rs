@@ -458,6 +458,8 @@ struct SpawnParams {
     umidade: f32,
     velocidade: Vec3,
     importante: bool,
+    /// Arbusto: ver [`ParticleFlags::RAMAGEM`].
+    ramagem: bool,
 }
 
 impl SpawnParams {
@@ -467,6 +469,7 @@ impl SpawnParams {
             umidade: v.get_f32("umidade", 0.0),
             velocidade: v.get_vec3("velocidade", Vec3::ZERO),
             importante: v.get_bool("importante", false),
+            ramagem: false,
         }
     }
 }
@@ -523,6 +526,9 @@ fn spawn_into(
 ) {
     let estruturado = !asset.links.is_empty() || !asset.shape_groups.is_empty();
     let mut flags = ParticleFlags::NONE;
+    if sp.ramagem {
+        flags.insert(ParticleFlags::RAMAGEM);
+    }
     if sp.importante {
         flags.insert(ParticleFlags::IMPORTANT);
     }
@@ -811,6 +817,7 @@ fn build_sdf(
         umidade: p.umidade,
         velocidade: Vec3::ZERO,
         importante: p.importante,
+        ramagem: false,
     };
     spawn_into(ctx, &asset, &t, sp, out);
     Ok(())
@@ -1003,7 +1010,7 @@ fn build_spec(
     ctx: &mut BuildContext,
     e: &SceneEntity,
     mut spec: GeneratorSpec,
-    sp: SpawnParams,
+    mut sp: SpawnParams,
     out: &mut Built,
 ) -> WorldResult<()> {
     spec.migrate().map_err(|m| gen_err(&e.id, m))?;
@@ -1015,6 +1022,7 @@ fn build_spec(
             return build_terrain(ctx, e, ts, sp, out);
         }
         GeneratorSpec::Arvore(p) => {
+            sp.ramagem = p.especie.arbusto();
             if p.plano_z.is_none() {
                 p.plano_z = plano;
             }
@@ -1202,7 +1210,8 @@ fn build_generator(
         }
         ARVORE_CENARIO => {
             let p: TreeParams = params.deserialize_into().map_err(|x| de(x.to_string()))?;
-            if params.get_bool("colisor", true) {
+            // o arbusto não segura ninguém: quem passa abre caminho
+            if params.get_bool("colisor", !p.especie.arbusto()) {
                 out.colisores.push(StaticCollider {
                     shape: tronco_de_cenario(&p, &e.transform).map_err(|m| gen_err(&e.id, m))?,
                     material: (ctx.registry).id(p.material_casca.as_deref().unwrap_or("casca")),

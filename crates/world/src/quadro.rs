@@ -23,6 +23,7 @@ use crate::climate::{Climate, ClimateCell, ClimateSample, GradeClima};
 use crate::clock::WorldClock;
 use crate::ext::lod::LodRegionView;
 use crate::ext::mata::{self, MataExtension, Plantio};
+use crate::ext::memoria::{Memoria, MemoriaExtension};
 use crate::ext::repouso::{self, Balanco, RepousoExtension};
 use crate::ext::rio::{RioExtension, TrechoVivo};
 use crate::scene::{
@@ -715,6 +716,10 @@ pub struct QuadroMundo {
     pub chao: u64,
     /// Matas plantadas.
     pub matas: Arc<Vec<Arc<Plantio>>>,
+    /// Gramado escolhido na cena.
+    pub grama_da_cena: Option<crate::scene::GramaDef>,
+    /// O que o chão lembra: onde pisaram, onde algo passou.
+    pub memoria: Arc<Memoria>,
     /// Grupos rígidos: partículas, repouso e corpo.
     pub grupos: Versao<Vec<ShapeMatchGroup>>,
     /// Rotação de cada grupo no passo, na ordem de `grupos` (vazio antes do primeiro passo).
@@ -1686,6 +1691,7 @@ impl Publicador {
         q.latitude = w.scene.ambiente.latitude;
         q.horizonte = w.scene.ambiente.horizonte;
         q.beira_do_ceu = w.scene.ambiente.beira_do_ceu;
+        q.grama_da_cena.clone_from(&w.scene.ambiente.grama);
         q.clima.copiar(&w.climate);
         q.cameras.ativa.clone_from(&w.cameras.ativa);
         q.cameras.transicao = w.cameras.transicao;
@@ -1695,6 +1701,8 @@ impl Publicador {
         q.terreno = self.terreno.clone();
         q.chao = self.chao;
         q.matas = self.matas.clone();
+        q.memoria = (w.extension::<MemoriaExtension>())
+            .map_or_else(Default::default, |m| m.memoria().clone());
         q.entidades = self.entidades.clone();
         q.fora = self.fora.clone();
         q.grupos = self.grupos.clone();

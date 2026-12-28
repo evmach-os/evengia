@@ -252,7 +252,29 @@ articulados ganham os subpassos extras sozinhos, sem subir os da cena.
 | `vento` | `(direcao: (1.0, 0.0, 0.0), velocidade: 2.0, rajada: 1.0)` | vento predominante |
 | `aceleracao_tempo` | 1.0 | relógio do mundo (60 = um minuto por segundo simulado) |
 | `beira_do_ceu` | nenhuma | a que distância da chuva o céu começa a se fechar, m; ausente = 45 m, ou um quarto do lado da região que chove quando isso dá mais, até 150 m; só o desenho lê |
+| `grama` | nenhum | gramado da cena (abaixo); ausente = automático |
 | `grade_clima` | ver abaixo | grade grossa do clima (omitida quando é a padrão) |
+
+**Gramado (`grama`, opcional).** A grama nasce sozinha onde o material do terreno cria grama (terra, solo, húmus, campo,
+grama) e o clima deixa; nunca em pedra, piso, casa ou rio. Este campo diz qual ela é.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `especie` | `Automatica` | `Gramado` (baixa e fechada), `Campo` (altura da canela), `Alto` (touceiras de meio metro), `Seco` (palha) ou `Automatica` (campo com manchas de capim alto, mais seco no clima seco) |
+| `altura` | nenhuma | altura média das folhas, m, até 1,2; ausente = a da espécie |
+| `densidade` | 1 | multiplica a quantidade de folhas; 0 = só a cor do chão |
+| `cor` | nenhuma | cor linear das folhas vivas; ausente = a da espécie |
+
+```ron
+ambiente: (clima: Temperado, grama: Some((especie: Gramado, densidade: 1.2))),
+```
+
+Quem passa deita a grama no rumo do movimento. A pisada leve levanta em segundos; a pesada, em minutos; o lugar muito
+pisado vira trilha. Isso é estado do mundo e vai no save. O jogador escolhe quanto ver em `Opcao("vegetacao")`: `Simples`
+(os tufos de antes), `Baixa`, `Média`, `Alta` (o padrão) ou `Ultra`.
+
+Limite de hoje: o gramado de folhas não queima, não corta e não molha. O fogo passa por ele sem mudar as folhas, e a
+lâmina e a água também. O material `grama` posto na cena em partículas (feno, fardo) reage a tudo isso.
 
 `grade_clima` (`world::ClimateConfig`): `celula` (16 m), `area` (`None` = limites da simulação),
 `passo` (1 s), `material_agua` (`"agua"`), `raio_gota` (0.05 m), `velocidade_gota` (6 m/s),
@@ -310,7 +332,7 @@ Tipos (`kind`, `world::EntityKind`):
 | `mapa_alturas` | `material`, `nx`, `nz`, `celula` (1 m), `alturas` (`nx*nz`, linha a linha, x mais rápido) | colisor de alturas a partir da posição da entidade |
 | `bloco` | `material`, `tamanho` (vetor), `raio` (0.05), `fase` (`liquido`/`solido`/`gas`), `temperatura`, `umidade`, `velocidade`, `ligado`, `rigidez` (0.9), `quebra`, `rigido`, `fratura`, `importante` | retícula de partículas |
 | `terreno` | `parametros` (`generators::TerrainParams`: `tamanho`, `resolucao`, `origem`, `seed`, `oitavas`, `frequencia`, `lacunaridade`, `ganho`, `escala_altura`, `cristas`, `distorcao`, `rocha`, `camadas`, `leitos`: rios e bacias escavados, cada um com `pontos` (o `y` é o fundo), `larguras` do fundo e `margem`), `regiao_ativa` (`{"min": ..., "max": ...}`), `espacamento_solo`, `borda_cheia` (`false`; `true` enche também a rampa em volta da região, e o solo fica rente ao terreno, sem placa saltada), `material_solo` (material dos grãos no lugar do das camadas), `umidade` | colisor de alturas + solo granular em partículas só na região ativa |
-| `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas |
+| `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas. Também os arbustos (abaixo) |
 | `arvore_cenario` | os de `arvore`, mais `colisor` (padrão `true`: segura corpos e câmera pelo tronco; `false` = só desenho) | a mesma árvore só no desenho, sem partículas: balança com o vento, mas não corta, não queima e não cai. As de mesmos parâmetros partilham a malha: numa mata, poucas idades e sementes, e a variedade por giro e escala. Só aqui a `especie` aceita também `Coqueiro` (estipe curvo com anéis, folhas longas e cocos; valem `idade_anos`, `seed`, `folhas` e os materiais de casca e folha): na `arvore`, ela é erro no `validar` |
 | `mata` | `generators::mata::MataParams` (abaixo) | milhares de árvores de cenário numa entidade só, plantadas por semente numa área |
 | `rocha` | `generators::RockParams`: `tamanho`, `espacamento`, `seed`... | rocha rígida |
@@ -320,6 +342,34 @@ Tipos (`kind`, `world::EntityKind`):
 | `sdf` | `generators::SdfSpec` | forma SDF |
 | `spec` | `generators::GeneratorSpec` inteiro | qualquer gerador descrito em RON |
 | `arquivo` | `caminho` (`*.gen.ron` ou `*.sdf.ron`) | gerador lido de arquivo |
+
+**Arbustos.** São espécies da `arvore` e da `arvore_cenario`, com vários caules saindo do chão. Em partículas, a
+touceira se divide onde é cortada, e os galhos cedem mais que os de uma árvore. No cenário eles
+nascem sem `colisor` (ligue com `colisor: true`) e abrem passagem: os ramos se afastam dos pés de quem passa e
+voltam em poucos segundos. Nenhuma folha atravessa a flor da própria planta: ela se vira, recua ou encurta. Quem diz onde alguém pisou é a memória do chão, que só existe em terreno que cria
+vegetação; em areia e pedra os ramos não se mexem.
+
+| `especie` | porte adulto | flor ou fruto |
+| --- | --- | --- |
+| `Samambaia` | 0,5 m | não tem; as frondes de baixo secam, as novas nascem enroladas no meio |
+| `Lavanda` | 0,55 m | espigas roxas |
+| `Cotoneaster` | 0,4 m, rasteiro | frutos vermelhos |
+| `Buxo` | 1 m | brotação verde-clara |
+| `AlecrimDoCampo` | 1,5 m | capítulos brancos e palha |
+| `Azaleia` | 1,2 m | flor rosa, vermelha ou branca, conforme a semente |
+| `Aveleira` | 3,3 m | avelãs |
+| `Hibisco` | 2,3 m | flor grande vermelha, rosa, amarela ou branca, conforme a semente |
+| `Sabugueiro` | 3 m | flores creme em prato |
+| `Bambu` | 3,5 m | não tem; um pouco de folha seca |
+
+`idade_anos` dá o porte, `seed` a forma, `vico` (0 a 1, padrão 1) quanto há de galho e folha, e `floracao` (0 a 1,
+padrão 0.5) quanto há de flor ou fruto. Os dois últimos só valem para arbustos.
+
+Limites do arbusto em partículas (`arvore`):
+
+- Numa ventania de 14 m/s por 30 s, `Sabugueiro` e `Bambu` ainda podem perder uma partícula em mais de cinco mil.
+- Uma copa em chamas pesa: na CPU, com um arbusto só, cada passo leva de dezenas a centenas de ms até o fogo acabar,
+  cerca de meio minuto. Perto de fogo, prefira `arvore_cenario`, que não queima.
 
 **Mata por área.** Uma `arvore_cenario` por árvore serve para um jardim; numa mata, a cena, o save e a
 abertura pagariam por entidade. O gerador `mata` guarda só a definição, e o plantio sai dela e do terreno da
@@ -352,10 +402,11 @@ cena, sempre igual:
 | `mudas` | 0.3 | mudas entre as crescidas e na beira dos grupos |
 | `inclinacao` | `[18, 38]` | graus: cheia até a primeira, nenhuma árvore a partir da segunda |
 | `umidade` | 0.4 | umidade longe da água; perto de rios e lagos (`agua`) sobe |
-| `especies` | as três | `especie` (o coqueiro não), `peso`, `altitude` (m, no mundo), `umidade` preferida, `idades` (da mais nova para a mais velha) |
+| `especies` | as três | `especie` (o coqueiro e os arbustos não), `peso`, `altitude` (m, no mundo), `umidade` preferida, `idades` (da mais nova para a mais velha) |
 | `formas` | 2 | formas diferentes de cada espécie e idade |
 | `espacamento` | 0.2 | o da `arvore`, para montar as formas |
 | `livres` | vazio | círculos sem árvores (`centro` x, z no mundo; `raio`) |
+| `sub_bosque` | nenhum | arbustos embaixo das árvores: `densidade` por hectare (0; até 1500) e `especies`, no mesmo formato (vazio = samambaia, azaleia e aveleira). As árvores da mata continuam as mesmas com ou sem ele |
 | `evitar` | vazio | contorna as entidades com a `tag`, a `folga` metros da forma delas: contorno de pintura e de lago, traçado de rio, ou o ponto |
 | `colisor` | `true` | o tronco segura corpos e câmera |
 
@@ -365,7 +416,9 @@ cena, sempre igual:
   Além disso, um raio ou um projétil passa pelo tronco.
 - Cada espécie × idade × forma é uma malha na memória: 18 formas dão uma mata variada, com giro, tamanho e cor
   de cada árvore. Longe, a copa fica com menos cartões e maiores, aos poucos.
-- Até 200 mil árvores por mata. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
+- Os arbustos do sub-bosque não têm corpo, abrem passagem como os de `arvore_cenario` e somem aos poucos entre 60 e
+  85 m, onde têm poucos pixels.
+- Até 200 mil plantas por mata, com os arbustos. O chão é o dos mapas de alturas e planos da cena; onde não há, não nasce árvore.
 - Só em 3D.
 
 **Rio com corrente.** Com `corrente` (m/s, até 4; só em 3D), o rio é desenhado inteiro e só o trecho perto do

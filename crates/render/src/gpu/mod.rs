@@ -6,9 +6,11 @@ mod ar_do_fogo;
 pub(crate) mod arvores;
 mod chamas;
 mod efeitos;
+mod gramado;
 mod luzes;
 mod malhas;
 mod marcadas;
+mod memoria;
 mod modelos;
 mod pipelines;
 mod prepare;
@@ -274,6 +276,8 @@ pub struct Renderer {
     modelos: CacheModelos,
     imagens: CacheImagens,
     arvores: arvores::ArvoresGpu,
+    memoria: memoria::MemoriaGpu,
+    gramado: gramado::GramadoGpu,
     agua_gpu: CacheAgua,
     agua: AguaBlocos,
     /// Alturas da água na placa; `None` = a água sai só da malha da CPU.
@@ -313,6 +317,8 @@ struct Partilhados<'a> {
     celulas: &'a wgpu::Buffer,
     poses: &'a wgpu::Buffer,
     marcas: &'a wgpu::Buffer,
+    /// Memória do chão em volta da câmera.
+    memoria: &'a wgpu::Buffer,
     /// Posições do solver (passo anterior e atual).
     solver: (&'a wgpu::Buffer, &'a wgpu::Buffer),
     sampler: &'a wgpu::Sampler,
@@ -337,6 +343,7 @@ fn frame_bind_group(
         p.solver.0.as_entire_binding(),
         p.solver.1.as_entire_binding(),
         p.marcas.as_entire_binding(),
+        p.memoria.as_entire_binding(),
     ];
     let entries: Vec<wgpu::BindGroupEntry<'_>> = recursos
         .into_iter()
@@ -432,6 +439,8 @@ impl Renderer {
         let poses_buf =
             BufferDiferencial::new(&device, "render: poses", wgpu::BufferUsages::STORAGE);
         let shadow_vazio = ShadowMap::new(&device, 1, 1);
+        let memoria = memoria::MemoriaGpu::new(&device);
+        let gramado = gramado::GramadoGpu::new(&device);
         let camera = {
             let buf = uniform_buffer(&device, "render: frame", size_of::<FrameUniform>());
             let grupo = frame_bind_group(
@@ -445,6 +454,7 @@ impl Renderer {
                     celulas: &celulas_buf,
                     poses: &poses_buf.gpu.buffer,
                     marcas: &marcas_buf.gpu.buffer,
+                    memoria: &memoria.buffer,
                     solver: (&poses_buf.gpu.buffer, &poses_buf.gpu.buffer),
                     sampler: &shadow_sampler,
                 },
@@ -509,6 +519,8 @@ impl Renderer {
             malhas: CacheMalhas::default(),
             imagens: CacheImagens::default(),
             arvores: arvores::ArvoresGpu::default(),
+            memoria,
+            gramado,
             agua: AguaBlocos::com_envio(agua_gpu.envio(&device)),
             faltam: Assentar::default(),
             agua_gpu,
@@ -769,6 +781,7 @@ impl Renderer {
                 celulas: &self.celulas_buf,
                 poses: &self.poses_buf.gpu.buffer,
                 marcas: &self.marcas_buf.gpu.buffer,
+                memoria: &self.memoria.buffer,
                 // sem posições do solver, um buffer qualquer ocupa o lugar (o shader não o lê)
                 solver: self.solver.as_ref().map_or(
                     (&self.poses_buf.gpu.buffer, &self.poses_buf.gpu.buffer),

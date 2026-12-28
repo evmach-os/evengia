@@ -35,6 +35,8 @@ pub(crate) struct MalhaGpu {
     juntas: wgpu::Buffer,
     indices: wgpu::Buffer,
     pub quantos: u32,
+    /// Copa de arbusto: a sombra usa um quarto dos ramos.
+    rala: bool,
     uso: u64,
 }
 
@@ -72,6 +74,7 @@ impl MalhaGpu {
                 wgpu::BufferUsages::INDEX,
             ),
             quantos: indices.len() as u32,
+            rala: false,
             uso: 0,
         }
     }
@@ -181,7 +184,12 @@ impl CacheMalhas {
             .entry(m.revisao())
             .or_insert_with(|| {
                 *enviadas += 1;
-                MalhaGpu::nova(device, m.vertices(), m.juntas(), m.indices())
+                let mut g = MalhaGpu::nova(device, m.vertices(), m.juntas(), m.indices());
+                g.rala = Parte::de(m) == Parte::Copa
+                    && (m.vertices().first()).is_some_and(|v| {
+                        v.params[3] > super::arvores::CAMADA_ARBUSTOS as f32 - 0.5
+                    });
+                g
             })
             .uso = q;
     }
@@ -204,6 +212,7 @@ impl CacheMalhas {
                 // os cartões vêm na ordem em que saem: um pedaço do começo é a copa inteira, mais rala
                 // na mata, só o começo da copa é pedido, e a sombra usa metade dos ramos de uma árvore solta
                 let (todos, fracao) = match c.indices {
+                    0 if m.rala && fracao < 1.0 => (m.quantos, fracao * 0.5),
                     0 => (m.quantos, fracao),
                     n if fracao < 1.0 => (n.min(m.quantos), fracao * 0.5),
                     n => (n.min(m.quantos), fracao),
