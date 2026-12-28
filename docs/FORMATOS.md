@@ -365,6 +365,12 @@ vegetação; em areia e pedra os ramos não se mexem.
 `idade_anos` dá o porte, `seed` a forma, `vico` (0 a 1, padrão 1) quanto há de galho e folha, e `floracao` (0 a 1,
 padrão 0.5) quanto há de flor ou fruto. Os dois últimos só valem para arbustos.
 
+Limites do arbusto em partículas (`arvore`):
+
+- Numa ventania de 14 m/s por 30 s, `Sabugueiro` e `Bambu` ainda podem perder uma partícula em mais de cinco mil.
+- Uma copa em chamas pesa: na CPU, com um arbusto só, cada passo leva de dezenas a centenas de ms até o fogo acabar,
+  cerca de meio minuto. Perto de fogo, prefira `arvore_cenario`, que não queima.
+
 **Mata por área.** Uma `arvore_cenario` por árvore serve para um jardim; numa mata, a cena, o save e a
 abertura pagariam por entidade. O gerador `mata` guarda só a definição, e o plantio sai dela e do terreno da
 cena, sempre igual:

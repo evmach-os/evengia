@@ -695,6 +695,31 @@ mod testes {
         }
     }
 
+    /// Nenhuma partícula nasce solta: a primeira ventania a levaria.
+    #[test]
+    fn tudo_chega_ao_chao_pelas_ligacoes() {
+        for e in TODOS {
+            for seed in [1, 2, 3, 12, 26] {
+                let a = generate_tree(&de(e, seed)).expect("arbusto").asset;
+                let mut firme = vec![false; a.particles.len()];
+                a.anchors.iter().for_each(|&k| firme[k as usize] = true);
+                let mut mudou = true;
+                while mudou {
+                    mudou = false;
+                    for l in &a.links {
+                        let (x, y) = (l.a as usize, l.b as usize);
+                        if firme[x] != firme[y] {
+                            (firme[x], firme[y]) = (true, true);
+                            mudou = true;
+                        }
+                    }
+                }
+                let soltas = firme.iter().filter(|f| !**f).count();
+                assert_eq!(soltas, 0, "{e:?}, semente {seed}");
+            }
+        }
+    }
+
     /// Muitos caules do chão, presos no pé, com o porte da idade.
     #[test]
     fn muitos_caules_saem_do_chao() {

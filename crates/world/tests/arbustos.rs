@@ -231,9 +231,22 @@ fn caule_cortado_cai_e_os_outros_ficam() {
     }
 }
 
+/// O fogo pega e alastra. Que ele se apaga sozinho, quem confere é `o_fogo_da_copa_acaba`.
 #[test]
-fn copa_seca_pega_fogo_e_o_fogo_acaba() {
-    for e in especies() {
+fn copa_seca_pega_fogo_e_alastra() {
+    fogo(&[TreeSpecies::Samambaia], 10, false);
+}
+
+/// `EVENGIA_ARBUSTOS=Hibisco cargo test -p world --test arbustos o_fogo_da_copa -- --ignored --nocapture`
+#[test]
+#[ignore = "passa de dois minutos por espécie: cada passo com a copa em chamas leva dezenas de ms; comando acima"]
+fn o_fogo_da_copa_acaba() {
+    fogo(&especies(), 120, true);
+}
+
+/// Acende o meio da copa seca e espera até `limite_s`, ou até apagar.
+fn fogo(quais: &[TreeSpecies], limite_s: u32, apaga: bool) {
+    for &e in quais {
         let mut w = abrir(cena(Some(e), 0.1, 0.0));
         rodar(&mut w, 0.5);
         let folha = w.materiais.id("folha");
@@ -246,7 +259,9 @@ fn copa_seca_pega_fogo_e_o_fogo_acaba() {
         perto.sort_by(|&a, &b| (p.pos[a].distance(meio)).total_cmp(&p.pos[b].distance(meio)));
         perto.truncate(folhas.len().div_ceil(6));
         let mut ardeu = vec![false; p.pos.len()];
-        for passo in 0..120 * 60 {
+        let mut tempos: Vec<f64> = Vec::new();
+        let mut fim = limite_s;
+        for passo in 0..limite_s * 60 {
             if passo < 120 {
                 for &i in &perto {
                     if w.sim.particles.material[i] == folha {
@@ -255,23 +270,36 @@ fn copa_seca_pega_fogo_e_o_fogo_acaba() {
                     }
                 }
             }
+            let t = std::time::Instant::now();
             w.step();
+            tempos.push(t.elapsed().as_secs_f64() * 1000.0);
+            let mut acesas = 0;
             for &i in &folhas {
-                ardeu[i] |= w.sim.particles.flags[i].contains(ParticleFlags::BURNING);
+                let acesa = w.sim.particles.flags[i].contains(ParticleFlags::BURNING);
+                ardeu[i] |= acesa;
+                acesas += usize::from(acesa && w.sim.particles.is_alive(i as u32));
+            }
+            // a copa apagou: o que falta do prazo não muda mais nada
+            if passo > 240 && acesas == 0 {
+                fim = passo / 60;
+                break;
             }
         }
+        tempos.sort_by(f64::total_cmp);
         let n = folhas.iter().filter(|&&i| ardeu[i]).count() as f32 / folhas.len() as f32;
         let p = &w.sim.particles;
         let ainda = (folhas.iter())
             .filter(|&&i| p.is_alive(i as u32) && p.flags[i].contains(ParticleFlags::BURNING))
             .count();
         println!(
-            "RESUMO;fogo;{e:?};{} folhas;arderam {n:.2};acesas aos 120 s {ainda}",
-            folhas.len()
+            "RESUMO;fogo;{e:?};{} folhas;arderam {n:.2};acesas aos {fim} s {ainda};passo {:.1} ms, um em cem acima de {:.1} ms",
+            folhas.len(),
+            tempos[tempos.len() / 2],
+            tempos[tempos.len() * 99 / 100]
         );
         assert!(n > 0.6, "{e:?}: só {n} da copa ardeu");
         assert!(
-            ainda * 20 < folhas.len(),
+            !apaga || ainda * 20 < folhas.len(),
             "{e:?}: {ainda} folhas ainda acesas"
         );
     }
