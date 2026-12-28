@@ -253,11 +253,11 @@ pub(super) fn ferramentas(c: &Ctx) -> Vec<ToolDef> {
             "arvore_gerar",
             G,
             "Gerar árvore",
-            "Árvore procedural (tronco, galhos e folhas em partículas com casca/cerne) de uma espécie e idade.",
+            "Árvore ou arbusto procedural (galhos e folhas em partículas) de uma espécie e idade.",
             objeto(
                 props_comuns(
                     json!({
-                        "especie": { "type": "string", "enum": ["Carvalho", "Pinheiro", "Betula"], "description": "Padrão: Carvalho." },
+                        "especie": { "type": "string", "enum": ["Carvalho", "Pinheiro", "Betula", "Samambaia", "Azaleia", "Aveleira", "Lavanda", "Cotoneaster", "Buxo", "AlecrimDoCampo", "Hibisco", "Sabugueiro", "Bambu"], "description": "Padrão: Carvalho. De Samambaia em diante são arbustos." },
                         "idade_anos": { "type": "number", "minimum": 0.5, "description": "Padrão: 10." },
                         "seed": { "type": "integer", "minimum": 0 },
                         "folhas": { "type": "boolean", "description": "Padrão: true." },
