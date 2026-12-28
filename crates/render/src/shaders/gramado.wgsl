@@ -24,8 +24,8 @@ struct GOut {
     @location(1) normal: vec3<f32>,
     // cor já pronta e quanta luz atravessa
     @location(2) cor: vec4<f32>,
-    // x: -1..1 de uma beira à outra; y: 0 no pé, 1 na ponta; z: detalhe que cabe no pixel; w: sombra
-    @location(3) uv: vec4<f32>,
+    // x: -1..1 de uma beira à outra; y: 0 no pé, 1 na ponta; z: detalhe que cabe no pixel
+    @location(3) uv: vec3<f32>,
     // quanto a folha já é só a touceira
     @location(4) longe: f32,
     // o que muda devagar ao longo da folha é contado no vértice: luz do céu, reflexo dele, névoa (cor e quanto) e chuva
@@ -148,10 +148,8 @@ fn vs_grama(in: GIn) -> GOut {
     // deitada, mostra o verso claro a quem a vê de costas e o lado de baixo, escuro, a quem a vê de frente
     let de_costas = dot(deitada, normalize(in.pe.xz - olho.xz + vec2<f32>(1e-4, 0.0)));
     cor = cor * (1.0 + 0.55 * de_costas - 0.2 * quanto);
-    out.cor = vec4<f32>(cor, 1.0 - 0.55 * seca);
-    // a sombra também: são nove leituras, e atrás de uma folha há muitas outras no mesmo pixel
-    let sombra = shadow_factor(w, vec3<f32>(0.0, 1.0, 0.0));
-    out.uv = vec4<f32>(lado, t, 1.0 - smoothstep(0.12, 0.4, pixel / larga), sombra);
+    
+    out.uv = vec3<f32>(lado, t, 1.0 - smoothstep(0.12, 0.4, pixel / larga));
     out.world = w;
     let nv = out.normal;
     let molhada = molhado_em(w) * 0.42;
@@ -161,9 +159,29 @@ fn vs_grama(in: GIn) -> GOut {
     let borrado = luz_ambiente(r) * 0.6;
     let espelho = mix(sky_gradient(r), borrado, smoothstep(0.1, 0.8, m.roughness));
     out.reflexo = vec4<f32>(espelho * brdf_do_ambiente(m.f0, m.roughness, max(dot(nv, vista), 0.0)), molhada);
+    out.cor = vec4<f32>(cor, 1.0 - 0.55 * seca);
     out.nevoa = vec4<f32>(fog_color(safe_normalize(w - olho, vec3<f32>(0.0, 0.0, -1.0))), fog_amount(w));
     out.clip = frame.view_proj * vec4<f32>(w, 1.0);
     return out;
+}
+
+// Sombra do sol com uma leitura só, que a placa já suaviza: nove em cada folha de longe custariam mais que o resto dela.
+fn sombra_curta(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (frame.light_dir.w < 0.5) {
+        return 1.0;
+    }
+    let d = -(frame.view * vec4<f32>(p, 1.0)).z;
+    let total = i32(frame.grade.x);
+    var k = 0;
+    while (k < total - 1 && d > frame.cascata_fim[k]) {
+        k = k + 1;
+    }
+    let c = (frame.cascatas[k] * vec4<f32>(p + n * frame.cascata_normal[k], 1.0)).xyz;
+    let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    if (d > frame.cascata_fim[k] || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || c.z < 0.0 || c.z > 1.0) {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, k, c.z - frame.cascata_bias[k]);
 }
 
 @fragment
@@ -181,7 +199,13 @@ fn fs_grama(in: GOut) -> @location(0) vec4<f32> {
     
     // ao longe, a conta é a do terreno: a folha tem de ter a cor do chão que aparece entre elas
     let m = material_state(cor, mix(0.62, 0.8, in.longe), in.reflexo.a, 0.0, 0.0);
-    let sh = in.uv.w;
+    let cima = vec3<f32>(0.0, 1.0, 0.0);
+    var sh = 1.0;
+    if (in.longe < 0.95) {
+        sh = shadow_factor(in.world, cima);
+    } else {
+        sh = sombra_curta(in.world, cima);
+    }
     // a mesma conta de `shade`, com o céu já pronto
     let sol = frame.light_radiance.rgb * sh;
     var col = m.albedo * (max(dot(n, l), 0.0) * sol + in.ceu) + in.reflexo.rgb
