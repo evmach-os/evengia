@@ -49,6 +49,11 @@ impl ParticleFlags {
     /// Fica no `Sim` em que está: os níveis de detalhe não a recolhem (a água de um rio em volta do jogador e o que
     /// ela leva). Quem a pôs é que a tira.
     pub const MANTIDA: Self = Self(1 << 9);
+    /// É de um corpo rígido em que algo rápido bateu há pouco: por quantos passos ele ainda acompanha os subpassos da
+    /// batida (4 bits) e quantos são, de 4 em 4 (4 bits). Quem põe, gasta e tira é o solver.
+    pub const BATIDA: Self = Self(0xFF << Self::BATIDA_EM);
+    /// Primeiro bit de [`Self::BATIDA`].
+    pub const BATIDA_EM: u32 = 10;
     /// Foi posta onde está (criada, editada, região despertada), e não chegou lá andando: se estiver dentro de um
     /// colisor parado, sair dele não lhe dá velocidade. Daqui para cima, os subpassos que ainda faltam para a marca
     /// acabar (1 s); com todos os bits ligados, o solver ainda não conferiu se ela está dentro de algum.
@@ -60,7 +65,8 @@ impl ParticleFlags {
     pub const SAINDO: u32 = 20;
 
     /// Foi posta dentro de outro corpo sólido e ainda não saiu: os dois se afastam devagar, em vez de a sobreposição
-    /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela.
+    /// virar velocidade. Só existe junto com [`Self::POSTA`] e acaba com ela. A peça que se parte de um corpo rígido
+    /// nasce com as duas marcas inteiras, e o prazo só começa quando ela sai de dentro das outras dele.
     pub const ENTRE: Self = Self(1 << 18);
 
     /// Tem todos os bits de `other`.

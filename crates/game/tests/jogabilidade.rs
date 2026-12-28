@@ -94,6 +94,7 @@ fn golpe_acerta_uma_vez_e_so_na_janela() {
     assert_eq!(conta(&cedo, "combat.hit"), 0);
     let ev = correr(&mut w, 0.6);
     assert_eq!(conta(&ev, "combat.hit"), 1);
+    assert_eq!(conta(&ev, "combat.toque"), 0);
     assert_eq!(vida(&w, "alvo"), 25.0);
     // o respingo sai para trás de quem levou: o evento diz por onde o golpe veio
     let (h, x) = (w.entity_position("heroi"), w.entity_position("alvo"));
@@ -115,6 +116,11 @@ fn golpe_nao_acerta_atras_nem_atraves_de_parede() {
     let ev = correr(&mut w, 0.6);
     assert_eq!(conta(&ev, "combat.hit"), 0);
     assert_eq!(vida(&w, "costas"), 50.0);
+    // a parede avisa uma vez, na face virada para quem golpeou
+    let toques: Vec<_> = ev.iter().filter(|e| e.tipo == "combat.toque").collect();
+    assert_eq!(toques.len(), 1);
+    let ponto = toques[0].dados["ponto"].as_vec3().expect("ponto");
+    assert!((ponto.z - 0.70).abs() < 0.03, "{ponto}");
 }
 
 #[test]

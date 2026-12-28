@@ -988,8 +988,9 @@ fn build_terrain(
     if ctx.so_colisores {
         return Ok(());
     }
-    if let Some(r) = &spec.regiao_ativa {
-        let mut solo = terreno.soil_particles(r, espacamento);
+    if spec.regiao_ativa.is_some() {
+        spec.espacamento_solo = espacamento;
+        let mut solo = spec.soil(&terreno);
         if let Some(c) = ctx.composites {
             apply_composites(&mut solo, c);
         }
@@ -1595,7 +1596,9 @@ pub const RIO_CORRENTE: &str = "corrente";
 /// `profundidade_max`), trechos de rio (`pontos`, `larguras`, `profundidade`) e caixas
 /// (`meia`), cheios de partículas líquidas do fundo (o que estiver embaixo: terreno, colisores)
 /// até a superfície. `espacamento` (padrão 0,25 m) cresce sozinho se passar de
-/// `max_particulas` (padrão 20 000); só o que estiver dentro dos limites da simulação.
+/// `max_particulas` (padrão 20 000); só o que estiver dentro dos limites da simulação. Com `nivelada`,
+/// as camadas são contadas da superfície para baixo, iguais em todas as colunas, e nenhuma partícula nasce
+/// dentro do barranco; depois a água assenta à parte, sobre o terreno, e abre parada.
 fn build_water(
     ctx: &mut BuildContext,
     e: &SceneEntity,
@@ -1635,11 +1638,22 @@ fn build_water(
         }
         s *= (n as f32 / maximo as f32).cbrt().max(1.05);
     }
+    let nivelada = params.get("nivelada").and_then(Value::as_bool) == Some(true);
     let mut asset = ParticleAsset::new(&e.id);
     let mi = asset.material_index(&material);
     let mut n = 0usize;
     'colunas: for (x, z, y0, y1) in colunas {
-        let camadas = ((y1 - y0) / s).round().max(1.0) as usize;
+        let camadas = if nivelada {
+            ((y1 - y0) / s + 1e-3) as usize
+        } else {
+            ((y1 - y0) / s).round().max(1.0) as usize
+        };
+        // da superfície para baixo, a camada de baixo sobe com o que não completa um espaçamento
+        let y0 = if nivelada {
+            y1 - camadas as f32 * s
+        } else {
+            y0
+        };
         for k in 0..camadas {
             if n >= maximo {
                 break 'colunas;
@@ -1654,6 +1668,19 @@ fn build_water(
             });
             n += 1;
         }
+    }
+    if nivelada {
+        asset.particles.retain(|p| {
+            let anel = |d: f32| {
+                let queda = s * 0.5 - (s * s * 0.25 - d * d).sqrt();
+                (0..8).any(|k| {
+                    let (sen, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                    chao(p.pos.x + d * cos, p.pos.z + d * sen) - queda > p.pos.y - s * 0.5 + 1e-3
+                })
+            };
+            plano.is_some() || !(1..=4).any(|k| anel(s * 0.12 * k as f32))
+        });
+        crate::assento::assentar_agua(ctx.sim, ctx.registry, &mut asset);
     }
     let corpo = ctx.corpo;
     ctx.corpo = BodyId::NONE;
@@ -1878,7 +1905,9 @@ pub fn load_materials(
 }
 
 /// Pinta material nas partículas sólidas dentro da região de uma entidade `PinturaMaterial`
-/// (inclusive o solo granular do terreno). Devolve quantas mudaram.
+/// (inclusive o solo granular do terreno). Sem `apenas`, pinta só material solto: a estrada e o leito do rio são do
+/// chão, e a casa, a ponte ou a árvore em cima deles continua do que é feita. Com `apenas`, quem autorou escolheu o
+/// que muda, e vale para tudo. Devolve quantas mudaram.
 pub fn apply_painting(
     sim: &mut Sim,
     reg: &MaterialRegistry,
@@ -1914,7 +1943,11 @@ pub fn apply_painting(
         if !caixa.contains(p) && sim.config.dim == Dim::D3 {
             continue;
         }
-        if filtro.is_some_and(|f| sim.particles.material[k] != f) {
+        let muda = match filtro {
+            Some(f) => sim.particles.material[k] == f,
+            None => !sim.particles.body[k].is_some(),
+        };
+        if !muda {
             continue;
         }
         let p_teste = if sim.config.dim == Dim::D2 {

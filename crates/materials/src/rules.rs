@@ -80,6 +80,46 @@ impl RuleSet {
         }
     }
 
+    /// Troca a fumaça das regras `Burn` pela que cada material diz ([`crate::ChamaDef::fumaca`]). A regra de vários
+    /// materiais ganha uma cópia só para ele, chamada `regra:material`.
+    pub fn fumaca_dos_materiais<'a>(
+        &mut self,
+        materiais: impl Iterator<Item = &'a crate::MaterialDef>,
+    ) {
+        for (d, f) in materiais.filter_map(|d| Some((d, d.chama.fumaca.as_ref()?))) {
+            let mut k = 0;
+            while k < self.rules.len() {
+                let r = &mut self.rules[k];
+                let queima = r.then.iter().any(|a| matches!(a, Action::Burn { .. }));
+                k += 1;
+                if !queima || !r.materials.contains(&d.name) {
+                    continue;
+                }
+                let mut dele = r.clone();
+                for a in &mut dele.then {
+                    if let Action::Burn {
+                        smoke,
+                        smoke_fraction,
+                        ..
+                    } = a
+                    {
+                        *smoke = (f.quanta > 0.0).then(|| f.material.clone());
+                        *smoke_fraction = f.quanta;
+                    }
+                }
+                if r.materials.len() == 1 {
+                    *r = dele;
+                    continue;
+                }
+                r.materials.retain(|m| *m != d.name);
+                dele.name = format!("{}:{}", r.name, d.name);
+                dele.materials = vec![d.name.clone()];
+                self.rules.insert(k, dele);
+                k += 1;
+            }
+        }
+    }
+
     /// Regra pelo nome.
     pub fn get(&self, name: &str) -> Option<&RuleDef> {
         self.rules.iter().find(|r| r.name == name)
@@ -389,6 +429,9 @@ pub enum Action {
         /// Calor latente de vaporização, J/kg.
         #[serde(default = "d_latent_vap")]
         latent_heat: f32,
+        /// Soma ao calor latente, J/kg por unidade de umidade: a folha viva tem mais água que a guardada.
+        #[serde(default)]
+        latent_per_moisture: f32,
         /// Material emitido com a água evaporada (`None` = vira umidade do ar).
         #[serde(default)]
         emit: Option<String>,
@@ -832,13 +875,19 @@ pub fn check_rules(
                 }
                 Action::DryByHeat {
                     latent_heat,
+                    latent_per_moisture,
                     particle_mass,
                     ..
                 } => {
-                    if *latent_heat <= 0.0 || *particle_mass <= 0.0 {
+                    if *latent_heat <= 0.0
+                        || *particle_mass <= 0.0
+                        || !latent_per_moisture.is_finite()
+                        || *latent_per_moisture < 0.0
+                    {
                         push(
                             Severity::Error,
-                            "calor latente e massa emitida devem ser > 0".to_string(),
+                            "calor latente e massa emitida devem ser > 0, e o por umidade, >= 0"
+                                .to_string(),
                         );
                     }
                 }

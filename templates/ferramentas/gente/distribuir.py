@@ -20,7 +20,7 @@ USO = {
     "exemplos/mundo-aberto": ["visitante", "aldeao", "alde", "idoso", "tecela"],
     "exemplos/fase-2d": ["lia", "tome", "nina"],
     "exemplos/humano": ["joao"],
-    "exemplos/eras": ["visitante"],
+    "exemplos/eras": ["visitante", "aldeao", "alde", "davi"],
 }
 # projeto: {arquivo do jogo: pessoa}
 JOGOS = {

@@ -5,8 +5,8 @@ mod comum;
 
 use comum::{Pasta, bloco, mundo};
 use glam::Vec3;
-use sim_core::{Aabb, Dim, Motor};
-use world::{Scene, World, WorldOptions};
+use sim_core::{Aabb, Dim, Motor, ParticleFlags};
+use world::{EntityKind, Scene, Value, World, WorldOptions};
 
 /// Blocos espalhados num corredor de 200 m, com regiões pequenas: o foco que anda provoca subidas,
 /// descidas, disco e construção.
@@ -155,12 +155,23 @@ fn save_sem_as_posicoes_originais_ainda_abre() {
         .map(|(c, r)| (c, r.originais.clone()))
         .collect();
     assert!(originais.values().any(|o| !o.is_empty()));
-    // a versão 5 é a 6 sem o que vem depois das originais (voltas e avanço), e a 4 é a 5 sem elas
+    // a versão 5 é a 7 sem o que vem depois das originais (voltas, avanço e regiões que esperam), e a 4 é a 5 sem elas
     let blob = s.dados.extensoes.get_mut("lod").expect("blob dos níveis");
     let fim = postcard::to_allocvec(&originais).expect("originais");
     let onde = blob.windows(fim.len()).rposition(|x| x == fim);
     let onde = onde.expect("originais no blob");
-    assert!(blob[0] == 6);
+    assert!(blob[0] == 7);
+    // a 6 não tem só o último item, aqui um mapa vazio (um byte)
+    let mut da_6 = s.clone();
+    let b = da_6
+        .dados
+        .extensoes
+        .get_mut("lod")
+        .expect("blob dos níveis");
+    assert_eq!(b.pop(), Some(0));
+    b[0] = 6;
+    com_agua().restore(&da_6).expect("restaurar a versão 6");
+    let blob = s.dados.extensoes.get_mut("lod").expect("blob dos níveis");
     blob.truncate(onde + fim.len());
     blob[0] = 5;
     let mut da_5 = com_agua();
@@ -433,4 +444,88 @@ fn camera_parada_ou_andando_nao_acorda_quem_dorme() {
     w.move_entity("monte", t).expect("mover");
     w.step();
     assert!(w.sim.total_dormindo() < dormindo);
+}
+
+/// Blocos de madeira em chamas em mais de oito regiões: com o jogador longe, oito esperam no nível ativo e as outras
+/// queimam no `Sim` reduzido. Nenhum para de queimar, e na volta cada um perdeu perto da massa que perderia com o
+/// jogador ao lado.
+#[test]
+fn fogo_em_regioes_demais_segue_no_nivel_reduzido() {
+    const N: usize = 12;
+    let onde = |k: usize| 16.0 * k as f32 + 8.0;
+    let massa = |w: &World, k: usize| -> (f32, usize) {
+        let corpo = w.entities[&format!("m{k}")].corpo;
+        let l = w.lod_extension().expect("níveis");
+        let sims = std::iter::once(&w.sim).chain(l.reduced_regions().map(|(_, r)| &r.sim));
+        let (mut m, mut acesas) = (0.0, 0);
+        for s in sims {
+            let p = &s.particles;
+            for i in p
+                .alive()
+                .map(|i| i as usize)
+                .filter(|&i| p.body[i] == corpo)
+            {
+                m += 1.0 / p.inv_mass[i].max(1e-6);
+                acesas += usize::from(p.flags[i].contains(ParticleFlags::BURNING));
+            }
+        }
+        (m, acesas)
+    };
+    let queimar = |longe: bool| {
+        let pasta = Pasta::nova(if longe { "fogo-longe" } else { "fogo-perto" });
+        let mut c = corredor();
+        c.entidades.retain(|e| e.id == "chao");
+        for k in 0..N {
+            let mut e = bloco(&format!("m{k}"), "madeira", 0.4).at(Vec3::new(onde(k), 0.2, 5.0));
+            e.tags.push("importante".into());
+            if let EntityKind::Gerador { params, .. } = &mut e.kind {
+                (params.set_path("ligado", Some(Value::Bool(true)))).expect("ligado");
+            }
+            c.entidades.push(e);
+        }
+        let mut w: World = World::from_scene(c, opcoes(Some(&pasta))).expect("mundo");
+        w.sim.definir_motor(Motor::Cpu);
+        let andar = |w: &mut World, perto: bool, passos: u32| {
+            for _ in 0..passos {
+                for k in 0..N {
+                    let x = if perto { onde(k) } else { 1000.0 };
+                    w.lod_set_focus(&format!("f{k}"), Vec3::new(x, 1.0, 0.0));
+                }
+                w.step();
+            }
+        };
+        andar(&mut w, true, 30);
+        for k in 0..N {
+            for i in w.entities[&format!("m{k}")].particulas.clone() {
+                w.sim.particles.temperature[i as usize] = 700.0;
+                w.sim.wake(i);
+            }
+        }
+        andar(&mut w, true, 60);
+        let saida: Vec<_> = (0..N).map(|k| massa(&w, k)).collect();
+        andar(&mut w, !longe, 60);
+        let reduzidas = (w.lod_extension().expect("níveis").reduced_regions()).count();
+        let meio: Vec<_> = (0..N).map(|k| massa(&w, k)).collect();
+        andar(&mut w, !longe, 540);
+        andar(&mut w, true, 60);
+        let fim: Vec<_> = (0..N).map(|k| massa(&w, k)).collect();
+        (saida, meio, fim, reduzidas)
+    };
+    let (saida, _, perto, _) = queimar(false);
+    let (_, meio, longe, reduzidas) = queimar(true);
+    println!(
+        "ao sair {saida:?}\nno meio {meio:?}, {reduzidas} reduzidas\nperto {perto:?}\nlonge {longe:?}"
+    );
+    assert!(reduzidas > 0, "todas esperaram no nível ativo");
+    for k in 0..N {
+        assert!(
+            saida[k].1 > 0 && meio[k].1 > 0,
+            "bloco {k} parou de queimar"
+        );
+        let (a, b) = (saida[k].0 - perto[k].0, saida[k].0 - longe[k].0);
+        assert!(
+            a > 0.0 && (a - b).abs() < 0.25 * a,
+            "bloco {k}: {a} kg perto, {b} kg longe"
+        );
+    }
 }

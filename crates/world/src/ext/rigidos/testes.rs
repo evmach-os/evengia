@@ -485,7 +485,7 @@ fn snapshot_continua_igual_e_execucoes_repetem() {
     assert_eq!(z.state_hash(), x.state_hash(), "o snapshot divergiu");
 }
 
-fn carro_de_teste() -> SceneEntity {
+pub(super) fn carro_de_teste() -> SceneEntity {
     let roda = |x: f32, z: f32| RodaDef {
         no: None,
         posicao: Vec3::new(x, -0.1, z),
@@ -2646,9 +2646,16 @@ fn areia_lancada_leva_menos_quem_pesa_mais() {
     // eles que a caixa leve anda
     const FOLGA: f32 = 1.05;
     let mut mais_leve = f32::MAX;
-    for massa in [5.0f32, 10.0, 20.0, 50.0, 250.0] {
+    for (motor, massa) in motores()
+        .into_iter()
+        .flat_map(|m| [5.0f32, 10.0, 20.0, 50.0, 250.0].map(|kg| (m, kg)))
+    {
+        if massa == 5.0 {
+            mais_leve = f32::MAX;
+        }
         let c = caixa_de("caixa", 0.25, Vec3::splat(0.5), massa);
         let mut w = mundo(Dim::D3, vec![chao(), c]);
+        w.sim.definir_motor(motor);
         encher(&mut w, "areia", Vec3::new(-2.7, 0.4, -0.3), [8, 4, 4], 0.1);
         w.sim.particles.vel.fill(Vec3::new(8.0, 1.0, 0.0));
         let p = &w.sim.particles;
@@ -2662,9 +2669,10 @@ fn areia_lancada_leva_menos_quem_pesa_mais() {
             rapida = rapida.max((q - x) * 60.0);
             x = q;
         }
+        println!("{motor:?} {massa} kg: {rapida:.2} m/s, teto {teto:.2}");
         assert!(
             rapida < 9.0 && rapida < teto * FOLGA,
-            "{massa} kg: saiu a {rapida} m/s, o movimento da areia dá {teto}"
+            "{motor:?} {massa} kg: saiu a {rapida} m/s, o movimento da areia dá {teto}"
         );
         // abaixo de 20 kg os tetos diferem menos que a folga
         let limite = if massa < 20.0 {
@@ -2674,7 +2682,7 @@ fn areia_lancada_leva_menos_quem_pesa_mais() {
         };
         assert!(
             rapida < limite,
-            "{massa} kg: saiu a {rapida} m/s, a mais leve a {mais_leve}"
+            "{motor:?} {massa} kg: saiu a {rapida} m/s, a mais leve a {mais_leve}"
         );
         mais_leve = rapida;
     }
@@ -2932,4 +2940,116 @@ fn quina_no_caminho_nao_e_lancada() {
             }
         }
     }
+}
+
+/// A CPU e, se houver, a placa.
+fn motores() -> Vec<sim_core::Motor> {
+    let mut v = vec![sim_core::Motor::Cpu];
+    if sim_core::gpu::enable_shared(true).is_ok() {
+        v.push(sim_core::Motor::Gpu);
+    }
+    v
+}
+
+/// O cocho cheio de `carga` cai no chão ou na areia, com ela um pouco fora do centro (`desvios`), na CPU e na placa:
+/// para cada pouso, o que se viu, se a energia cresceu, e se algo subiu mais depressa do que caía, ou acima do teto, ou
+/// ficou fora.
+///
+/// O teto é de energia: sem ganhar nada, ninguém no fundo tem mais do que tinha a mais rica delas logo antes do choque,
+/// contando a queda e a altura dela sobre a mais baixa. Um jato no meio passa da velocidade da queda, mas não disso.
+fn pousos_do_cocho(carga: &str, desvios: &[f32]) -> Vec<(String, bool, bool)> {
+    const N: usize = 125;
+    let mut casos = Vec::new();
+    for motor in motores() {
+        for (&d, na_areia) in desvios.iter().flat_map(|d| [(d, false), (d, true)]) {
+            let mut w = mundo_do_cocho(-0.45, 2.0, vec![chao()], true);
+            w.sim.definir_motor(motor);
+            encher(
+                &mut w,
+                carga,
+                Vec3::new(-0.4 + d, 2.25, -0.4 - d),
+                [5, 5, 5],
+                0.1,
+            );
+            if na_areia {
+                encher(&mut w, "areia", Vec3::new(-0.7, 0.1, -0.7), [8, 3, 8], 0.1);
+            }
+            // por kg, com a altura contada do chão
+            let energia = |w: &World| {
+                let p = &w.sim.particles;
+                let e = |i: usize| 0.5 * p.vel[i].length_squared() + 9.81 * p.pos[i].y;
+                (0..N).map(e).sum::<f32>() / N as f32
+            };
+            let (mut y, mut cai, mut bateu) = (2.0f32, 0.0f32, false);
+            let (mut antes, mut depois, mut choque, mut sobe) =
+                (energia(&w), 0.0f32, 0.0f32, 0.0f32);
+            let rica = |w: &World| {
+                let p = &w.sim.particles;
+                let fundo = p.pos[..N].iter().map(|x| x.y).fold(f32::MAX, f32::min);
+                let v2 = |i: usize| p.vel[i].length_squared() + 2.0 * 9.81 * (p.pos[i].y - fundo);
+                (0..N).map(v2).fold(0.0, f32::max).sqrt()
+            };
+            let mut teto = 0.0f32;
+            for _ in 0..600 {
+                let (e, t) = (energia(&w), rica(&w));
+                w.step();
+                let agora = pos(&w, "cocho").y;
+                let v = (agora - y) * 60.0;
+                if !bateu && v > cai + 1.0 {
+                    (bateu, antes, teto) = (true, e, t);
+                }
+                (y, cai) = (agora, cai.min(v));
+                let vy = || w.sim.particles.vel[..N].iter().map(|v| v.y);
+                if bateu {
+                    depois = depois.max(energia(&w));
+                    sobe = vy().fold(sobe, f32::max);
+                } else {
+                    choque = vy().fold(choque, |a, v| a.max(-v));
+                }
+            }
+            let c = pos(&w, "cocho");
+            let fora = (0..N)
+                .map(|i| w.sim.particles.pos[i] - c)
+                .filter(|q| q.x.abs().max(q.z.abs()) > 0.7 || q.y < 0.0)
+                .count();
+            let caso = format!(
+                "{motor:?}, {carga} a {d} m, na areia {na_areia}: caía a {choque:.2}, sobe a {sobe:.2} m/s (teto {teto:.2}); {antes:.1} -> {depois:.1} J/kg; {fora} fora"
+            );
+            println!("{caso}");
+            let ganhou = !bateu || depois > 1.01 * antes;
+            casos.push((caso, ganhou, sobe > choque || sobe > teto || fora > 0));
+        }
+    }
+    casos
+}
+
+/// Quatro lugares da carga no cocho, m.
+const DESVIOS: [f32; 4] = [0.0, 0.013, 0.027, 0.041];
+
+/// O cocho cheio de areia pousa com ela: o choque só tira energia, nenhum grão sobe mais depressa do que caía e nenhum
+/// fica para fora. Desfazer a sobreposição do pouso já lançou grãos a 22 m/s.
+#[test]
+fn carga_do_cocho_nao_sai_lancada_no_pouso() {
+    let mut casos = pousos_do_cocho("areia", &DESVIOS);
+    casos.retain(|c| c.1 || c.2);
+    assert!(casos.is_empty(), "{casos:#?}");
+}
+
+/// Com água, o pouso também não cria energia. Já a lançou a 22 m/s.
+#[test]
+fn agua_do_cocho_nao_ganha_energia_no_pouso() {
+    let mut casos = pousos_do_cocho("agua", &DESVIOS);
+    casos.retain(|c| c.1);
+    assert!(casos.is_empty(), "{casos:#?}");
+}
+
+/// O critério inteiro da areia, com água. Hoje ela sobe a até 6,9 m/s, em 6 dos 16 pousos mais depressa do que caía e num
+/// deles (na placa) acima do teto de energia, 6,9 contra 6,4, e de 3 a 13 das 125 gotas ficam fora. Com o cocho fixo e a
+/// água chegando à mesma velocidade, na CPU, ficam de 0 a 2.
+#[test]
+#[ignore = "defeito conhecido: a água do cocho que pousa ainda respinga para fora"]
+fn agua_do_cocho_nao_respinga_no_pouso() {
+    let mut casos = pousos_do_cocho("agua", &DESVIOS);
+    casos.retain(|c| c.1 || c.2);
+    assert!(casos.is_empty(), "{casos:#?}");
 }

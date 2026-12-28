@@ -59,6 +59,53 @@ fn republicar_o_mesmo_passo_mantem_o_anterior() {
     assert!(depois.atual.entidade("novo").is_some());
 }
 
+/// O calor publicado de quem arde é o que as transições soltaram, e publicar não muda a simulação.
+#[test]
+fn chamas_do_quadro_somam_o_calor_solto() {
+    let arder = |publica: bool| {
+        let mut c = cena();
+        c.entidades
+            .push(bloco("lenha", "madeira", 0.4).at(Vec3::new(3.0, 0.3, 0.0)));
+        let mut w = mundo(c);
+        let madeira = w.materiais.id("madeira");
+        for i in 0..w.sim.particles.len() {
+            if w.sim.particles.material[i] == madeira {
+                w.sim.wake(i as u32);
+                w.sim.particles.temperature[i] = 700.0;
+            }
+        }
+        let calor = |w: &world::World| {
+            w.extension::<world::ext::materiais::MaterialsExtension>()
+                .expect("materiais")
+                .stats()
+                .1
+                .heat_released_j
+        };
+        let mut p = Publicador::new();
+        // dois passos: o primeiro acende, o segundo dá a base da medida
+        for _ in 0..2 {
+            w.step();
+            p.publicar(&w, tocando(0.0, 0.0), None);
+        }
+        let (antes, mut soma) = (calor(&w), 0f64);
+        for _ in 0..60 {
+            w.step();
+            if publica {
+                p.publicar(&w, tocando(0.0, 0.0), None);
+                let q = p.vitrine().par().atual.clone();
+                soma += (q.particulas.chamas.iter())
+                    .map(|c| f64::from(c.1 * q.dt))
+                    .sum::<f64>();
+            }
+        }
+        (soma, calor(&w) - antes, w.sim.particles.pos.clone())
+    };
+    let (soma, solto, pos) = arder(true);
+    assert!(solto > 1.0e4, "nada ardeu: {solto} J");
+    assert!((soma / solto - 1.0).abs() < 0.03, "{soma} J de {solto} J");
+    assert_eq!(pos, arder(false).2);
+}
+
 #[test]
 fn salto_nao_interpola() {
     let mut w = mundo(cena());

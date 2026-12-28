@@ -54,18 +54,37 @@ fn entre_corpos(i: u32, j: u32, ki: u32, kj: u32) -> bool {
     return ((ki | kj) & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u && (pd[i].body != pd[j].body || pd[i].body == 0u);
 }
 
-// o par já começou o subpasso sobreposto
-fn ja_sobrepostos(i: u32, j: u32) -> bool {
+// o par já começou o subpasso sobreposto em mais que `parte` do raio menor
+fn sobrepostos(i: u32, j: u32, parte: f32) -> bool {
     let a = pd[i].radius;
     let b = pd[j].radius;
-    return a + b - distance(prev[i].xyz, prev[j].xyz) > SAIU * min(a, b);
+    return a + b - distance(prev[i].xyz, prev[j].xyz) > parte * min(a, b);
+}
+
+fn ja_sobrepostos(i: u32, j: u32) -> bool {
+    return sobrepostos(i, j, SAIU);
+}
+
+// o par é de sólidos do mesmo corpo
+fn do_mesmo_corpo(i: u32, j: u32, ki: u32, kj: u32) -> bool {
+    return ((ki | kj) & (K_LIQUID | K_GAS | K_GRANULAR)) == 0u && pd[i].body == pd[j].body && pd[i].body != 0u;
+}
+
+fn mesmo_grupo(i: u32, j: u32) -> bool {
+    return group_of[i] != NONE_U && group_of[i] == group_of[j];
 }
 
 // um dos dois foi posto dentro do outro; batida não conta
 fn postos_dentro(i: u32, j: u32, ki: u32, kj: u32) -> bool {
-    if (!entre_corpos(i, j, ki, kj)) { return false; }
     let a = pd[i].flags;
     let b = pd[j].flags;
+    if (!entre_corpos(i, j, ki, kj)) {
+        if (!do_mesmo_corpo(i, j, ki, kj)) { return false; }
+        if (mesmo_grupo(i, j)) {
+            return (pd[i].solta & pd[j].solta & 2u) != 0u && sobrepostos(i, j, PECA_DENTRO);
+        }
+        return ((a | b) & F_ENTRE) != 0u && ja_sobrepostos(i, j);
+    }
     if (((a | b) & F_ENTRE) != 0u) { return true; }
     return ((a & F_POSTA) == F_POSTA || (b & F_POSTA) == F_POSTA) && ja_sobrepostos(i, j);
 }
@@ -108,11 +127,16 @@ fn k_contact_delta(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_w
         // numa poça as vizinhas não se encostam: a que escorre acorda até onde a lista alcança
         let toca = select(1.0 + 2.0 * CONTACT_SLOP, INTERACTION_FACTOR, (ki & kj & K_LIQUID) != 0u);
         if ((kj & K_SLEEP) != 0u && dist < rsum * toca) {
-            let bate = -dot(vel[i].xyz, n) > P.ambient.w;
-            let afunda = pk == PAIR_CONTACT && rsum - dist > WAKE_PENETRATION * min(ri, rj);
+            let depressa = -dot(vel[i].xyz, n) > P.ambient.w;
+            // grão, pedra ou gota que bate numa estrutura: quem decide é o impulso, na CPU (sono.rs)
+            let solta = solta_em_ligada(i, j);
+            let bate = depressa && !solta;
+            let afunda = pk == PAIR_CONTACT && !(solta && depressa)
+                && rsum - dist > WAKE_PENETRATION * min(ri, rj);
             // o apoio de quem dorme em cima está saindo do lugar
             // (num líquido, qualquer vizinha que escorre abre espaço)
-            let apoio = (dot(n, P.gravity.xyz) > 0.3 * length(P.gravity.xyz) || (kj & K_LIQUID) != 0u)
+            let pinga = solta && (ki & K_LIQUID) != 0u && density[i] < 1.0 - LIQUID_SURFACE_DENSITY;
+            let apoio = !pinga && (dot(n, P.gravity.xyz) > 0.3 * length(P.gravity.xyz) || (kj & K_LIQUID) != 0u)
                 && length(vel[i].xyz) > 2.0 * P.fluid.w;
             if (bate || afunda || apoio) { atomicStore(&wake[j], 1u); }
             // a água que dorme só responde no passo seguinte (solver/contact.rs)

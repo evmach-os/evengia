@@ -498,6 +498,9 @@ fn repor_marcas(
     } else {
         r.completar_marcas(biblioteca);
     }
+    r.completar_chama(biblioteca);
+    r.completar_queima(biblioteca);
+    r.completar_respingo(biblioteca);
     Ok(())
 }
 
@@ -1032,7 +1035,7 @@ impl<G: SceneGame> World<G> {
             .collect()
     }
 
-    fn gerador_de_forma(
+    pub(crate) fn gerador_de_forma(
         &self,
         def: &SceneEntity,
     ) -> impl FnOnce() -> Option<FormaPronta> + Send + 'static {
@@ -1679,6 +1682,12 @@ impl<G: SceneGame> World<G> {
         for f in &e.filhos {
             let tf = self.live_pose(f).unwrap_or_default();
             let (s, r, t) = (*delta * tf.matrix()).to_scale_rotation_translation();
+            // só andar não muda o tamanho: o arredondamento da conta mandava refazer a peça, que perdia a velocidade
+            let s = if s.abs_diff_eq(tf.scale, 1e-5 * tf.scale.abs().max_element()) {
+                tf.scale
+            } else {
+                s
+            };
             self.apply_delta(
                 f,
                 delta,
@@ -2074,6 +2083,13 @@ impl<G: SceneGame> World<G> {
         for s in &self.sim.events {
             let mut ev = WorldEvent::new(s.kind(), "sim", "");
             ev.dados.insert("pos".into(), Value::Vec3(s.pos()));
+            if let sim_core::SimEvent::Splash {
+                speed, material, ..
+            } = s
+            {
+                let nome = self.materiais.name(*material);
+                ev = ev.with("velocidade", *speed).with("material", nome);
+            }
             ev.fisica = Some(s.clone());
             eventos.push(ev);
         }

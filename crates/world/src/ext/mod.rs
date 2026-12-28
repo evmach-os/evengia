@@ -14,6 +14,7 @@
 //!   com malha ou sprite.
 //! - [`lod`] (`"lod"`): níveis de detalhe (`sim-lod`): regiões ativas, reduzidas e agregadas
 //!   pelos focos (câmera ativa, jogador), população, streaming em disco e eras.
+//! - [`passagens`] (`"passagens"`, junto do `lod`): a ponte que dorme longe do jogador continua servindo de chão.
 //!
 //! Todo estado que muda a simulação vai no snapshot (`save_state`/`load_state`) e no hash do
 //! mundo; o que é só de execução (observadores de arquivo, caches) é refeito ao abrir.
@@ -23,6 +24,7 @@ pub mod corpos;
 pub mod lod;
 pub mod mata;
 pub mod materiais;
+pub mod passagens;
 pub mod repouso;
 pub mod rigidos;
 pub mod rio;
@@ -121,6 +123,8 @@ pub(crate) fn default_extensions<G: SceneGame>(
     }
     if quais.lod {
         v.push(Box::new(lod::LodExtension::new(lod.clone(), raiz)));
+        // depois do `lod`, que diz quem dorme
+        v.push(Box::new(passagens::PassagensExtension::new()));
     }
     if quais.repouso {
         v.push(Box::new(repouso::RepousoExtension::new()));

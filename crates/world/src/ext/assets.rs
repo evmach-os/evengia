@@ -333,7 +333,10 @@ impl<G: SceneGame> WorldExtension<G> for AssetsExtension {
             },
             None => (None, None),
         };
-        let r = if let Some((mut b, set)) = separado {
+        let r = if let Some((mut b, mut set)) = separado {
+            if super::passagens::e_passagem(e) {
+                super::passagens::fincar(&mut set, &world.sim);
+            }
             let assentadas: Vec<glam::Vec3> = set.particles.iter().map(|p| p.pos).collect();
             let ids = world.receber_conjunto(set);
             for peca in &mut b.pecas {
@@ -527,6 +530,15 @@ impl<G: SceneGame> WorldExtension<G> for AssetsExtension {
     }
 }
 
+/// A partícula `i` de um ponto que estava em `antes` continua sendo a dele: viva, do mesmo corpo e perto de onde estava
+/// (um índice reaproveitado por outra partícula da entidade aparece em outro lugar).
+fn mesma_particula(p: &Particles, i: u32, corpo: BodyId, antes: glam::Vec3, dt: f32) -> bool {
+    let k = i as usize;
+    let perto =
+        (p.pos[k] - antes).length() <= 2.0 * p.vel[k].length() * dt + 0.5 * p.radius[k] + 1e-4;
+    p.is_alive(i) && (!corpo.is_some() || p.body[k] == corpo) && perto
+}
+
 /// Confere o mapa peça → partículas de cada construção: atualiza a última posição dos pontos
 /// vivos, marca como perdidos os que morreram ou mudaram de dono e religa, pela última posição
 /// conhecida, as partículas da entidade que apareceram com índices novos (níveis de detalhe).
@@ -628,13 +640,8 @@ fn manter_construcao(
                 perdidas = true;
                 continue;
             }
-            let k_i = *i as usize;
-            // mesma partícula: viva, do mesmo corpo e perto de onde estava (um índice
-            // reaproveitado por outra partícula da entidade aparece em outro lugar)
-            let perto = (p.pos[k_i] - peca.ultimas[k]).length()
-                <= 2.0 * p.vel[k_i].length() * dt + 0.5 * p.radius[k_i] + 1e-4;
-            if p.is_alive(*i) && (!corpo.is_some() || p.body[k_i] == corpo) && perto {
-                peca.ultimas[k] = p.pos[k_i];
+            if mesma_particula(p, *i, corpo, peca.ultimas[k], dt) {
+                peca.ultimas[k] = p.pos[*i as usize];
                 ligadas += 1;
             } else {
                 *i = u32::MAX;
@@ -713,6 +720,40 @@ fn manter_construcao(
 }
 
 impl<G: SceneGame> World<G> {
+    /// Anota onde está agora cada ponto das construções. Antes de tirar partículas do `Sim`: o ponto de uma peça em
+    /// movimento só é achado de novo na posição exata em que foi guardado. O que já se perdeu fica sem posição (NaN): a
+    /// última conhecida é velha, e no lugar dela pode haver outra partícula da mesma construção.
+    pub(super) fn anotar_pecas(&mut self) {
+        let Some(mut pecas) = self
+            .extension_mut::<AssetsExtension>()
+            .map(|a| std::mem::take(&mut a.estado.pecas))
+        else {
+            return;
+        };
+        let (p, dt) = (&self.sim.particles, self.sim.config.dt);
+        for (id, lista) in &mut pecas {
+            let Some(e) = (self.entities.get(id)).filter(|e| {
+                // a que ainda está entrando tem pontos por chegar
+                !e.particulas.is_empty()
+                    && !self.entradas.iter().any(|x| x.corpos().contains(&e.corpo))
+            }) else {
+                continue;
+            };
+            for peca in lista {
+                for (i, x) in peca.particulas.iter().zip(&mut peca.ultimas) {
+                    *x = if *i != u32::MAX && mesma_particula(p, *i, e.corpo, *x, dt) {
+                        p.pos[*i as usize]
+                    } else {
+                        glam::Vec3::NAN
+                    };
+                }
+            }
+        }
+        if let Some(a) = self.extension_mut::<AssetsExtension>() {
+            a.estado.pecas = pecas;
+        }
+    }
+
     /// Extensão de assets, se instalada.
     pub fn assets_extension(&self) -> Option<&AssetsExtension> {
         self.extension::<AssetsExtension>()

@@ -1,0 +1,75 @@
+// As regras de fogo e água da folha da engine, para a folha de outono deste jogo: cada regra diz os materiais
+// pelo nome, e um material novo precisa estar nelas para molhar, secar, acender e virar cinza.
+RuleSet(
+    version: 1,
+    rules: [
+        (
+            name: "outono_seiva_repoe_agua",
+            materials: ["folha_outono"],
+            when: [Burning(false), TemperatureBelow(60.0), MoistureBelow(0.6)],
+            then: [Replenish(target: 0.6, rate: 0.02)],
+        ),
+        (
+            name: "outono_folha_seca_no_calor",
+            materials: ["folha_outono"],
+            when: [TemperatureAbove(100.0), MoistureAbove(0.0)],
+            then: [DryByHeat(boiling: 100.0, latent_per_moisture: 87000000.0)],
+        ),
+        (
+            name: "outono_combustivel_absorve_agua",
+            materials: ["folha_outono"],
+            then: [Absorb(from: ["agua"], radius: 0.01, rate: 0.05)],
+        ),
+        (
+            name: "outono_acende_fino",
+            materials: ["folha_outono"],
+            when: [Burning(false), AboveIgnition(0.0), MoistureBelow(0.15)],
+            then: [Ignite(fuel_fraction: 0.95, cap_fuel: true, flame_flux_max: inf)],
+        ),
+        (
+            name: "outono_apaga_molhado",
+            materials: ["folha_outono"],
+            when: [Burning(true), MoistureAbove(0.3)],
+            then: [Extinguish],
+        ),
+        (
+            name: "outono_apaga_com_agua",
+            materials: ["folha_outono"],
+            when: [Burning(true), Near(materials: ["agua"], radius: 0.005, min_count: 2)],
+            then: [Extinguish],
+        ),
+        (
+            name: "outono_apaga_frio",
+            materials: ["folha_outono"],
+            when: [Burning(true), BelowIgnition(-100.0)],
+            hold_s: 1.0,
+            then: [Extinguish],
+        ),
+        (
+            name: "outono_queima_fino",
+            materials: ["folha_outono"],
+            when: [Burning(true), FuelAbove(0.0)],
+            then: [
+                Burn(
+                    rate: 0.12,
+                    max_temperature: 850.0,
+                    share_radius: 0.05,
+                    share_fraction: 0.15,
+                    smoke: Some("fumaca"),
+                    smoke_fraction: 0.3,
+                    smoke_particle_mass: 0.01,
+                    smoke_radius: 0.06,
+                    radiant_fraction: 0.2,
+                    plume_fraction: 0.5,
+                    flame_reach: 2.5,
+                ),
+            ],
+        ),
+        (
+            name: "outono_fino_vira_cinza",
+            materials: ["folha_outono"],
+            when: [Burning(true), FuelBelow(0.000001)],
+            then: [Become(material: "cinza")],
+        ),
+    ],
+)

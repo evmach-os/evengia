@@ -749,7 +749,10 @@ pub(super) fn extrair(
         vistos.insert(id);
         let vivo = !rajadas.is_empty()
             || ligado_em.is_some_and(|_| desligado_em.is_none_or(|d| agora - d <= vida));
-        if !vivo {
+        // o emissor marcado como chama é desenhado com as outras
+        let vira_chama = opts.chamas != super::ModoChamas::Desligadas
+            && super::chamas::chama_do_emissor(q, e).is_some();
+        if !vivo || vira_chama {
             continue;
         }
         let textura = if e.def.imagem.is_empty() {
@@ -769,6 +772,8 @@ pub(super) fn extrair(
             ligado_em,
             desligado_em,
             rajadas,
+            seguidas: None,
+            estilo: Default::default(),
         });
     }
     acervo.emissoes.retain(|k, _| vistos.contains(k));

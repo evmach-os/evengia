@@ -124,6 +124,64 @@ pub struct ParticulasQuadro {
     pub sinais: Vec<ParticleFlags>,
     /// Fase.
     pub fase: Vec<Phase>,
+    /// Quem arde, em ordem de índice, e o calor da chama dele, W: o que soltou, ou o do tufo que ela
+    /// representa ([`materials::QueimaDef::massa_do_tufo`]). Só para o desenho.
+    pub chamas: Vec<(u32, f32)>,
+}
+
+/// Mede o calor de quem arde pelo combustível que cada partícula perdeu desde a última medida.
+#[derive(Clone, Debug, Default)]
+struct MedidorQueima {
+    tempo_s: f64,
+    /// Partícula, combustível e massa na última medida, em ordem de índice.
+    antes: Vec<(u32, f32, f32)>,
+    agora: Vec<(u32, f32, f32)>,
+    potencias: Vec<(u32, f32)>,
+}
+
+impl MedidorQueima {
+    fn medir(&mut self, sim: &sim_core::Sim, materiais: &MaterialRegistry) {
+        let p = &sim.particles;
+        let dt = (sim.time - self.tempo_s) as f32;
+        // o mesmo passo publicado de novo: vale a medida que está
+        if dt == 0.0 && !self.antes.is_empty() {
+            return;
+        }
+        self.tempo_s = sim.time;
+        self.agora.clear();
+        self.potencias.clear();
+        let mut velhas = self.antes.iter().peekable();
+        for (i, f) in p.flags.iter().enumerate() {
+            if !f.contains(ParticleFlags::BURNING) || f.contains(ParticleFlags::DEAD) {
+                continue;
+            }
+            let (k, combustivel) = (i as u32, p.fuel[i]);
+            let massa = match p.inv_mass[i] {
+                m if m > 0.0 => 1.0 / m,
+                _ => 0.0,
+            };
+            while velhas.peek().is_some_and(|v| v.0 < k) {
+                velhas.next();
+            }
+            // ao acender, parte do combustível só vira cinza: queimou o que também saiu da massa
+            let queimou = match velhas.peek() {
+                // a presa no lugar não perde massa
+                Some(v) if v.0 == k && dt > 0.0 => {
+                    let saiu = if massa > 0.0 { v.2 - massa } else { f32::MAX };
+                    (v.1 - combustivel).min(saiu).max(0.0)
+                }
+                _ => 0.0,
+            };
+            self.agora.push((k, combustivel, massa));
+            let m = materiais.get(p.material[i]);
+            // uma folha faz a chama do tufo que ela representa; o dano dela é a parte que já queimou
+            let inteira = massa / (1.0 - p.damage[i]).max(0.02);
+            let tufo = materials::chama::escala_do_tufo(&m.queima, inteira).max(1.0);
+            let calor = queimou * m.physics.heat_value * tufo;
+            self.potencias.push((k, calor / dt.max(1e-6)));
+        }
+        std::mem::swap(&mut self.antes, &mut self.agora);
+    }
 }
 
 impl ParticulasQuadro {
@@ -166,6 +224,7 @@ impl ParticulasQuadro {
             corpo,
             sinais,
             fase,
+            chamas: _,
         } = self;
         let mut a = || {
             pos.clone_from(&p.pos);
@@ -204,6 +263,7 @@ pub struct RegiaoReduzida {
     cada: u32,
     /// Passo dela, s.
     dt: f32,
+    queima: MedidorQueima,
     chave: (u64, usize),
     /// Passo do mundo em que ela andou.
     andou: u64,
@@ -549,7 +609,8 @@ pub enum ForaDoSim {
         total: u32,
         /// A região da entidade está gravada em disco.
         em_disco: bool,
-        /// Posições guardadas, só quando faltam pontos (a construção perdeu peças).
+        /// Posições guardadas, só quando faltam pontos (a construção perdeu peças). Com a região em disco,
+        /// as de quando ela saiu da memória.
         posicoes: Option<Vec<Vec3>>,
     },
 }
@@ -1214,6 +1275,7 @@ pub struct Publicador {
     matas: Arc<Vec<Arc<Plantio>>>,
     /// Passo do último quadro montado.
     passo_visto: Option<u64>,
+    queima: MedidorQueima,
     custo: CustoQuadro,
 }
 
@@ -1292,6 +1354,7 @@ impl Publicador {
             chao: 0,
             matas: Arc::default(),
             passo_visto: None,
+            queima: MedidorQueima::default(),
             custo: CustoQuadro::default(),
         }
     }
@@ -1330,6 +1393,7 @@ impl Publicador {
         self.atualizar_compartilhados(w);
         self.custo.conferir_ms = ms(t0);
         self.atualizar_reduzidas(w);
+        self.queima.medir(&w.sim, &w.materiais);
         self.rios.clear();
         self.rios
             .extend(w.extension::<RioExtension>().and_then(|r| r.vivo()));
@@ -1581,8 +1645,16 @@ impl Publicador {
             let pontos: usize = w
                 .entity_pieces(id)
                 .map_or(0, |p| p.iter().map(|x| x.repouso.len()).sum());
-            let posicoes = (total > 0 && (total as usize) < pontos)
-                .then(|| entrando.unwrap_or_else(|| l.guarded_positions(e.corpo)));
+            let posicoes = if total > 0 {
+                ((total as usize) < pontos)
+                    .then(|| entrando.unwrap_or_else(|| l.guarded_positions(e.corpo)))
+            } else {
+                // a região foi para o disco: vale o que se sabia, senão a peça destruída reapareceria
+                match self.fora.dado.get(id) {
+                    Some(ForaDoSim::Guardada { posicoes, .. }) => posicoes.clone(),
+                    _ => None,
+                }
+            };
             mapa.insert(
                 id.clone(),
                 ForaDoSim::Guardada {
@@ -1646,6 +1718,7 @@ impl Publicador {
             });
             q.particulas = particulas;
         }
+        q.particulas.chamas.clone_from(&self.queima.potencias);
         q.posicoes_gpu = (w.passo_fisica == Some(sim.step_index)
             && sim.particles.pos == w.pos_fisica)
             .then(|| sim.posicoes_gpu(sim.step_index))
@@ -1711,6 +1784,9 @@ impl Publicador {
                 v => {
                     let mut p = ParticulasQuadro::default();
                     p.copiar(&s.particles);
+                    let mut queima = v.as_ref().map(|v| v.queima.clone()).unwrap_or_default();
+                    queima.medir(s, &w.materiais);
+                    p.chamas.clone_from(&queima.potencias);
                     RegiaoReduzida {
                         centro: g.bounds(c).center(),
                         particulas: Arc::new(p),
@@ -1718,6 +1794,7 @@ impl Publicador {
                         ha: 0,
                         cada: r.every,
                         dt: s.config.dt,
+                        queima,
                         chave,
                         andou: agora.saturating_sub(u64::from(r.counter)),
                     }

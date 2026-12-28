@@ -4,6 +4,7 @@
 //! rastro são modelos pequenos feitos aqui. As marcas ficam com [`crate::marcas`].
 
 use super::guardadas::{IMPACTOS, VidroGuardado};
+use super::respingo::Respingos;
 use super::{Acontecimento, RegrasVisuais, VisaoNaMao};
 use crate::extract::raio::acerto_nos_modelos;
 use crate::extract::{ExtractCache, NaMao, Sangue};
@@ -58,6 +59,8 @@ pub(super) struct Momento<'a> {
     pub agora: f64,
     pub regras: &'a RegrasVisuais,
     pub sangue: Sangue,
+    /// Quem pisa e bate levanta gotas, lama, areia e poeira.
+    pub respingos: bool,
     /// Quem é visto por dentro, com mãos na tela.
     pub jogador: Option<&'a str>,
     pub na_mao: Option<&'a NaMao>,
@@ -134,6 +137,8 @@ pub(super) struct Efeitos {
     capsulas: Vec<Capsula>,
     rastros: Vec<Rastro>,
     vidros: Vec<Vidro>,
+    /// O que salta do chão e das coisas.
+    respingos: Respingos,
     /// (instante, quem morreu)
     pocas: Vec<(f64, String)>,
     ultimo: Option<f64>,
@@ -141,7 +146,7 @@ pub(super) struct Efeitos {
 }
 
 /// Número de 0 a 1 que só depende de `n`.
-fn sorteio(n: u64) -> f32 {
+pub(super) fn sorteio(n: u64) -> f32 {
     let mut x = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     x ^= x >> 31;
     x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -245,6 +250,11 @@ fn sentido_da_tabua(q: &QuadroMundo, ponto: Vec3, normal: Vec3) -> Vec3 {
         Vec3::X
     };
     gira * eixo
+}
+
+/// Há telhado, copa ou laje por cima deste ponto: a chuva não chega ali.
+pub(super) fn ha_teto(q: &QuadroMundo, ponto: Vec3) -> bool {
+    tocar(q, ponto + Vec3::Y * 0.4, Vec3::Y, 14.0, "").is_some()
 }
 
 /// Ainda há parede, chão ou objeto encostado neste ponto.
@@ -384,6 +394,11 @@ impl Efeitos {
         self.vidros.retain(|v| agora - v.nasceu < VIDRO_S);
         self.rastros
             .retain(|r| (agora - r.nasceu) as f32 * RASTRO_V < r.alcance);
+        if m.respingos {
+            self.respingos.quadro(m, prontos, cache);
+        } else {
+            self.respingos.limpar();
+        }
         let mut tiros: Vec<Tiro> = Vec::new();
         for a in prontos {
             match a.tipo.as_str() {
@@ -398,6 +413,7 @@ impl Efeitos {
                 }
                 "combat.explosion" => self.explosao(m, a, cache),
                 "superficie.rastro" => passagem(a, cache),
+                "combat.toque" if m.respingos => self.respingos.golpe(m, a),
                 _ => {}
             }
         }
@@ -594,6 +610,10 @@ impl Efeitos {
         let reflete = (dir - normal * 2.0 * dir.dot(normal)).normalize_or(normal);
         let sai = (normal + reflete * 0.5).normalize_or(normal);
         let ponta = ponto + normal * 0.01;
+        let respingou = m.respingos && self.respingos.tiro(m, a, ponta, sai);
+        if respingou && liquido(material) {
+            return;
+        }
         if liquido(material) {
             self.rajada(
                 gotas(Vec3::new(0.55, 0.62, 0.66), 10, 0.022, 2.6),
@@ -659,6 +679,7 @@ impl Efeitos {
             );
         }
         match tipo {
+            _ if respingou => {}
             TipoMarca::Amassado => {
                 self.rajada(
                     EmissorDef {
@@ -870,7 +891,10 @@ impl Efeitos {
             ligado_em: None,
             desligado_em: None,
             rajadas: vec![nasceu],
+            seguidas: None,
+            estilo: Default::default(),
         };
+        self.respingos.desenhar(agora, pose.position, cena);
         cena.emissores.extend(
             self.rajadas
                 .iter()

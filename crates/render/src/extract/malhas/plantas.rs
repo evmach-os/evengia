@@ -2,6 +2,7 @@
 //! partículas por poses (galho = duas, uma por ponta; rocha e forma rígida = uma).
 
 use super::arvore::{self, Arvore, Poses, Vento};
+use super::fora::Fora;
 use super::{
     Ctx, Oficina, Saida, Viva, ajustar, chave_texto, fnv, malha_rocha, normais_de, soldar, taubin,
     vertices_neutros,
@@ -30,8 +31,18 @@ struct Forma {
     arvore: Option<Arvore>,
     /// Partículas representadas (índices do asset).
     cobre: Vec<u32>,
+    /// Material de cada partícula do asset, e os nomes deles.
+    material: Vec<u16>,
+    materiais: Vec<String>,
     /// SDF: vizinhas e pesos por vértice, para deformar.
     macia: Option<Macia>,
+}
+
+impl Forma {
+    /// Onde a definição põe cada partícula, no mundo.
+    fn repouso(&self) -> &[Vec3] {
+        self.arvore.as_ref().map_or(&self.repouso, |a| &a.repouso)
+    }
 }
 
 struct Macia {
@@ -55,7 +66,104 @@ struct Planta {
     morta: bool,
     /// SDF deformada: assinatura e malha.
     deformada: Option<(u64, Arc<VisualMesh>)>,
+    /// Árvore e rocha: onde estava cada partícula do asset no último quadro em que se mexeu (NaN = já não existia).
+    ultimas: Vec<Vec3>,
+    /// O vento com que a árvore foi desenhada por último, e a pose da rocha.
+    balanco: Vec3,
+    pousada: Option<(Pose, Aabb)>,
+    /// Saiu do `Sim` e ainda não voltou.
+    saiu: bool,
+    /// O mapa veio da ordem dos índices e ainda não foi comparado com o repouso.
+    conferir: bool,
 }
+
+impl Planta {
+    /// Caiu, entortou ou perdeu pedaço: a definição já não diz como ela é.
+    fn mudou(&self) -> bool {
+        self.forma.as_ref().is_some_and(|f| {
+            let repouso = f.repouso();
+            repouso.len() == self.ultimas.len()
+                && (repouso.iter().zip(&self.ultimas))
+                    .any(|(r, u)| !u.is_finite() || r.distance(*u) > FORA_DO_LUGAR)
+        })
+    }
+
+    /// Acha de novo as partículas, que voltaram ao `Sim` com outros índices (às vezes os mesmos números, em outra
+    /// ordem): cada uma está em `onde`. A que está ali ao lado só serve se for do mesmo material: com a árvore balançando, a
+    /// folha pegaria a madeira vizinha. Se menos que `minimo` delas está lá, o mapa fica como estava, e a
+    /// resposta é não.
+    fn religar(&mut self, c: &Ctx<'_>, ids: &[u32], onde: &[Vec3], minimo: f32) -> bool {
+        const CEL: f32 = 0.1;
+        let chave = |q: Vec3| (q / CEL).floor().as_ivec3();
+        let mut grade: HashMap<glam::IVec3, Vec<u32>> = HashMap::new();
+        for &i in ids {
+            grade.entry(chave(c.pos(i))).or_default().push(i);
+        }
+        let forma = self.forma.clone();
+        let nomes = forma.as_ref().map_or(&[][..], |f| &f.materiais);
+        let materiais: Vec<_> = nomes.iter().map(|n| c.q.materiais.dado.id(n)).collect();
+        let outro = |k: usize, i: u32| {
+            let m = forma.as_ref().and_then(|f| f.material.get(k));
+            m.and_then(|m| materiais.get(usize::from(*m)))
+                .is_some_and(|m| *m != c.q.particulas.material[i as usize])
+        };
+        let perto = |(n, u): (usize, &Vec3)| -> u32 {
+            if !u.is_finite() {
+                return u32::MAX;
+            }
+            let k = chave(*u);
+            (-1..=1)
+                .flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| (x, y, z))))
+                .filter_map(|(x, y, z)| grade.get(&(k + glam::IVec3::new(x, y, z))))
+                .flatten()
+                .map(|&i| (c.pos(i).distance(*u), i))
+                .filter(|(d, _)| *d < CEL)
+                .map(|(d, i)| (d > 0.005 && outro(n, i), d, i))
+                .min_by(|a, b| (a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).then(a.2.cmp(&b.2)))
+                .map_or(u32::MAX, |(outra, _, i)| {
+                    // só há de outro material ao lado: a do mesmo mais perto, um pouco além
+                    let iguais = ids.iter().filter(|&&i| outra && !outro(n, i));
+                    iguais
+                        .map(|&i| (c.pos(i).distance(*u), i))
+                        .filter(|(d, _)| *d < 5.0 * CEL)
+                        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                        .map_or(i, |(_, i)| i)
+                })
+        };
+        let mapa: Vec<u32> = onde.iter().enumerate().map(perto).collect();
+        let achadas = mapa.iter().filter(|&&i| i != u32::MAX).count();
+        let serve = achadas as f32 >= minimo * ids.len() as f32;
+        if serve {
+            self.mapa = mapa;
+            self.morta = false;
+        }
+        serve
+    }
+}
+
+/// As partículas do mapa estão em outra ordem: vizinhas na lista ficaram longe uma da outra. Na planta que só se
+/// inclinou ou tombou, elas andam juntas; trocá-las pelas mais perto do repouso daria a uma folha a cor da madeira.
+fn fora_de_ordem(c: &Ctx<'_>, repouso: &[Vec3], mapa: &[u32], corpo: BodyId) -> bool {
+    let anda = |k: usize| (c.do_corpo(mapa[k], corpo)).then(|| c.pos(mapa[k]) - repouso[k]);
+    let mut antes = None;
+    let (mut pares, mut soltos) = (0, 0);
+    for agora in (0..mapa.len()).map(anda) {
+        if let (Some(a), Some(b)) = (antes, agora) {
+            let a: Vec3 = a;
+            pares += 1;
+            soltos += usize::from(a.distance(b) > FORA_DO_LUGAR);
+        }
+        antes = agora;
+    }
+    soltos * 20 > pares
+}
+
+/// Plantas fora do `Sim`, no lugar da definição, que ficam guardadas para voltar. As outras são remontadas, e as
+/// partículas delas, procuradas em volta do repouso.
+const GUARDADAS: usize = 48;
+
+/// Uma partícula de árvore a mais que isto do repouso, m, está fora do lugar (o balanço do vento não chega aqui).
+const FORA_DO_LUGAR: f32 = 0.3;
 
 #[derive(Default)]
 pub(super) struct Plantas {
@@ -73,6 +181,8 @@ fn forma_da_arvore(p: &TreeParams, xf: &Transform) -> Option<Forma> {
         total: n,
         repouso: Vec::new(),
         cobre: (0..n as u32).collect(),
+        material: t.asset.particles.iter().map(|q| q.material).collect(),
+        materiais: t.asset.materials,
         macia: None,
         arvore: Some(a),
     })
@@ -97,6 +207,8 @@ fn rocha(p: &RockParams, xf: &Transform) -> Option<Forma> {
         repouso: asset.particles.iter().map(|q| xf.apply(q.pos)).collect(),
         arvore: None,
         cobre: (0..n as u32).collect(),
+        material: Vec::new(),
+        materiais: Vec::new(),
         macia: None,
     })
 }
@@ -171,6 +283,8 @@ fn sdf(forma: &Value, t: &Transform, repouso: Vec<Vec3>, fin: Finish) -> Option<
         total: repouso.len(),
         cobre: (0..repouso.len() as u32).collect(),
         repouso,
+        material: Vec::new(),
+        materiais: Vec::new(),
         arvore: None,
         macia: Some(Macia { viz, espacamento }),
     })
@@ -349,10 +463,40 @@ impl Plantas {
         c: &Ctx<'_>,
         s: &mut Saida<'_>,
         lista: &[(&str, Viva<'_>, &EntityKind)],
+        fora: &mut Fora,
     ) {
         self.guardar(c, false);
         let vistas: BTreeSet<&str> = lista.iter().map(|(id, ..)| *id).collect();
-        self.vivas.retain(|k, _| vistas.contains(k.as_str()));
+        // a que saiu do `Sim` continua como estava até `fora` ter a malha dela, e fica guardada para voltar com cada
+        // partícula no lugar dela
+        let mut paradas = 0;
+        self.vivas.retain(|k, p| {
+            if vistas.contains(k.as_str()) {
+                return true;
+            }
+            if p.morta || p.ultimas.is_empty() || !c.q.fora.contains_key(k) {
+                return false;
+            }
+            let mudou = p.mudou();
+            if mudou {
+                fora.deitar(k, &p.ultimas);
+            }
+            p.saiu = true;
+            let espera = !c.esperar && !fora.pronta(k);
+            if espera && let Some(f) = &p.forma {
+                match (&f.arvore, &p.poses, p.pousada) {
+                    (Some(a), Some((_, v)), _) => por_na_cena(a, v, p.balanco, c, s),
+                    (None, _, Some((pose, limites))) => {
+                        let ini = s.cena.poses.len();
+                        s.cena.poses.push(pose);
+                        s.objeto(f.malha.clone(), ini, 1, limites, false);
+                    }
+                    _ => {}
+                }
+            }
+            paradas += usize::from(!mudou);
+            espera || mudou || paradas <= GUARDADAS
+        });
         for (id, e, kind) in lista {
             let mut chave = 0x91a7_0000_0000_0001u64;
             fnv(&mut chave, u64::from(e.corpo.0));
@@ -366,6 +510,20 @@ impl Plantas {
             {
                 fnv(&mut chave, u64::from(v.to_bits()));
             }
+            // volta com a forma que tinha, cada partícula onde estava ao sair
+            if let Some(p) = self.vivas.get_mut(*id)
+                && std::mem::take(&mut p.saiu)
+                && p.chave == chave
+            {
+                let mudou = p.mudou();
+                let onde = std::mem::take(&mut p.ultimas);
+                if !p.religar(c, e.particulas, &onde, 0.5) && !mudou {
+                    p.mapa = e.particulas.to_vec();
+                    p.conferir = true;
+                }
+                p.ultimas = onde;
+                continue;
+            }
             // as partículas mudaram de índice (saíram e voltaram do `Sim`): recaptura o mapa
             let trocou = self.vivas.get(*id).is_some_and(|p| {
                 p.forma
@@ -377,6 +535,7 @@ impl Plantas {
                 if let Some(p) = self.vivas.get_mut(*id) {
                     p.mapa = e.particulas.to_vec();
                     p.morta = false;
+                    p.conferir = true;
                 }
                 continue;
             }
@@ -391,6 +550,7 @@ impl Plantas {
                     mapa: e.particulas.to_vec(),
                     corpo: e.corpo,
                     morta: montar.is_none(),
+                    conferir: true,
                     ..Planta::default()
                 },
             );
@@ -404,11 +564,27 @@ impl Plantas {
         // as poses das árvores, todas ao mesmo tempo
         let mut ventos = Vec::new();
         for (id, e, _) in lista {
-            let arvore = self
-                .vivas
-                .get_mut(*id)
-                .filter(|p| !p.morta && p.forma.as_ref().is_some_and(|f| f.arvore.is_some()));
-            ventos.push(arvore.map(|p| p.vento.seguir(&e.balanco, c.q.tempo_s)));
+            let Some(p) = self.vivas.get_mut(*id) else {
+                ventos.push(None);
+                continue;
+            };
+            if p.forma.is_none() && fora.segurar(id) {
+                e.particulas.iter().for_each(|&i| s.cobrir(c, i));
+            }
+            let Some(f) = p.forma.clone().filter(|_| !p.morta) else {
+                ventos.push(None);
+                continue;
+            };
+            let repouso = f.repouso();
+            if f.macia.is_none()
+                && repouso.len() == p.mapa.len()
+                && std::mem::take(&mut p.conferir)
+                && fora_de_ordem(c, repouso, &p.mapa, p.corpo)
+            {
+                // quase todas: a que só rolou um pouco também tem partículas perto do repouso
+                p.religar(c, e.particulas, repouso, 0.9);
+            }
+            ventos.push((f.arvore.is_some()).then(|| p.vento.seguir(&e.balanco, c.q.tempo_s)));
         }
         let vivas = &self.vivas;
         let poses: Vec<Option<(u64, Arc<Poses>)>> = (lista.par_iter().zip(&ventos))
@@ -426,8 +602,19 @@ impl Plantas {
                 continue;
             };
             if let (Some(a), Some(v), Some(vento)) = (&f.arvore, v, vento) {
+                if p.poses.as_ref().is_none_or(|x| x.0 != v.0) {
+                    p.ultimas.clear();
+                    (p.ultimas).extend(p.mapa.iter().map(|&i| {
+                        if c.do_corpo(i, p.corpo) {
+                            c.pos(i)
+                        } else {
+                            Vec3::NAN
+                        }
+                    }));
+                }
                 let poses = v.1.clone();
                 p.poses = Some(v);
+                p.balanco = vento;
                 desenhar_arvore(p, &f, a, &poses, vento, c, s);
             } else {
                 rigida(p, &f, c, s);
@@ -467,20 +654,7 @@ fn poses_da_arvore(p: &Planta, a: &Arvore, c: &Ctx<'_>) -> (u64, Arc<Poses>) {
     (sig, Arc::new(v))
 }
 
-fn desenhar_arvore(
-    p: &mut Planta,
-    f: &Forma,
-    a: &Arvore,
-    v: &Poses,
-    vento: Vec3,
-    c: &Ctx<'_>,
-    s: &mut Saida<'_>,
-) {
-    if v.bons == 0 || v.ruins * 3 > v.bons + v.ruins {
-        // o mapa não bate com as partículas, ou a árvore se desfez
-        p.morta = v.ruins > 0;
-        return;
-    }
+fn por_na_cena(a: &Arvore, v: &Poses, vento: Vec3, c: &Ctx<'_>, s: &mut Saida<'_>) {
     let ini = s.cena.poses.len();
     let destaque = v.poses.iter().any(|p| p.params[3] > 0.5);
     s.cena.poses.extend(v.poses.iter().map(|p| {
@@ -497,6 +671,23 @@ fn desenhar_arvore(
     }
     s.stats.tree_segments += v.bons;
     s.stats.leaves += a.quantas_folhas();
+}
+
+fn desenhar_arvore(
+    p: &mut Planta,
+    f: &Forma,
+    a: &Arvore,
+    v: &Poses,
+    vento: Vec3,
+    c: &Ctx<'_>,
+    s: &mut Saida<'_>,
+) {
+    if v.bons == 0 || v.ruins * 3 > v.bons + v.ruins {
+        // o mapa não bate com as partículas, ou a árvore se desfez
+        p.morta = v.ruins > 0;
+        return;
+    }
+    por_na_cena(a, v, vento, c, s);
     for &k in &f.cobre {
         if let Some(&i) = p.mapa.get(k as usize)
             && c.do_corpo(i, p.corpo)
@@ -526,6 +717,10 @@ fn rigida(p: &mut Planta, f: &Forma, c: &Ctx<'_>, s: &mut Saida<'_>) {
         let pose = c.vestir(Pose::rigida(r, c1 - r * c0), p.mapa[0], 1.0);
         s.cena.poses.push(pose);
         s.objeto(f.malha.clone(), ini, 1, limites, pose.params[3] > 0.5);
+        if f.macia.is_none() {
+            p.pousada = Some((pose, limites));
+            p.ultimas = agora;
+        }
     } else if let Some(m) = &f.macia {
         // deformada: os vértices seguem o deslocamento das partículas vizinhas
         let desloc: Vec<Vec3> = agora.iter().zip(&f.repouso).map(|(a, r)| *a - *r).collect();

@@ -44,4 +44,17 @@ Material(
         segura: 0.35, // 0 escorre .. 1 encharca
         seca_em_s: 200.0,
     ),
+    // chama clara e rápida
+    chama: (
+        miolo: (1.0, 0.87, 0.50),
+        borda: (1.0, 0.47, 0.09),
+        altura: 1.8, // folha solta queima inteira no ar
+        fagulhas: 0.5,
+    ),
+    // a partícula é um tufo: recebe o calor da chama pela área das folhas
+    queima: (
+        area_por_kg: 40.0, // m² das duas faces por kg
+        massa_do_tufo: 0.1, // kg de folhagem por partícula, seja qual for o espaçamento
+        altura_da_chama: 7.8, // da folhagem solta: a correlação de Heskestad inteira
+    ),
 )

@@ -232,6 +232,7 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
         }
     }
     let mut segura = vec![0.0f32; massa.len()];
+    let mut pano = false;
     for d in &c.distance {
         if d.broken || p.body[d.a as usize] != corpo && p.body[d.b as usize] != corpo {
             continue;
@@ -240,6 +241,10 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
         if a == b {
             continue;
         }
+        // solta e sem grupo rígido: é pano (a estaca fincada também não tem grupo, mas não se move)
+        pano |= [(a, d.a), (b, d.b)]
+            .iter()
+            .any(|(g, i)| g.is_none() && p.inv_mass[*i as usize] > 0.0);
         let folga = if d.break_strain.is_finite() {
             d.break_strain * d.rest
         } else {
@@ -257,8 +262,13 @@ pub fn exigencia(sim: &sim_core::Sim, corpo: sim_core::BodyId) -> f32 {
         // sem ligação para fora, quem segura é o apoio
         .filter(|(_, s)| **s > 0.0)
         .map(|(m, s)| m / s)
-        .sum()
+        .sum::<f32>()
+        .max(if pano { EXIGENCIA_DO_PANO } else { 0.0 })
 }
+
+/// Exigência mínima, em 1/m, de quem tem pano amarrado: 8 subpassos num passo de 1/60 s. Num subpasso mais longo, o
+/// pano que bate no vento puxa a amarra além da ruptura antes de o solver a corrigir.
+const EXIGENCIA_DO_PANO: f32 = 6_500.0;
 
 /// Fração da deformação de ruptura que o peso pode ocupar entre dois subpassos: o que sobra é para
 /// aquietar e para as cargas do jogo. Medida nas casas do gerador (`casa_de_pe`).

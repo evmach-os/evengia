@@ -10,6 +10,47 @@ use sim_core::{
     scenes,
 };
 
+/// O material com fumaça própria sai da regra comum; os outros ficam nela, iguais.
+#[test]
+fn cada_material_escolhe_a_sua_fumaca() {
+    let lib = MaterialLibrary::builtin();
+    let fumaca = |nome: &str| {
+        let r = (lib.rules().rules.iter())
+            .find(|r| {
+                r.materials.iter().any(|m| m == nome)
+                    && r.then.iter().any(|a| matches!(a, Action::Burn { .. }))
+            })
+            .unwrap_or_else(|| panic!("{nome} não queima"));
+        r.then
+            .iter()
+            .find_map(|a| match a {
+                Action::Burn {
+                    smoke,
+                    smoke_fraction,
+                    ..
+                } => Some((smoke.clone(), *smoke_fraction)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let comum = Some("fumaca".to_string());
+    assert_eq!(fumaca("madeira"), (comum.clone(), 0.6));
+    assert_eq!(fumaca("grama"), (comum, 0.3));
+    assert_eq!(fumaca("gordura"), (Some("fumaca_preta".into()), 0.6));
+
+    let mut alcool = lib.registry().get(lib.registry().id("tecido")).clone();
+    alcool.chama.fumaca = Some(materials::FumacaDef {
+        quanta: 0.0,
+        material: "fumaca".into(),
+    });
+    let mut regras = lib.rules().clone();
+    regras.fumaca_dos_materiais([&alcool].into_iter());
+    let r = regras.get("queima:tecido").expect("regra só dele");
+    assert!(
+        matches!(&r.then[0], Action::Burn { smoke: None, smoke_fraction, .. } if *smoke_fraction == 0.0)
+    );
+}
+
 const R: f32 = 0.1;
 const DT: f32 = 1.0 / 60.0;
 

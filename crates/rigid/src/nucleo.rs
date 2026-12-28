@@ -972,6 +972,22 @@ impl Nucleo {
         Ok(v)
     }
 
+    pub(crate) fn tocaria(&self, id: CorpoId, p: Vec3, q: Quat, f: &Filtro) -> Vec<CorpoId> {
+        let Some(c) = (self.par(id).ok()).and_then(|(_, h)| self.mundo.colliders.get(h)) else {
+            return Vec::new();
+        };
+        let corpo = Pose::from_parts(vet(p), rot(q));
+        let pose = corpo * c.position_wrt_parent().copied().unwrap_or(Pose::IDENTITY);
+        let mut v: Vec<CorpoId> = self.consultar(f, |x| {
+            (x.intersect_shape(pose, c.shape()).map(|(_, c)| dono(c)))
+                .filter(|c| *c != id)
+                .collect()
+        });
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
     /// Distância com sinal do ponto à superfície do corpo (negativa = dentro) e normal para fora.
     pub(crate) fn distancia(&self, id: CorpoId, p: Vec3) -> Option<(f32, Vec3)> {
         let (_, h) = self.par(id).ok()?;

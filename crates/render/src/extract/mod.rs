@@ -17,7 +17,9 @@
 //!   e construções, árvores e rochas congeladas, agregadas, em disco ou adormecidas como malhas
 //!   ([`malhas`]).
 
+pub mod ar_do_fogo;
 mod camera_view;
+pub mod chamas;
 mod clima;
 mod coplanares;
 mod estatico;
@@ -173,6 +175,8 @@ pub struct ExtractOptions<'a> {
     pub na_mao: &'a [NaMao],
     /// Luzes curtas da apresentação (clarão de tiro, faísca), no mundo.
     pub luzes_extras: &'a [crate::hibridos::LuzCena],
+    /// Chamas de quem arde (3D).
+    pub chamas: ModoChamas,
     /// Chão distante além do fim do mundo (3D; padrão: sim).
     pub horizonte: bool,
     /// Tufos de grama por m² perto da câmera, onde o material e o clima criam grama (0 = sem).
@@ -195,6 +199,39 @@ pub enum Sangue {
     Reduzido,
     /// Também gotas, respingo na parede e poça.
     Normal,
+}
+
+/// Como as chamas aparecem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ModoChamas {
+    /// O que queima só brilha.
+    Desligadas,
+    /// Só a forma parada, com ruído, também nos fogos próximos.
+    Simples,
+    /// Os fogos próximos têm o ar em volta resolvido.
+    #[default]
+    Completas,
+}
+
+impl ModoChamas {
+    /// Pelo nome no menu. Sem escolha, ou com nome desconhecido, o padrão.
+    pub fn por_nome(n: Option<&str>) -> Self {
+        match n.map(str::to_lowercase).as_deref() {
+            Some("completas") => Self::Completas,
+            Some("simples") => Self::Simples,
+            Some("desligadas") => Self::Desligadas,
+            _ => Self::default(),
+        }
+    }
+
+    /// Nome no menu.
+    pub fn nome(self) -> &'static str {
+        match self {
+            Self::Desligadas => "Desligadas",
+            Self::Simples => "Simples",
+            Self::Completas => "Completas",
+        }
+    }
 }
 
 impl Default for ExtractOptions<'_> {
@@ -233,6 +270,7 @@ impl Default for ExtractOptions<'_> {
             sangue: Sangue::default(),
             na_mao: &[],
             luzes_extras: &[],
+            chamas: ModoChamas::default(),
         }
     }
 }
@@ -324,8 +362,14 @@ pub(crate) struct MatVisual {
     pub fusao: f32,
     /// Já é produto da queima (brasa, cinza): a cor própria representa o estado.
     pub produto_queima: bool,
+    /// Escurece ao queimar, em vez de ficar claro ([`materials::QueimaDef::carboniza`]).
+    pub carboniza: bool,
     /// Queima (temperatura de ignição finita).
     pub combustivel: bool,
+    /// A chama é desenhada: o que queima não precisa brilhar como ela.
+    pub com_chama: bool,
+    /// Fumaça branca: sai em bolas pequenas, que se juntam só com um tamanho mínimo.
+    pub fumaca_branca: bool,
     /// Pó: cinza, farinha, fuligem. Nunca aparece como esfera.
     pub po: bool,
     /// Em grãos que se soltam quando secos (lama e barro grudam).
@@ -348,7 +392,7 @@ pub struct ExtractCache {
     destaque: Vec<u8>,
     tensao: Vec<f32>,
     mats: Vec<MatVisual>,
-    mats_chave: Option<(u64, bool)>,
+    mats_chave: Option<(u64, bool, bool)>,
     acab: Vec<Finish>,
     reserva: Option<RenderScene>,
     stats: ExtractStats,
@@ -358,9 +402,20 @@ pub struct ExtractCache {
     acervo: hibridas::Acervo,
     marcas: crate::marcas::Marcas,
     clima: clima::ClimaDaTela,
+    chamas: chamas::Chamas,
     // malhas visuais (ver `malhas`)
     malhas: malhas::MalhasCache,
     faltam: Assentar,
+}
+
+/// O ponto `p` do terreno está coberto de capim.
+pub(crate) fn capim_em(q: &QuadroMundo, p: Vec3) -> bool {
+    paisagem::capim_em(q, p)
+}
+
+/// Material e margem, no mundo, de cada água de cenário.
+pub(crate) fn margens_das_aguas(q: &QuadroMundo) -> Vec<(String, Vec<Vec3>)> {
+    malhas::fora::margens_das_aguas(q)
 }
 
 /// Quadros seguidos sem nada novo para dar a extração por completa.
@@ -394,6 +449,11 @@ impl ExtractCache {
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(nome))
             .map(|x| x.1)
+    }
+
+    /// Quanto a chuva molhou o chão em `p`, 0..1.
+    pub(crate) fn molhado_em(&self, p: Vec3) -> f32 {
+        self.clima.molhado_em(p)
     }
 
     /// Marcas vivas.
@@ -489,6 +549,9 @@ pub(crate) fn material_table(
             },
             produto_queima: matches!(nome, "brasa" | "cinza" | "carvao"),
             combustivel: f.ignition_point.is_finite(),
+            com_chama: false,
+            fumaca_branca: nome == "fumaca_branca",
+            carboniza: d.queima.carboniza,
             solta_grao: f.granular
                 && !["lama", "barro", "argila", "argamassa", "neve"]
                     .iter()
@@ -528,6 +591,23 @@ fn incandescencia(t: f32) -> Vec3 {
         }
     }
     PONTOS[4].1
+}
+
+/// Madeira que queimou a parte `d`: marrom-escura, depois preta. A brasa fica na frente do fogo, no que acabou de
+/// acender, e num ponto ou outro do carvão. Devolve cor e emissão.
+fn carvao(c: Vec3, d: f32, k: usize) -> (Vec3, f32) {
+    const MARROM: Vec3 = Vec3::new(0.055, 0.026, 0.012);
+    const PRETO: Vec3 = Vec3::new(0.008, 0.007, 0.007);
+    let c =
+        (c.lerp(MARROM, (0.4 + d * 3.0).min(1.0))).lerp(PRETO, ((d - 0.15) / 0.35).clamp(0.0, 1.0));
+    let ponto = (k as u32).wrapping_mul(2_654_435_761) >> 29 == 0;
+    let brasa = (1.0 - d / 0.25)
+        .max(0.0)
+        .max(if ponto { 0.45 } else { 0.0 });
+    (
+        c.lerp(Vec3::new(0.9, 0.13, 0.015), 0.75 * brasa),
+        1.6 * brasa,
+    )
 }
 
 /// Converte a partícula `k` da simulação.
@@ -585,16 +665,41 @@ fn particula(
     c = c.lerp(mv.burnt, burnt);
     c = c.lerp(mv.frozen, frozen);
     let mut emissao = mv.emissive * 6.0;
-    if t > inicio_incandescencia {
+    // com a chama desenhada, a fumaça quente não brilha como ela
+    let brilha_quente = t > inicio_incandescencia && !(mv.com_chama && fase == Phase::Gas);
+    if queimando && mv.carboniza && solido {
+        let d = p.dano[k].clamp(0.0, 1.0);
+        (c, emissao) = carvao(c, d, k);
+    } else if brilha_quente {
         let g = ((t - inicio_incandescencia) / 900.0).clamp(0.0, 1.0);
         c = c.lerp(incandescencia(t), (g * 1.5).min(1.0));
         emissao = emissao.max(g * 1.5 + g * g * 7.0);
     }
-    if queimando {
-        c = c.lerp(Vec3::new(1.0, 0.42, 0.08), 0.55);
-        emissao = emissao.max(3.0);
+    if queimando && !(mv.carboniza && solido) {
+        let (tinge, brilha) = if mv.com_chama {
+            (0.35, 0.7)
+        } else {
+            (0.55, 3.0)
+        };
+        c = c.lerp(Vec3::new(1.0, 0.42, 0.08), tinge);
+        emissao = if mv.com_chama {
+            brilha
+        } else {
+            emissao.max(brilha)
+        };
     }
-    let opacidade = if solido { 1.0 } else { mv.opacity.max(0.02) };
+    let mut opacidade = if solido { 1.0 } else { mv.opacity.max(0.02) };
+    let mut raio = p.raio[k] * (1.0 - 0.45 * burnt);
+    if mv.com_chama && fase == Phase::Gas {
+        // perto do fogo claro as bolas pequenas viram pontos: maiores e mais ralas, elas se juntam
+        opacidade *= 0.3;
+        raio = 3.0
+            * if mv.fumaca_branca {
+                raio.max(0.05)
+            } else {
+                raio
+            };
+    }
     let highlight = match destaque.get(k).copied().unwrap_or(0) {
         1 => Highlight::Sobre,
         2 => Highlight::Selecionado,
@@ -603,7 +708,7 @@ fn particula(
     RenderParticle {
         position: p.pos[k],
         // o que queima encolhe antes de virar cinza
-        radius: p.raio[k] * (1.0 - 0.45 * burnt),
+        radius: raio,
         color: [c.x, c.y, c.z, 1.0],
         material: VisualMaterial {
             roughness: mv.roughness,
@@ -727,9 +832,17 @@ pub fn extract_quadro_into(
         .camera_position
         .and_then(|p| cache.clima.molhado(p))
         .map(Arc::new);
-    let chave_mats = (q.materiais.revisao, opts.material_colors_srgb);
+    let chave_mats = (
+        q.materiais.revisao,
+        opts.material_colors_srgb,
+        opts.chamas != ModoChamas::Desligadas,
+    );
     if cache.mats_chave != Some(chave_mats) {
         material_table(&q.materiais, opts.material_colors_srgb, &mut cache.mats);
+        cache
+            .mats
+            .iter_mut()
+            .for_each(|m| m.com_chama = chave_mats.2);
         cache.acab.clear();
         cache.acab.extend(
             q.materiais
@@ -882,6 +995,19 @@ pub fn extract_quadro_into(
     cena.environment = ambiente_do_quadro(q, opts, &cache.clima, alpha);
     cena.post = opts.post;
     hibridas::extrair(par, alpha, opts, &mut cache.acervo, &destacadas, cena);
+    if opts.chamas != ModoChamas::Desligadas && !opts.debug_view.is_heatmap() {
+        cache.chamas.quadro(
+            par,
+            alpha,
+            opts.camera_position,
+            opts.chamas == ModoChamas::Completas,
+            &mut cena.chamas,
+            &mut cena.luzes,
+        );
+        chamas::esconder_na_chama(&cena.chamas, &mut cena.particles);
+    } else {
+        cena.chamas.clear();
+    }
     if q.dim == Dim::D3 {
         cache
             .marcas
@@ -919,6 +1045,9 @@ pub fn extract_quadro_into(
     // areia seca que cai: depois das partículas do solver, que têm índice
     if !opts.debug_view.is_heatmap() {
         cena.particles.extend_from_slice(cache.malhas.farelo());
+        if opts.chamas != ModoChamas::Desligadas {
+            cache.chamas.vapor(q.tempo_s, &mut cena.particles);
+        }
     }
     if let (Some(camera), Dim::D3, false) =
         (opts.camera_position, q.dim, opts.debug_view.is_heatmap())

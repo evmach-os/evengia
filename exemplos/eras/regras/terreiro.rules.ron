@@ -1,0 +1,21 @@
+// Regras do terreiro da vila: a terra batida bebe a água da chuva e, encharcada, vira a mesma lama do resto do
+// vale. As regras da biblioteca continuam valendo (a lama que seca volta a ser `terra`).
+RuleSet(
+    version: 1,
+    rules: [
+        (
+            name: "terra_batida_absorve_agua",
+            description: "A terra batida puxa a água encostada, mais devagar do que a terra fofa.",
+            materials: ["terra_batida"],
+            then: [Absorb(from: ["agua"], radius: 0.02, rate: 0.2)],
+        ),
+        (
+            name: "terra_batida_vira_lama",
+            description: "Terra batida com mais de 40% de água vira lama.",
+            materials: ["terra_batida"],
+            when: [MoistureAbove(0.4)],
+            hold_s: 2.0,
+            then: [Become(material: "lama")],
+        ),
+    ],
+)

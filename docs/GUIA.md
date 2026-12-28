@@ -632,8 +632,11 @@ janela e termina com erro se o critério não for cumprido; `--gravadas` joga as
   próprio por região, mais grosso) o que está a média distância, agregado (números por região)
   o que está longe, e em disco (`.evengia/regioes/`) o que está muito longe — e trazem de volta
   quando o foco se aproxima. Corpos com `especie` viram população no agregado e voltam como corpos
-  novos. Construções e árvores paradas numa região reduzida ficam **congeladas** fora do `Sim` da
-  região (não custam passo e voltam idênticas).
+  novos. Construções, árvores e rochas numa região reduzida ficam **congeladas** fora do `Sim` da
+  região (não custam passo e voltam idênticas). A que ainda se mexe quando o foco se afasta segura a
+  região no nível ativo até parar, por no máximo 360 passos; a que nunca para congela na pose em que está. A que
+  está em chamas segura a região até o fogo acabar, por no máximo três minutos (10 800 passos); depois disso, ou com
+  mais de oito regiões à espera, ela continua queimando no `Sim` da região reduzida. Só o nível agregado para o fogo.
 - **O mundo nasce no nível certo**: ao abrir, as entidades com partículas que ficam em regiões
   longe dos focos da cena (câmera ativa e jogador) ficam **adormecidas** — estão na lista de
   entidades, com definição e transformação, mas sem partículas nem corpo — e só são construídas
@@ -866,6 +869,11 @@ baixado não chega com nada liberado, e nenhuma ferramenta da IA as muda.
 Níveis: `baixa`, `media` (padrão), `alta`, `ultra` e `auto`, que começa em `alta` e ajusta a escala de
 resolução (e, no limite, o nível) para manter o tempo por quadro. No jogo: menu de opções, F6 ou
 `--qualidade`.
+
+**Chamas** (menu de opções): `Completas`, `Simples` (os fogos próximos também usam a forma parada, mais barata) ou
+`Desligadas` (o que queima só brilha). A cor e a fumaça de cada combustível ficam no arquivo do material
+([FORMATOS §8](FORMATOS.md#8-materiais-compostos-e-regras-de-transição)). Fogo de enfeite, sem simulação: um `Emissor` com a etiqueta
+`chama:madeira:40` (material e kW).
 
 A placa padrão é a mais potente. Para escolher outra, use o menu de opções, `--placa 1660` (parte do
 nome) ou a variável `EVENGIA_PLACA`, que também vale para o editor.

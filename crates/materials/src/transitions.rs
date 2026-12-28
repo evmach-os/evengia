@@ -12,6 +12,7 @@
 //! criadas ficam para o fim do passo (removidas em ordem crescente, criadas na ordem da fila
 //! de emissões, que é um `BTreeMap` por (fonte, material)). Sorteios só com [`DetRng`].
 
+use crate::def::QueimaDef;
 use crate::registry::MaterialRegistry;
 use crate::rules::{Action, Condition, RuleSet};
 use rayon::prelude::*;
@@ -256,6 +257,7 @@ enum CAction {
     DryByHeat {
         boiling: f32,
         latent: f32,
+        por_umidade: f32,
         emit: Option<MaterialId>,
         pm: f32,
     },
@@ -355,6 +357,8 @@ struct Compiled {
     /// Fluxo máximo de calor de chama sobre a superfície de cada material, W/m² (índice do
     /// material; `Ignite.flame_flux_max` da primeira regra que acende o material).
     flux_cap: Vec<f32>,
+    /// Queima de cada material (índice do material).
+    queima: Vec<QueimaDef>,
 }
 
 fn temp_ref(c: &Condition) -> Option<TempRef> {
@@ -411,6 +415,7 @@ fn compile(rules: &RuleSet, reg: &MaterialRegistry) -> Compiled {
         max_radius: 0.0,
         sources: Vec::new(),
         flux_cap: vec![crate::chama::FLUXO_MAX; reg.len()],
+        queima: reg.defs().iter().map(|d| d.queima).collect(),
     };
     let mut cap_definido = vec![false; reg.len()];
     for r in rules.rules.iter().filter(|r| r.enabled) {
@@ -588,11 +593,13 @@ fn compile(rules: &RuleSet, reg: &MaterialRegistry) -> Compiled {
                 Action::DryByHeat {
                     boiling,
                     latent_heat,
+                    latent_per_moisture,
                     emit,
                     particle_mass,
                 } => CAction::DryByHeat {
                     boiling: *boiling,
                     latent: latent_heat.max(1.0),
+                    por_umidade: latent_per_moisture.max(0.0),
                     emit: opt_id(emit, &r.name),
                     pm: particle_mass.max(MIN_MASS),
                 },
@@ -777,6 +784,7 @@ struct Ctx<'a> {
     /// Teto do fluxo de chama por material, W/m² (`Compiled::flux_cap`).
     flux_cap: &'a [f32],
     /// Chamas do passo (calor a distância, aplicado depois de visitar todas as partículas).
+    queima: &'a [QueimaDef],
     flames: &'a mut Vec<crate::chama::FonteChama>,
     /// Partículas que saem do sólido (mudaram de fase ou queimaram até soltar) e as que passam a ser dele.
     soltas: &'a mut Vec<u32>,
@@ -838,6 +846,12 @@ impl Ctx<'_> {
             forma_peca(self.params(i), self.p.phase[i]),
             self.p.phase[i] == Phase::Liquid,
         )
+    }
+
+    fn queima_de(&self, i: usize) -> QueimaDef {
+        (self.queima.get(self.p.material[i].index()))
+            .copied()
+            .unwrap_or_default()
     }
 
     fn alive(&self, i: usize) -> bool {
@@ -1264,12 +1278,16 @@ impl Ctx<'_> {
                     // depois da passada, a partir da posição da chama
                     let far = radiant + plume;
                     if far > 0.0 {
+                        // o dano de quem queima é a parte que já queimou: daí sai a massa de quando inteira
+                        let inteira = m / (1.0 - self.p.damage[i]).max(0.02);
                         self.flames.push(crate::chama::FonteChama {
                             pos: self.p.pos[i],
                             potencia_w: q / dt,
                             radiante_w: q * radiant / dt,
                             coluna_w: q * plume / dt,
                             alcance: *reach,
+                            altura_k: self.queima_de(i).altura_da_chama,
+                            tufo: crate::chama::escala_do_tufo(&self.queima_de(i), inteira),
                             t_chama: *max_t,
                         });
                     }
@@ -1335,9 +1353,11 @@ impl Ctx<'_> {
                 CAction::DryByHeat {
                     boiling,
                     latent,
+                    por_umidade,
                     emit,
                     pm,
                 } => {
+                    let latent = &(latent + por_umidade * self.p.moisture[i]);
                     let t = self.p.temperature[i];
                     let moist = self.p.moisture[i];
                     if t <= *boiling || moist <= 0.0 {
@@ -1353,6 +1373,11 @@ impl Ctx<'_> {
                     }
                     let m2 = (m - evap).max(MIN_MASS);
                     set_mass(self.p, i, m2);
+                    // a umidade que a casca e a seiva dão à folha chega sem massa, e sai levando massa dela: o
+                    // combustível cai junto, senão sobraria até a massa acabar e a folha arderia sem fim
+                    if *por_umidade > 0.0 && self.p.flags[i].contains(ParticleFlags::BURNING) {
+                        self.p.fuel[i] *= m2 / m;
+                    }
                     self.p.moisture[i] = moisture_of(water - evap, m2);
                     let rest = (excess - evap * latent).max(0.0);
                     self.p.temperature[i] = boiling + rest / (m2 * c);
@@ -1913,7 +1938,11 @@ impl TransitionEngine {
     fn ensure_compiled(&mut self, registry: &MaterialRegistry) {
         let fp = registry.fingerprint();
         let stale = match &self.compiled {
-            Some(c) => c.fingerprint != fp || c.by_material.len() != registry.len(),
+            Some(c) => {
+                c.fingerprint != fp
+                    || c.by_material.len() != registry.len()
+                    || !(c.queima.iter()).eq(registry.defs().iter().map(|d| &d.queima))
+            }
             None => true,
         };
         if stale {
@@ -2026,6 +2055,7 @@ impl TransitionEngine {
                 dt,
                 grade_fontes: &self.grade_fontes,
                 flux_cap: &compiled.flux_cap,
+                queima: &compiled.queima,
                 flames: &mut flames,
                 soltas: &mut soltas,
                 solidificadas: &mut solidificadas,
@@ -2103,6 +2133,7 @@ impl TransitionEngine {
             &flames,
             &consumed,
             &compiled.flux_cap,
+            &compiled.queima,
             &mut self.flame_grid,
             &mut self.shade_grid,
             dt,

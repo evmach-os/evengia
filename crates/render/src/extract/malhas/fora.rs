@@ -9,6 +9,8 @@
 //!   (ou se mexe no `Sim` de uma região reduzida, e aparece pelas partículas de lá). Quando só
 //!   parte do corpo está guardada (peças queimadas antes de a construção sair do `Sim`), entram
 //!   as peças com pelo menos [`super::PECA_INTEIRA_MIN`] dos pontos nas posições guardadas.
+//! - **Troca de nível**: quem sai do `Sim` segue desenhado de lá, na última pose, até a malha daqui ficar
+//!   pronta; quem volta segue daqui até a de lá ficar. A forma velha aparece até a nova chegar.
 //! - **Adormecidas**: o gerador da definição refaz o asset uma vez (fica no cache) e as peças
 //!   ficam no repouso. Árvores e rochas (adormecidas ou paradas) são desenhadas pela malha
 //!   visual da definição no repouso (a mesma forma de perto, campo de distância da rocha).
@@ -34,8 +36,8 @@
 use super::super::MatVisual;
 use super::arvore::{self, Arvore, MAIS_SIMPLES, Vento};
 use super::{
-    Ctx, Oficina, PECA_INTEIRA_MIN, Saida, ajustar, chave_texto, fnv, geo_da_peca, malha_rocha,
-    pano,
+    Ctx, Oficina, PECA_INTEIRA_MIN, Saida, ajustar, chave_texto, desvio_max, fnv, geo_da_peca,
+    malha_rocha, pano,
 };
 use crate::extract::geometria::{self, Geo};
 use crate::scene::{
@@ -48,7 +50,7 @@ use generators::{GeneratorSpec, RockParams, TreeParams, TreeSpecies};
 use glam::{Mat4, Quat, Vec3};
 use materials::MaterialRegistry;
 use rayon::prelude::*;
-use sim_core::{Aabb, Transform};
+use sim_core::{Aabb, ParticleFlags, Phase, Transform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use world::ext::rio::TrechoVivo;
@@ -58,6 +60,12 @@ use world::{EntityKind, SceneEntity};
 /// Árvores e rochas fora do `Sim` principal até esta distância da câmera, m, ganham a malha
 /// completa (galhos e folhas, rocha); além disso, o impostor.
 pub const DIST_FORA_DETALHE: f32 = 150.0;
+
+/// Mais perto que isto a construção entra com a malha completa mesmo sem orçamento, m.
+const SEMPRE_INTEIRA: f32 = 60.0;
+
+/// Quanto mais perto a câmera precisa chegar para o impostor voltar à malha completa, m.
+const FOLGA_DETALHE: f32 = 12.0;
 
 /// Até esta distância, m, os impostores usam células de [`CEL_IMPOSTOR`]`[0]`; além, de
 /// [`CEL_IMPOSTOR`]`[1]`.
@@ -102,6 +110,51 @@ struct PecaFora {
     /// Pose congelada dos pontos (`None` = o repouso).
     agora: Option<Vec<Vec3>>,
     raio: f32,
+    /// Aparência com que saiu do `Sim`; sem ela, a do material.
+    veste: Option<Veste>,
+    /// Do repouso para a pose congelada: centro de lá, centro de cá e giro.
+    leva: (Vec3, Vec3, Quat),
+    /// Entortada além do que a forma dela aguenta: aparece como pedaço, pelos pontos, como no `Sim`.
+    quebrada: bool,
+}
+
+impl PecaFora {
+    /// Acha a pose congelada, como no `Sim`: só pelos pontos `sobrou` (de quem se perdeu, a última posição é velha) e
+    /// a partir do giro com que ela saiu de lá (de longe demais o ajuste para no meio do caminho).
+    fn pousar(&mut self, sobrou: &[bool]) {
+        let Some(agora) = &self.agora else {
+            return;
+        };
+        if self.visual.tipo == TipoPeca::Lona {
+            // a grade dela precisa de todos os pontos
+            if sobrou.contains(&false) {
+                self.quebrar(sobrou);
+            }
+            return;
+        }
+        let (mut rel, la): (Vec<Vec3>, Vec<Vec3>) = (self.repouso.iter().zip(agora))
+            .zip(sobrou)
+            .filter(|x| *x.1)
+            .map(|((r, a), _)| (*r, *a))
+            .unzip();
+        let c0 = rel.iter().copied().sum::<Vec3>() / rel.len().max(1) as f32;
+        rel.iter_mut().for_each(|q| *q -= c0);
+        let giro = self.veste.map_or(Quat::IDENTITY, |v| v.giro);
+        let (c1, r, desvio) = ajustar(&rel, &la, giro);
+        self.leva = (c0, c1, r);
+        if desvio > desvio_max(self.raio) {
+            self.quebrar(sobrou);
+        }
+    }
+
+    /// Só os pontos que restam aparecem.
+    fn quebrar(&mut self, sobrou: &[bool]) {
+        self.quebrada = true;
+        if let Some(agora) = &mut self.agora {
+            let mut k = sobrou.iter();
+            agora.retain(|_| k.next().is_none_or(|s| *s));
+        }
+    }
 }
 
 /// Entidade fora do `Sim` principal, montada. As malhas saem sob demanda.
@@ -116,11 +169,16 @@ struct EntFora {
     amostras: Arc<Vec<Amostra>>,
     /// Árvores têm os próprios níveis, até o fim do alcance: nunca viram impostor.
     arvore: Option<Box<ArvoreFora>>,
+    /// Malhas da forma anterior: desenhadas até as desta ficarem prontas.
+    velha: Option<Box<Malhas>>,
+    /// Desenhada como longe (a volta tem folga).
+    longe: bool,
 }
 
 pub(super) struct ArvoreFora {
     pub(super) forma: Arvore,
     pub(super) poses: Vec<Pose>,
+    limites: Aabb,
     vento: Vento,
 }
 
@@ -142,6 +200,63 @@ struct Forma {
     params: Arc<TreeParams>,
     /// `None` por dentro = sem forma.
     pronta: Option<Option<Box<Arvore>>>,
+}
+
+/// Malha completa e impostores de uma forma.
+#[derive(Default)]
+struct Malhas {
+    completa: Option<Vec<Arc<VisualMesh>>>,
+    impostores: [Option<Arc<VisualMesh>>; 2],
+}
+
+impl EntFora {
+    /// As malhas que esta forma tinha para mostrar; as da anterior, se ainda não tinha nenhuma.
+    fn aposentar(self) -> Option<Box<Malhas>> {
+        if self.completa.is_none() && self.impostores.iter().all(Option::is_none) {
+            return self.velha;
+        }
+        Some(Box::new(Malhas {
+            completa: self.completa,
+            impostores: self.impostores,
+        }))
+    }
+
+    fn tem_malha(&self) -> bool {
+        self.arvore.is_some()
+            || self.completa.is_some()
+            || self.impostores.iter().any(Option::is_some)
+            || self.velha.is_some()
+    }
+}
+
+/// Aparência de uma peça quando saiu do `Sim` (molhada, queimada, congelada).
+#[derive(Clone, Copy)]
+pub(super) struct Veste {
+    pub cor: [f32; 4],
+    pub material: VisualMaterial,
+    pub estado: MaterialState,
+    pub inteira: bool,
+    pub giro: Quat,
+}
+
+impl ArvoreFora {
+    fn na_cena(&mut self, id: &str, c: &Ctx<'_>, s: &mut Saida<'_>, menos: usize) {
+        let balanco = (c.q.entidade(id)).map_or_else(Default::default, |(_, x)| x.balanco);
+        let vento = self.vento.seguir(&balanco, c.q.tempo_s);
+        let d = c.distancia(&self.limites);
+        let teto = (menos > 0).then(|| Arvore::teto_da_copa(d, menos));
+        let ini = s.cena.poses.len();
+        s.cena.poses.extend(self.poses.iter().map(|p| {
+            let mut p = *p;
+            p.estado[2] = vento.x;
+            p.estado[3] = vento.z;
+            p.params[3] = teto.unwrap_or(p.params[3]);
+            p
+        }));
+        for m in self.forma.malhas_simples(d, menos) {
+            s.objeto(m.clone(), ini, 1, self.limites, false);
+        }
+    }
 }
 
 /// O que a oficina entrega.
@@ -173,12 +288,21 @@ pub(super) struct Fora {
     avisadas: usize,
     tabela: Option<(u64, Arc<Tabela>)>,
     aguas: Option<(ChaveDasAguas, Vec<Arc<SurfaceMesh>>)>,
+    /// [`lagos_cobertos`], conferidos a cada [`CONFERE_LAGOS`] passos e quando muda o número de regiões reduzidas.
+    cobertos: Option<((u64, usize), BTreeSet<String>)>,
     /// Águas de cenário: entidade e superfície.
     aguas_cenario: Option<((u64, u64), Vec<(String, Arc<SurfaceMesh>)>)>,
+    /// Aparência das peças ao sair do `Sim`.
+    vestes: BTreeMap<String, Arc<Vec<Veste>>>,
+    /// Árvores e rochas que saíram do `Sim` caídas, roladas ou sem pedaços: onde estava cada partícula (NaN = nenhuma).
+    deitadas: BTreeMap<String, Arc<Vec<Vec3>>>,
+    /// Voltaram ao `Sim` e ainda não têm malha lá: continuam desenhadas daqui.
+    seguras: BTreeSet<String>,
+    ligada: bool,
 }
 
-/// Entidades, o que está fora do `Sim` e os trechos de rio com água simulada.
-type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>);
+/// Entidades, o que está fora do `Sim`, os trechos de rio com água simulada e as águas que aparecem por ela.
+type ChaveDasAguas = (u64, u64, Vec<TrechoVivo>, BTreeSet<String>);
 
 /// Aparência dos materiais, com dono próprio para as montagens à parte.
 pub(super) struct Tabela {
@@ -240,13 +364,14 @@ fn chave(e: &EntidadeQuadro, o: &ForaDoSim) -> u64 {
     fnv(&mut h, t.rotation.w.to_bits() as u64);
     match o {
         ForaDoSim::Adormecida | ForaDoSim::Cenario => fnv(&mut h, 1),
-        ForaDoSim::Guardada {
-            total, em_disco, ..
-        } => {
+        // ir para o disco ou voltar dele não muda a forma: só o que sobrou dela muda
+        ForaDoSim::Guardada { posicoes, .. } => {
             fnv(&mut h, 2);
             fnv(&mut h, e.corpo.0 as u64);
-            fnv(&mut h, *total as u64);
-            fnv(&mut h, *em_disco as u64);
+            fnv(
+                &mut h,
+                posicoes.as_ref().map_or(u64::MAX, |p| p.len() as u64),
+            );
             fnv(&mut h, e.pecas.as_ref().map_or(0, |p| p.revisao));
         }
     }
@@ -277,13 +402,14 @@ fn pecas_paradas(
     materiais: &MaterialRegistry,
     pecas: &[world::build::PecaViva],
     posicoes: Option<&[Vec3]>,
-    em_disco: bool,
+    vestes: Option<&[Veste]>,
 ) -> Vec<PecaFora> {
     let agora_de = |p: &world::build::PecaViva| -> Option<Vec<Vec3>> {
         (p.ultimas.len() == p.repouso.len() && p.ultimas.iter().any(|q| *q != Vec3::ZERO))
             .then(|| p.ultimas.clone())
     };
-    // corpo inteiro guardado (ou só em disco, sem como conferir): todas as peças
+    let vestes = vestes.filter(|v| v.len() == pecas.len());
+    // corpo inteiro guardado (ou em disco sem nada sabido dele): todas as peças
     let todas = posicoes.is_none();
     let mut grade: BTreeMap<(i32, i32, i32), Vec<Vec3>> = BTreeMap::new();
     const CEL: f32 = 0.05;
@@ -296,42 +422,49 @@ fn pecas_paradas(
     }
     pecas
         .iter()
-        .filter_map(|p| {
+        .enumerate()
+        .filter_map(|(k, p)| {
             let agora = agora_de(p);
             let pts = agora.as_deref().unwrap_or(&p.repouso);
             if pts.is_empty() {
                 return None;
             }
             let raio = raio_da_peca(&p.repouso);
+            // o ponto perdido antes de sair do `Sim` vem sem posição
+            let mut sobrou: Vec<bool> = pts.iter().map(|q| q.is_finite()).collect();
             if !todas {
                 let tol = raio * 0.5 + 1e-4;
-                let achadas = pts
-                    .iter()
-                    .filter(|q| {
-                        let (cx, cy, cz) = chave(**q);
-                        (-1..=1).any(|dx| {
-                            (-1..=1).any(|dy| {
-                                (-1..=1).any(|dz| {
-                                    grade
-                                        .get(&(cx + dx, cy + dy, cz + dz))
-                                        .is_some_and(|l| l.iter().any(|g| g.distance(**q) <= tol))
-                                })
+                let achada = |q: &Vec3| {
+                    let (cx, cy, cz) = chave(*q);
+                    (-1..=1).any(|dx| {
+                        (-1..=1).any(|dy| {
+                            (-1..=1).any(|dz| {
+                                grade
+                                    .get(&(cx + dx, cy + dy, cz + dz))
+                                    .is_some_and(|l| l.iter().any(|g| g.distance(*q) <= tol))
                             })
                         })
                     })
-                    .count();
-                if (achadas as f32) < PECA_INTEIRA_MIN * pts.len() as f32 && !em_disco {
-                    return None;
-                }
+                };
+                (sobrou.iter_mut().zip(pts)).for_each(|(s, q)| *s = *s && achada(q));
             }
-            Some(PecaFora {
+            let achadas = sobrou.iter().filter(|s| **s).count();
+            if (achadas as f32) < PECA_INTEIRA_MIN * pts.len() as f32 {
+                return None;
+            }
+            let mut f = PecaFora {
                 visual: p.visual.clone(),
                 material: p.material.clone(),
                 mat: mat_de(materiais, &p.material),
                 repouso: p.repouso.clone(),
                 agora,
                 raio,
-            })
+                veste: vestes.map(|v| v[k]).filter(|v| v.inteira),
+                leva: (Vec3::ZERO, Vec3::ZERO, Quat::IDENTITY),
+                quebrada: false,
+            };
+            f.pousar(&sobrou);
+            Some(f)
         })
         .collect()
 }
@@ -398,6 +531,9 @@ fn pecas_adormecidas(
                 repouso,
                 agora: None,
                 raio,
+                veste: None,
+                leva: (Vec3::ZERO, Vec3::ZERO, Quat::IDENTITY),
+                quebrada: false,
             }
         })
         .collect()
@@ -405,15 +541,29 @@ fn pecas_adormecidas(
 
 /// Malha completa de uma construção (peças em paralelo, na ordem).
 fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
-    let est = MaterialState::default();
     let feitas: Vec<Option<(Vec<VisualVertex>, Vec<u32>)>> = pecas
         .par_iter()
         .map(|pf| {
             let v = &pf.visual;
+            let est = pf.veste.map_or_else(MaterialState::default, |x| x.estado);
+            let vestida = |(cor, mat): ([f32; 4], VisualMaterial)| {
+                pf.veste.map_or((cor, mat), |x| (x.cor, x.material))
+            };
             let pts = pf.agora.as_deref().unwrap_or(&pf.repouso);
             if let (TipoPeca::Lona, FormaPeca::Pano { nx, nz, .. }) = (v.tipo, v.forma) {
-                let (cor, mat) = ctx.aparencia(pf.mat, 1.0);
+                let (cor, mat) = vestida(ctx.aparencia(pf.mat, 1.0));
                 return Some(pano(pts, nx, nz, cor, &mat, &est));
+            }
+            if pf.quebrada {
+                let pontos: Vec<Amostra> = (pts.iter())
+                    .map(|p| Amostra {
+                        p: *p,
+                        mat: pf.mat,
+                        tom: 1.0,
+                    })
+                    .collect();
+                let m = impostor(&pontos, 2.0 * pf.raio, ctx);
+                return Some((m.v, m.t));
             }
             let inv = v.rotacao.inverse();
             let fisico = |meia: Vec3| -> Vec3 {
@@ -424,17 +574,9 @@ fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
                 h
             };
             let (geo, tom) = geo_da_peca(v, &pf.material, &fisico)?;
-            let (cor, mat) = ctx.aparencia(pf.mat, tom);
+            let (cor, mat) = vestida(ctx.aparencia(pf.mat, tom));
             // pose congelada: repouso → agora (shape matching); adormecida: o repouso
-            let (c0, c1, r) = match &pf.agora {
-                Some(agora) if !pf.repouso.is_empty() => {
-                    let c0 = pf.repouso.iter().copied().sum::<Vec3>() / pf.repouso.len() as f32;
-                    let rel: Vec<Vec3> = pf.repouso.iter().map(|q| *q - c0).collect();
-                    let (c1, r, _) = ajustar(&rel, agora, Quat::IDENTITY);
-                    (c0, c1, r)
-                }
-                _ => (Vec3::ZERO, Vec3::ZERO, Quat::IDENTITY),
-            };
+            let (c0, c1, r) = pf.leva;
             let verts = (0..geo.p.len())
                 .map(|k| {
                     let p = v.centro + v.rotacao * geo.p[k];
@@ -461,16 +603,23 @@ fn malha_construcao(pecas: &[PecaFora], ctx: &Tabela) -> Pronta {
     out
 }
 
-/// Árvore no repouso pela definição: a mesma forma de perto, com um nível por distância, e a cor de cada
-/// pose pelo material.
-pub(super) fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Option<ArvoreFora> {
+/// Árvore pela definição: a mesma forma de perto, com um nível por distância, e a cor de cada pose pelo
+/// material. `deitada` diz onde ficou cada partícula da que caiu ou perdeu pedaço; sem ela, em pé.
+pub(super) fn montar_arvore(
+    p: &TreeParams,
+    xf: &Transform,
+    ctx: &Tabela,
+    deitada: Option<&[Vec3]>,
+) -> Option<ArvoreFora> {
     if p.especie == TreeSpecies::Coqueiro {
         // só existe como árvore de cenário, que é montada na origem
         let (forma, poses) =
             arvore::coqueiro::montar(p, |nome| ctx.mat(mat_de(&ctx.registro, nome)).color)?;
+        let limites = forma.limites();
         return Some(ArvoreFora {
             forma,
             poses,
+            limites,
             vento: Vento::default(),
         });
     }
@@ -485,10 +634,24 @@ pub(super) fn montar_arvore(p: &TreeParams, xf: &Transform, ctx: &Tabela) -> Opt
         pose.com_aparencia(cor, &mat, &MaterialState::default(), Highlight::Nenhum)
     };
     let razao = forma.razao(|nome| ctx.mat(mat_de(&ctx.registro, nome)).color);
-    let poses = forma.paradas(vestir, razao);
+    let deitada = deitada.filter(|d| d.len() == t.asset.particles.len());
+    let (poses, limites) = match deitada {
+        Some(d) => {
+            let onde = |k: u32| Some(d[k as usize]).filter(|q| q.is_finite());
+            let v = forma.poses(onde, vestir, |_| false, razao, Vec3::ZERO);
+            if v.bons == 0 {
+                return None;
+            }
+            let folga = Vec3::splat(1.2);
+            let limites = Aabb::new(v.limites.min - folga, v.limites.max + folga);
+            (v.poses, limites)
+        }
+        None => (forma.paradas(vestir, razao), forma.limites()),
+    };
     Some(ArvoreFora {
         forma,
         poses,
+        limites,
         vento: Vento::default(),
     })
 }
@@ -499,6 +662,7 @@ fn montar_rocha(
     p: &RockParams,
     xf: &Transform,
     ctx: &Tabela,
+    deitada: Option<&[Vec3]>,
 ) -> Option<(Vec<(VisualMeshKind, Pronta)>, Vec<Amostra>)> {
     let asset = GeneratorSpec::Rocha(p.clone()).build().ok()?;
     let mats: Vec<u32> = asset.materials.iter().map(|n| mat_de(reg, n)).collect();
@@ -509,14 +673,25 @@ fn montar_rocha(
         .copied()
         .unwrap_or(0);
     let escala = (xf.scale.x.abs() + xf.scale.y.abs() + xf.scale.z.abs()) / 3.0;
+    // a que rolou: do repouso para onde parou
+    let repouso: Vec<Vec3> = asset.particles.iter().map(|q| xf.apply(q.pos)).collect();
+    let c0 = repouso.iter().copied().sum::<Vec3>() / repouso.len().max(1) as f32;
+    let (c1, giro) = deitada
+        .filter(|d| d.len() == repouso.len() && d.iter().all(|q| q.is_finite()))
+        .map_or((c0, Quat::IDENTITY), |d| {
+            let rel: Vec<Vec3> = repouso.iter().map(|q| *q - c0).collect();
+            let (c1, r, _) = ajustar(&rel, d, Quat::IDENTITY);
+            (c1, r)
+        });
+    let leva = |q: Vec3| c1 + giro * (q - c0);
     let geo: Geo = malha_rocha(p);
     let (cor, mat) = ctx.aparencia(mat0, 1.0);
     let est = MaterialState::default();
     let mut m = Pronta::default();
     for k in 0..geo.p.len() {
         m.v.push(VisualVertex::new(
-            xf.translation + xf.rotation * (geo.p[k] * escala),
-            xf.rotation * geo.n[k],
+            leva(xf.translation + xf.rotation * (geo.p[k] * escala)),
+            giro * (xf.rotation * geo.n[k]),
             geo.l[k],
             cor,
             geo.f[k],
@@ -529,7 +704,7 @@ fn montar_rocha(
         .particles
         .iter()
         .map(|q| Amostra {
-            p: xf.apply(q.pos),
+            p: leva(xf.apply(q.pos)),
             mat: mats.get(q.material as usize).copied().unwrap_or(mat0),
             tom: 1.0,
         })
@@ -542,29 +717,33 @@ enum Entrada {
     /// Construção já construída: as peças vivas pela pose congelada.
     Parada(Vec<PecaFora>),
     /// Pela definição (adormecida, ou árvore/rocha parada).
-    Gerar(GeneratorSpec, Transform),
+    Gerar(GeneratorSpec, Transform, Option<Arc<Vec<Vec3>>>),
 }
 
-fn entrada(materiais: &MaterialRegistry, e: &EntidadeQuadro, o: &ForaDoSim) -> Option<Entrada> {
+fn entrada(
+    materiais: &MaterialRegistry,
+    e: &EntidadeQuadro,
+    o: &ForaDoSim,
+    vestes: Option<&[Veste]>,
+    deitada: Option<Arc<Vec<Vec3>>>,
+) -> Option<Entrada> {
     let def = e.def.as_deref()?;
     let EntityKind::Gerador { tipo, params } = &def.kind else {
         return None;
     };
-    if let (
-        ForaDoSim::Guardada {
-            em_disco, posicoes, ..
-        },
-        Some(p),
-    ) = (o, &e.pecas)
-    {
+    if let (ForaDoSim::Guardada { posicoes, .. }, Some(p)) = (o, &e.pecas) {
         return Some(Entrada::Parada(pecas_paradas(
             materiais,
             &p.pecas,
             posicoes.as_deref(),
-            *em_disco,
+            vestes,
         )));
     }
-    Some(Entrada::Gerar(spec_de(tipo, params)?, def.transform))
+    Some(Entrada::Gerar(
+        spec_de(tipo, params)?,
+        def.transform,
+        deitada,
+    ))
 }
 
 /// Monta a entidade (a malha completa das construções sai sob demanda). `None` sem forma
@@ -580,19 +759,18 @@ fn montar(reg: &MaterialRegistry, e: Entrada, ctx: &Tabela) -> Option<EntFora> {
             ef.construcao = true;
             pecas = p;
         }
-        Entrada::Gerar(GeneratorSpec::Construcao(s), xf) => {
+        Entrada::Gerar(GeneratorSpec::Construcao(s), xf, _) => {
             ef.construcao = true;
             pecas = pecas_adormecidas(reg, &s, &xf);
         }
-        Entrada::Gerar(GeneratorSpec::Arvore(p), xf) => {
-            let a = montar_arvore(&p, &xf, ctx)?;
-            let b = a.forma.limites();
-            ef.centro = (b.min + b.max) * 0.5;
+        Entrada::Gerar(GeneratorSpec::Arvore(p), xf, d) => {
+            let a = montar_arvore(&p, &xf, ctx, d.as_deref().map(Vec::as_slice))?;
+            ef.centro = (a.limites.min + a.limites.max) * 0.5;
             ef.arvore = Some(Box::new(a));
             return Some(ef);
         }
-        Entrada::Gerar(GeneratorSpec::Rocha(p), xf) => {
-            let (m, a) = montar_rocha(reg, &p, &xf, ctx)?;
+        Entrada::Gerar(GeneratorSpec::Rocha(p), xf, d) => {
+            let (m, a) = montar_rocha(reg, &p, &xf, ctx, d.as_deref().map(Vec::as_slice))?;
             ef.completa = prontas(m);
             amostras = a;
         }
@@ -607,6 +785,7 @@ fn montar(reg: &MaterialRegistry, e: Entrada, ctx: &Tabela) -> Option<EntFora> {
                     .as_deref()
                     .unwrap_or(&pf.repouso)
                     .iter()
+                    .filter(|p| p.is_finite())
                     .map(move |&p| Amostra {
                         p,
                         mat: pf.mat,
@@ -766,16 +945,32 @@ impl Fora {
                 continue;
             };
             match (f, &mut g.ent) {
-                (Feito::Entidade(e), _) => {
+                (Feito::Entidade(mut e), _) => {
+                    if let Some(antes) = g.ent.take() {
+                        e.longe = antes.longe;
+                        e.velha = antes.aposentar();
+                    }
+                    // sem forma nova (a construção acabou), não há o que esperar
+                    if e.amostras.is_empty() || e.completa.is_some() {
+                        e.velha = None;
+                    }
                     *g = Guardada {
                         chave: sig,
                         ent: Some(*e),
-                    }
+                    };
                 }
                 // malha de uma forma que já foi trocada: não serve
                 _ if g.chave != sig => {}
-                (Feito::Completa(m), Some(e)) => e.completa = Some(vec![m]),
-                (Feito::Impostor(n, m), Some(e)) => e.impostores[n] = Some(m),
+                (Feito::Completa(m), Some(e)) => {
+                    e.completa = Some(vec![m]);
+                    e.velha = None;
+                }
+                (Feito::Impostor(n, m), Some(e)) => {
+                    e.impostores[n] = Some(m);
+                    if e.longe {
+                        e.velha = None;
+                    }
+                }
                 _ => {}
             }
         }
@@ -799,12 +994,73 @@ impl Fora {
         }
     }
 
+    /// Começo do quadro: recebe o que ficou pronto.
+    pub(super) fn comecar(&mut self, ligada: bool) {
+        self.ligada = ligada;
+        self.seguras.clear();
+        self.guardar(false);
+    }
+
+    /// Já tem o que desenhar desta entidade (ou ela não é desenhada daqui).
+    pub(super) fn pronta(&self, id: &str) -> bool {
+        !self.ligada
+            || self
+                .ents
+                .get(id)
+                .and_then(|g| g.ent.as_ref())
+                .is_some_and(|e| e.amostras.is_empty() || e.tem_malha())
+    }
+
+    /// Aparência das peças de uma construção que saiu do `Sim`.
+    pub(super) fn vestir(&mut self, id: &str, v: Arc<Vec<Veste>>) {
+        self.vestes.insert(id.to_owned(), v);
+    }
+
+    /// Uma árvore ou rocha saiu do `Sim` fora da forma da definição: vale onde estava cada partícula.
+    pub(super) fn deitar(&mut self, id: &str, posicoes: &[Vec3]) {
+        // NaN é diferente de si mesmo: compara os bits
+        let igual = |v: &Arc<Vec<Vec3>>| {
+            v.len() == posicoes.len()
+                && (v.iter().zip(posicoes))
+                    .all(|(a, b)| a.to_array().map(f32::to_bits) == b.to_array().map(f32::to_bits))
+        };
+        if !self.deitadas.get(id).is_some_and(igual) {
+            (self.deitadas).insert(id.to_owned(), Arc::new(posicoes.to_vec()));
+            self.ents.remove(id);
+        }
+    }
+
+    /// Esta voltou ao `Sim` e ainda não tem malha lá: segue desenhada daqui, se houver o que desenhar.
+    pub(super) fn segurar(&mut self, id: &str) -> bool {
+        let tem = self.ligada
+            && self
+                .ents
+                .get(id)
+                .and_then(|g| g.ent.as_ref())
+                .is_some_and(EntFora::tem_malha);
+        if tem {
+            self.seguras.insert(id.to_owned());
+        }
+        tem
+    }
+
     /// `so_cenario`: o que saiu do `Sim` pela distância fica de fora.
     pub(super) fn extrair(&mut self, c: &Ctx<'_>, s: &mut Saida<'_>, so_cenario: bool) {
         let q = c.q;
-        let revs = (q.entidades.revisao, q.fora.revisao, q.rios.clone());
+        let agora = (q.passo / CONFERE_LAGOS, q.reduzidas.len());
+        if !so_cenario && self.cobertos.as_ref().is_none_or(|(v, _)| *v != agora) {
+            self.cobertos = Some((agora, lagos_cobertos(q)));
+        }
+        let mut presentes = (self.cobertos.as_ref()).map_or_else(BTreeSet::new, |(_, v)| v.clone());
+        presentes.extend(
+            (q.entidades.lista.iter().zip(&q.estados))
+                .filter(|(e, x)| !x.particulas.vazia() && e_agua(e))
+                .map(|(e, _)| e.id.clone()),
+        );
+        let (entidades, fora) = (q.entidades.revisao, q.fora.revisao);
+        let revs = (entidades, fora, q.rios.clone(), presentes);
         if self.aguas.as_ref().is_none_or(|(r, _)| *r != revs) {
-            let v = aguas_adormecidas(q, s.cena.liquid_style);
+            let v = aguas_adormecidas(q, s.cena.liquid_style, &revs.3);
             self.aguas = Some((revs, v.into_iter().map(Arc::new).collect()));
         }
         if let Some((_, v)) = self.aguas.as_ref().filter(|_| !so_cenario) {
@@ -820,7 +1076,6 @@ impl Fora {
             }
         }
         let tabela = self.tabela(c);
-        self.guardar(false);
 
         // candidatas, das mais perto para as mais longe
         let mut lista: Vec<(f32, &Arc<EntidadeQuadro>, &ForaDoSim)> = Vec::new();
@@ -858,7 +1113,10 @@ impl Fora {
         }
         lista.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
         let vistas: BTreeSet<&str> = lista.iter().map(|(_, e, _)| e.id.as_str()).collect();
-        self.ents.retain(|k, _| vistas.contains(k.as_str()));
+        self.ents
+            .retain(|k, _| vistas.contains(k.as_str()) || self.seguras.contains(k));
+        self.vestes.retain(|k, _| q.entidade(k).is_some());
+        self.deitadas.retain(|k, _| q.entidade(k).is_some());
 
         let teto = if c.esperar || c.tapado {
             usize::MAX
@@ -879,18 +1137,32 @@ impl Fora {
             });
             if g.chave != k || g.ent.is_none() {
                 let (e, o, t) = ((*e).clone(), (*o).clone(), tabela.clone());
+                let vestes = self.vestes.get(&e.id).cloned();
+                let deitada = self.deitadas.get(&e.id).cloned();
                 self.oficina
                     .pedir_na_vez(vez(*d), chave_texto(&e.id), k, move || {
-                        let feita = entrada(&t.registro, &e, &o)
-                            .and_then(|x| montar(&t.registro, x, &t))
-                            // sem forma: guarda vazia (não remonta a cada quadro)
-                            .unwrap_or_default();
+                        let feita = entrada(
+                            &t.registro,
+                            &e,
+                            &o,
+                            vestes.as_deref().map(Vec::as_slice),
+                            deitada,
+                        )
+                        .and_then(|x| montar(&t.registro, x, &t))
+                        // sem forma: guarda vazia (não remonta a cada quadro)
+                        .unwrap_or_default();
                         Feito::Entidade(Box::new(feita))
                     });
             }
         }
         if c.esperar {
             self.guardar(true);
+        }
+        for (d, e, _) in &lista {
+            if let Some(ef) = self.ents.get_mut(&e.id).and_then(|g| g.ent.as_mut()) {
+                let limite = DIST_FORA_DETALHE - if ef.longe { FOLGA_DETALHE } else { 0.0 };
+                ef.longe = *d > limite;
+            }
         }
         self.pedir_malhas(&lista, &tabela, teto);
         if c.esperar {
@@ -978,7 +1250,7 @@ impl Fora {
                 };
                 let (p, t) = (f.params.clone(), tabela.clone());
                 self.oficina.pedir_na_vez(vez(*d), k, k, move || {
-                    let a = montar_arvore(&p, &Transform::IDENTITY, &t);
+                    let a = montar_arvore(&p, &Transform::IDENTITY, &t, None);
                     Feito::Forma(a.map(|a| Box::new(a.forma.partilhada(&a.poses))))
                 });
             }
@@ -1094,7 +1366,7 @@ impl Fora {
                 continue;
             };
             let k = chave_texto(&e.id);
-            if ef.construcao && ef.completa.is_none() && *d <= DIST_FORA_DETALHE {
+            if ef.construcao && ef.completa.is_none() && !ef.longe {
                 let (p, t) = (ef.pecas.clone(), tabela.clone());
                 self.oficina.pedir_na_vez(vez(*d), k, g.chave, move || {
                     Feito::Completa(malha(VisualMeshKind::Peca, malha_construcao(&p, &t)))
@@ -1102,7 +1374,7 @@ impl Fora {
                 continue;
             }
             let n = usize::from(*d > DIST_IMPOSTOR_FINO);
-            if *d > DIST_FORA_DETALHE && ef.impostores[n].is_none() {
+            if ef.longe && ef.impostores[n].is_none() {
                 let (a, t) = (ef.amostras.clone(), tabela.clone());
                 self.oficina.pedir_na_vez(vez(*d), k, g.chave, move || {
                     let p = impostor(&a, CEL_IMPOSTOR[n], &t);
@@ -1125,12 +1397,38 @@ impl Fora {
             .filter_map(|(_, e, _)| self.ents.get(&e.id)?.ent.as_ref()?.arvore.as_deref())
             .map(minimo)
             .sum();
+        for id in &self.seguras {
+            let Some(ef) = self.ents.get_mut(id).and_then(|g| g.ent.as_mut()) else {
+                continue;
+            };
+            if let Some(a) = &mut ef.arvore {
+                a.na_cena(id, c, s, 0);
+                s.stats.outside_full += 1;
+                s.stats.outside_entities += 1;
+                continue;
+            }
+            let velha = ef.velha.as_ref();
+            let completa = ef.completa.as_ref();
+            let imp = ef.impostores.iter().flatten().next();
+            if let Some(ms) = completa.or(velha.and_then(|v| v.completa.as_ref())) {
+                for m in ms {
+                    orc_pecas = orc_pecas.saturating_sub(m.vertices().len());
+                    s.malha_no_mundo(m.clone(), 0.0);
+                }
+                s.stats.pieces += ef.pecas.iter().filter(|p| !p.quebrada).count();
+                s.stats.outside_full += 1;
+            } else if let Some(m) = imp {
+                s.malha_no_mundo(m.clone(), 0.0);
+                s.stats.outside_impostors += 1;
+            }
+            s.stats.outside_entities += 1;
+        }
         for (d, e, _) in lista {
             let Some(ef) = self.ents.get_mut(&e.id).and_then(|g| g.ent.as_mut()) else {
                 continue;
             };
             if let Some(a) = &mut ef.arvore {
-                let limites = a.forma.limites();
+                let limites = a.limites;
                 let d = c.distancia(&limites);
                 reserva -= minimo(a);
                 let livre = orc_fora.saturating_sub(reserva);
@@ -1144,32 +1442,23 @@ impl Fora {
                 }
                 orc_fora -= v;
                 s.stats.outside_simplified += usize::from(menos > 0);
-                let teto = (menos > 0).then(|| Arvore::teto_da_copa(d, menos));
-                let balanco =
-                    (c.q.entidade(&e.id)).map_or_else(Default::default, |(_, x)| x.balanco);
-                let vento = a.vento.seguir(&balanco, c.q.tempo_s);
-                let ini = s.cena.poses.len();
-                s.cena.poses.extend(a.poses.iter().map(|p| {
-                    let mut p = *p;
-                    p.estado[2] = vento.x;
-                    p.estado[3] = vento.z;
-                    p.params[3] = teto.unwrap_or(p.params[3]);
-                    p
-                }));
-                for m in a.forma.malhas_simples(d, menos) {
-                    s.objeto(m.clone(), ini, 1, limites, false);
-                }
+                a.na_cena(&e.id, c, s, menos);
                 s.stats.outside_full += 1;
                 s.stats.outside_entities += 1;
                 continue;
             }
             let n = usize::from(*d > DIST_IMPOSTOR_FINO);
-            // o nível certo; enquanto ele não chega, o que houver
-            let perto = *d <= DIST_FORA_DETALHE;
-            let imp = ef.impostores[n].as_ref().or(ef.impostores[1 - n].as_ref());
+            // o nível certo; enquanto ele não chega, o da forma anterior, e por fim o que houver
+            let perto = !ef.longe;
+            let da_velha = |v: &Malhas| v.impostores[n].clone().or(v.impostores[1 - n].clone());
+            let imp = ef.impostores[n]
+                .clone()
+                .or_else(|| ef.velha.as_deref().and_then(da_velha))
+                .or_else(|| ef.impostores[1 - n].clone());
             let completa = ef
                 .completa
                 .as_ref()
+                .or_else(|| ef.velha.as_ref().and_then(|v| v.completa.as_ref()))
                 .filter(|_| perto || imp.is_none())
                 .filter(|m| {
                     let v: usize = m.iter().map(|m| m.vertices().len()).sum();
@@ -1179,9 +1468,9 @@ impl Fora {
                         &mut orc_fora
                     };
                     let guardado = if ef.construcao { 0 } else { reserva };
-                    let cabe = v + guardado <= *orc;
+                    let cabe = v + guardado <= *orc || (ef.construcao && *d < SEMPRE_INTEIRA);
                     if cabe {
-                        *orc -= v;
+                        *orc = orc.saturating_sub(v);
                     }
                     cabe
                 });
@@ -1189,7 +1478,7 @@ impl Fora {
                 ms.iter().for_each(|m| s.malha_no_mundo(m.clone(), 0.0));
                 s.stats.outside_full += 1;
                 s.stats.outside_entities += 1;
-                s.stats.pieces += ef.pecas.len();
+                s.stats.pieces += ef.pecas.iter().filter(|p| !p.quebrada).count();
             } else if let Some(m) = imp {
                 if m.vertices().len() + reserva > orc_fora {
                     s.stats.outside_over_budget += 1;
@@ -1230,6 +1519,14 @@ fn margem_da_agua(e: &EntidadeQuadro) -> Option<(generators::AguaCenario, Vec<Ve
         .map(|p| t.apply(Vec3::new(p.x, 0.0, p.y)))
         .collect();
     Some((a, v))
+}
+
+/// Material e margem, no mundo, de cada água de cenário.
+pub(in crate::extract) fn margens_das_aguas(q: &QuadroMundo) -> Vec<(String, Vec<Vec3>)> {
+    (q.entidades.lista.iter())
+        .filter_map(|e| margem_da_agua(e))
+        .map(|(a, m)| (a.material, m))
+        .collect()
 }
 
 /// Caixas das águas de cenário: a planície em volta da cena conta com elas, como com os modelos.
@@ -1278,14 +1575,96 @@ fn aguas_de_cenario(c: &Ctx<'_>, agua: SurfaceStyle) -> Vec<(String, Arc<Surface
         .collect()
 }
 
-/// Superfícies de água das entidades `agua` sem partículas vivas (adormecidas, em regiões
+fn e_agua(e: &EntidadeQuadro) -> bool {
+    (e.def.as_deref())
+        .is_some_and(|d| matches!(&d.kind, EntityKind::Gerador { tipo, .. } if tipo == "agua"))
+}
+
+/// De quantos em quantos passos se confere que lagos têm a água de volta.
+const CONFERE_LAGOS: u64 = 30;
+
+/// Lagos de até [`LAGO_PEQUENO`] cuja água, de volta de longe como partículas soltas, sem dono, cobre quase todo o
+/// contorno: aparecem por ela. Com a folha plana da definição por cima, a beira do contorno seria um degrau no meio d'água.
+fn lagos_cobertos(q: &QuadroMundo) -> BTreeSet<String> {
+    /// Lado da caixa, m, que o maior deles ocupa.
+    const LAGO_PEQUENO: f32 = 60.0;
+    const COBERTO: f32 = 0.7;
+    let mut out = BTreeSet::new();
+    for (e, estado) in q.entidades.lista.iter().zip(&q.estados) {
+        let Some(def) = e.def.as_deref().filter(|_| estado.particulas.vazia()) else {
+            continue;
+        };
+        let EntityKind::Gerador { tipo, params } = &def.kind else {
+            continue;
+        };
+        if tipo != "agua" || params.get_str("tipo", "lago") != "lago" {
+            continue;
+        }
+        let t = def.transform.translation;
+        let Some(lista) = params.get("contorno").and_then(world::Value::as_list) else {
+            continue;
+        };
+        let pts: Vec<glam::Vec2> = (lista.iter().filter_map(world::Value::as_vec3))
+            .map(|p| glam::Vec2::new(t.x + p.x, t.z + p.z))
+            .collect();
+        let (a, b) = pts.iter().fold(
+            (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY),
+            |(a, b), p| (a.min(*p), b.max(*p)),
+        );
+        let n = (b - a).ceil();
+        if pts.len() < 3 || n.max_element() > LAGO_PEQUENO {
+            continue;
+        }
+        // quadrados de um metro, com ou sem água
+        let (nx, nz) = (n.x.max(1.0) as usize, n.y.max(1.0) as usize);
+        let mut com = vec![false; nx * nz];
+        for p in std::iter::once(&q.particulas).chain(q.reduzidas.iter().map(|r| &*r.particulas)) {
+            for ((p, fase), sinais) in p.pos.iter().zip(&p.fase).zip(&p.sinais) {
+                let d = glam::Vec2::new(p.x, p.z) - a;
+                let dentro = d.min_element() >= 0.0 && d.x < nx as f32 && d.y < nz as f32;
+                let viva = *fase == Phase::Liquid && !sinais.contains(ParticleFlags::DEAD);
+                if viva && dentro && (p.y - t.y).abs() < 1.0 {
+                    com[d.y as usize * nx + d.x as usize] = true;
+                }
+            }
+        }
+        let no_contorno = |p: glam::Vec2| {
+            let mut dentro = false;
+            for (k, a) in pts.iter().enumerate() {
+                let b = pts[(k + 1) % pts.len()];
+                if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+                {
+                    dentro = !dentro;
+                }
+            }
+            dentro
+        };
+        let (mut cabem, mut cobertos) = (0, 0);
+        for (i, com) in com.iter().enumerate() {
+            if no_contorno(a + glam::Vec2::new((i % nx) as f32 + 0.5, (i / nx) as f32 + 0.5)) {
+                cabem += 1;
+                cobertos += usize::from(*com);
+            }
+        }
+        if cabem > 0 && cobertos as f32 >= COBERTO * cabem as f32 {
+            out.insert(e.id.clone());
+        }
+    }
+    out
+}
+
+/// Superfícies de água das entidades `agua` que não aparecem pelas partículas (adormecidas, em regiões
 /// agregadas ou em disco), no estilo `estilo`.
-fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> {
+fn aguas_adormecidas(
+    q: &QuadroMundo,
+    estilo: SurfaceStyle,
+    presentes: &BTreeSet<String>,
+) -> Vec<SurfaceMesh> {
     use crate::scene::SurfaceVertex;
     let mut vs: Vec<SurfaceVertex> = Vec::new();
     let mut is: Vec<u32> = Vec::new();
     let cima = [0.0, 1.0, 0.0];
-    for (e, estado) in q.entidades.lista.iter().zip(&q.estados) {
+    for e in &q.entidades.lista {
         let Some(def) = e.def.as_deref() else {
             continue;
         };
@@ -1295,7 +1674,7 @@ fn aguas_adormecidas(q: &QuadroMundo, estilo: SurfaceStyle) -> Vec<SurfaceMesh> 
         if tipo != "agua" {
             continue;
         }
-        if !estado.particulas.vazia() {
+        if presentes.contains(&e.id) {
             continue;
         }
         let t = def.transform.translation;

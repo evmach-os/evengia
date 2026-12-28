@@ -462,6 +462,16 @@ impl GameRuntime {
             .into_iter()
             .filter(|&i| w.sim.particles.is_alive(i) && w.sim.particles.inv_mass[i as usize] > 0.0)
             .collect();
+        // um objeto montado (prefab): quem anda são as peças com corpo rígido
+        let mut pecas = w.entity(id).map_or_else(Vec::new, |e| e.filhos.clone());
+        pecas.retain(|p| w.movida_pela_fisica(p));
+        if soltas.is_empty() && !pecas.is_empty() {
+            for p in pecas {
+                let atual = w.velocidade(&p).unwrap_or_default();
+                w.definir_velocidade(&p, atual + v);
+            }
+            return;
+        }
         if soltas.is_empty() {
             if w.entities.contains_key(id) {
                 *self

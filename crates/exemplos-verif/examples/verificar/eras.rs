@@ -2,10 +2,11 @@
 //! da linha do tempo"): roda 1 s, grava a era do ano 0 na linha do tempo do projeto, acelera 50 e
 //! mais 50 anos pela API (`Engine::fast_forward`, que grava as eras dos anos 50 e 100) e reabre
 //! cada uma das três eras numa engine nova, conferindo o relógio, o agregado e alguns passos de
-//! física depois de reabrir.
+//! física depois de reabrir. Os aldeões precisam ficar em pé no terreiro.
 
 use super::{Checagem, checa, etapa};
 use exemplos_verif::medidas::{Forma, de_pe, forma};
+use exemplos_verif::postura::Postura;
 use exemplos_verif::sessao::Sessao;
 use std::path::Path;
 use std::time::Instant;
@@ -31,6 +32,11 @@ fn resumo(s: &Sessao) -> String {
     )
 }
 
+/// Quanto quem está parado no terreiro pode afundar, m.
+const AFUNDA_M: f32 = 0.03;
+/// Quanto o corpo desce do nascimento até a pose de equilíbrio, joelhos e folga dos pés, m.
+const ASSENTA_M: f32 = 0.14;
+
 /// Roteiro de verificação.
 pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
     let mut c = Vec::new();
@@ -44,7 +50,24 @@ pub fn rodar(pasta: &Path) -> anyhow::Result<Vec<Checagem>> {
         .iter()
         .map(|p| forma(s.engine.world(), |id| id.starts_with(p)))
         .collect();
+    let mut gente: Vec<Postura> = ["aldeao_1", "aldeao_2", "aldeao_3"]
+        .iter()
+        .filter_map(|id| s.engine.world().body_info(id))
+        .map(|i| Postura::nova(&i))
+        .collect();
     s.rodar(2.0);
+    for p in &mut gente {
+        p.olhar(s.engine.world());
+        let desceu = p.inicio.y - p.centro.y;
+        c.push(checa(
+            p.ativo && !p.caido && desceu < AFUNDA_M + ASSENTA_M,
+            format!("aldeão em pé no terreiro: {p}, desceu {desceu:.2} m"),
+        ));
+    }
+    c.push(checa(
+        gente.len() == 3,
+        format!("{} de 3 aldeões na vila", gente.len()),
+    ));
     for (k, p) in construcoes.iter().enumerate() {
         let depois = forma(s.engine.world(), |id| id.starts_with(p));
         let a = antes[k];

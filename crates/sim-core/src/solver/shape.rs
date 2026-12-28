@@ -10,6 +10,7 @@ use super::view::{PView, SlicePtr};
 use super::{K_KINEMATIC, K_RAPIDA, K_SLEEP, Sub};
 use crate::constraint::ShapeMatchGroup;
 use crate::event::SimEvent;
+use crate::particle::ParticleFlags;
 use crate::sim::{Dim, Sim};
 use glam::{Mat3, Quat, Vec3};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -532,6 +533,17 @@ pub(crate) fn split_fractured(sim: &mut Sim) -> bool {
             continue;
         }
         changed = true;
+        // as que se soltam de dentro das vizinhas saem marcadas, menos a maior, que segue como estava
+        let maior = (0..comps.len()).rev().max_by_key(|&c| comps[c].len());
+        let dentro = |k: &usize| sim.cache.encavalada[members[*k] as usize];
+        let saem = (comps.iter().enumerate())
+            .filter(|(c, comp)| Some(*c) != maior && comp.iter().any(dentro));
+        for (_, comp) in saem {
+            for &k in comp {
+                let marca = ParticleFlags::POSTA.with(ParticleFlags::ENTRE);
+                sim.particles.flags[members[k] as usize].insert(marca);
+            }
+        }
         let inv = &sim.particles.inv_mass;
         let mut pieces = Vec::new();
         for comp in comps {

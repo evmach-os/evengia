@@ -1,0 +1,52 @@
+// Terra batida do terreiro da vila: a mesma terra, pisada há anos. Os grãos estão apertados, seguram uns aos
+// outros e aguentam o pé de quem está parado. Continua sendo solo de partículas: cava-se, e com água amolece e
+// vira lama (regra `terra_batida_vira_lama`). Seca, a lama volta como terra fofa, não como terra batida.
+Material(
+    version: 1,
+    name: "terra_batida",
+    display_name: "Terra batida",
+    sound: "terra",
+    physics: (
+        density: 1800.0, // kg/m³
+        stiffness: 0.7, // 0 mole .. 1 rígido
+        friction: 0.8, // coeficiente de atrito
+        cohesion: 0.6, // coesão seca 0..1
+        wet_cohesion: 0.5, // coesão encharcado 0..1
+        viscosity: 0.0, // 0..1 (líquidos)
+        thermal_conductivity: 0.5, // W/(m·K)
+        specific_heat: 800.0, // J/(kg·K)
+        melting_point: 1200.0, // °C
+        boiling_point: 2500.0, // °C
+        ignition_point: inf, // °C (inf = não queima)
+        heat_value: 0.0, // J/kg de combustível
+        water_absorption: 0.5, // umidade máxima (fração de água na massa)
+        tear_resistance: inf, // deformação relativa máxima (inf = não rasga)
+        adhesion: 400.0, // Pa que o líquido gruda em superfícies (vezes a molhabilidade delas)
+        restitution: 0.05, // quique 0..1
+        default_phase: Solid, // Solid, Liquid ou Gas
+        granular: true, // atrito/coesão entre grãos, sem ligações
+        // Reologia por umidade (saturação = umidade / 0,5; acima de 40% de água (0,8) vira lama): entre os pontos, interpolação linear.
+        // coesão = gruda nos vizinhos; viscosidade = arrasta a velocidade dos vizinhos;
+        // fluidez ≥ 0,5 = escoa como líquido (granular vira lama); elasticidade = volta à forma
+        // (gelatina). Tudo 0..1.
+        rheology: [
+            (saturation: 0.0, cohesion: 0.6, viscosity: 0.0, fluidity: 0.0, elasticity: 0.0, yield_stress: 0.0), // seca: grãos quase soltos, esfarela
+            (saturation: 0.3, cohesion: 0.5, viscosity: 0.08, fluidity: 0.0, elasticity: 0.0, yield_stress: 0.0), // úmida de chuva: forma torrões que se partem
+            (saturation: 0.6, cohesion: 0.25, viscosity: 0.25, fluidity: 0.3, elasticity: 0.0, yield_stress: 600.0), // encharcada: plástica, cede devagar
+            (saturation: 0.8, cohesion: 0.2, viscosity: 0.45, fluidity: 0.6, elasticity: 0.0, yield_stress: 200.0), // quase lama: escoa grossa
+        ],
+    ),
+    visual: (
+        color: (0.42, 0.30, 0.20),
+        wet_color: (0.27, 0.19, 0.12),
+        burnt_color: (0.08, 0.07, 0.06),
+        frozen_color: (0.85, 0.90, 0.95),
+        roughness: 0.8,
+        emissive: 0.0,
+        opacity: 1.0,
+    ),
+    superficie: (
+        suja: Some((canal: Poeira, cor: (0.527, 0.424, 0.332), adere: 0.5)),
+        seca_em_s: 300.0,
+    ),
+)

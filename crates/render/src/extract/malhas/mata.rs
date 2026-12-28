@@ -349,7 +349,7 @@ impl Mata {
                 self.oficina.pedir_na_vez(Vez::Perto, id, id, move || {
                     let usada = (de.mata.arvores.iter()).any(|a| usize::from(a.forma) == k);
                     let feita = usada
-                        .then(|| montar_arvore(&de.mata.formas[k], &Transform::IDENTITY, &t))
+                        .then(|| montar_arvore(&de.mata.formas[k], &Transform::IDENTITY, &t, None))
                         .flatten();
                     Feito::Forma(feita.map(|a| Box::new(a.forma.partilhada(&a.poses))))
                 });

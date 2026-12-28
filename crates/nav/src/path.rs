@@ -98,7 +98,7 @@ impl NavWorld {
         ctx.contar = contar;
         let rs = self.tile_coord(self.grid.coord_of(de));
         let rg = self.tile_coord(self.grid.coord_of(para));
-        let Some(start) = self.locate(&mut ctx, de) else {
+        let Some(start) = self.locate_partida(&mut ctx, de) else {
             if self.tem_regiao(rs) {
                 return Err(if self.locate_raw(de).is_some() {
                     NavError::PontoBloqueado(de.x, de.y, de.z, perfil.nome.clone())
@@ -239,8 +239,45 @@ impl NavWorld {
         p
     }
 
-    /// Célula de partida/destino: a sob o ponto, ou a passável mais próxima até
-    /// `NavConfig::raio_encaixe`.
+    /// Célula em que está quem parte de `p`: o piso mais alto que não passa dos pés mais um degrau, na coluna do ponto
+    /// ou, se ali não se passa, na coluna mais próxima em que se passe, até `NavConfig::raio_encaixe`. Só sem nenhum
+    /// desses vale um piso acima (a margem, para quem está na água), e nunca do outro lado do que cobre o ponto: quem
+    /// está embaixo de um tabuleiro, de um andar ou de uma marquise não parte de cima.
+    fn locate_partida(&self, ctx: &mut Ctx, p: Vec3) -> Option<NodeRef> {
+        let ate = p.y + ctx.p.altura_passo.max(0.5 * self.cell);
+        let (gx, gz) = self.col_of_point(p);
+        // o piso daquela coluna, do mais alto para o mais baixo
+        let piso = |gx: i32, gz: i32| -> Option<NodeRef> {
+            let (slot, c) = self.find_col(gx, gz)?;
+            let t = self.tile(slot);
+            (t.col_range(c).rev())
+                .find(|&k| t.cells[k].piso <= ate)
+                .map(|k| NodeRef {
+                    slot,
+                    cell: k as u32,
+                })
+        };
+        let aqui = piso(gx, gz);
+        if let Some(n) = aqui
+            && ctx.m(n).is_finite()
+        {
+            return Some(n);
+        }
+        let teto = aqui.map_or(f32::INFINITY, |n| self.node_cell(n).teto);
+        let cabe = teto - ctx.p.altura;
+        self.mais_proxima(ctx, p, |n| {
+            let (x, z) = self.node_col(n);
+            piso(x, z) == Some(n)
+        })
+        .or_else(|| {
+            self.mais_proxima(ctx, p, |n| {
+                let y = self.node_cell(n).piso;
+                y > ate && y <= cabe
+            })
+        })
+    }
+
+    /// Célula de destino: a sob o ponto, ou a passável mais próxima até `NavConfig::raio_encaixe`.
     pub(crate) fn locate(&self, ctx: &mut Ctx, p: Vec3) -> Option<NodeRef> {
         let raw = self.locate_raw(p);
         if let Some(n) = raw
@@ -248,6 +285,16 @@ impl NavWorld {
         {
             return Some(n);
         }
+        self.mais_proxima(ctx, p, |_| true)
+    }
+
+    /// Célula passável mais próxima do ponto, até `NavConfig::raio_encaixe`, entre as que servem.
+    fn mais_proxima(
+        &self,
+        ctx: &mut Ctx,
+        p: Vec3,
+        serve: impl Fn(NodeRef) -> bool,
+    ) -> Option<NodeRef> {
         let (gx, gz) = self.col_of_point(p);
         let k = (self.config.raio_encaixe / self.cell).ceil() as i32;
         let kz = if self.three_d() { k } else { 0 };
@@ -279,6 +326,7 @@ impl NavWorld {
                         continue;
                     }
                     if best.is_none_or(|(bd, bn)| d2 < bd || (d2 == bd && n < bn))
+                        && serve(n)
                         && ctx.m(n).is_finite()
                     {
                         best = Some((d2, n));

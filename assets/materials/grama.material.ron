@@ -45,4 +45,11 @@ Material(
         segura: 0.35, // 0 escorre .. 1 encharca
         seca_em_s: 200.0,
     ),
+    // chama clara e rápida
+    chama: (
+        miolo: (1.0, 0.87, 0.50),
+        borda: (1.0, 0.47, 0.09),
+        altura: 1.2, // folha solta queima inteira no ar
+        fagulhas: 0.5,
+    ),
 )

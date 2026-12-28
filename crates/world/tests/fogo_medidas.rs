@@ -175,13 +175,14 @@ fn medir(
     };
     let antes = topo(&w);
     let folha = w.materiais.id("folha");
+    let todas = nome.ends_with("inteira");
     let so_folha = nome.starts_with("copa") || nome.starts_with("nove");
     let ids: Vec<u32> = w.sim.particles.alive().collect();
     for i in ids {
         let k = i as usize;
         let p = &w.sim.particles;
         // na copa acende a metade das folhas (a de cima da altura dada), uma sim e uma não
-        if quente(p.pos[k]) && (!so_folha || (p.material[k] == folha && i % 2 == 0)) {
+        if quente(p.pos[k]) && (!so_folha || (p.material[k] == folha && (i % 2 == 0 || todas))) {
             w.sim.wake(i);
             w.sim.particles.temperature[k] = 900.0;
         }
@@ -202,9 +203,39 @@ fn medir(
     }
     println!(
         "fogo;{nome};fumaça {};topo {antes:.2} -> {alto:.2} m;pico {pico} ardendo;ms por passo a cada 5 s;{}",
-        raiz.is_none(),
+        !raiz.is_some_and(|r| r.join("regras").exists()),
         tempos.join(" ")
     );
+}
+
+/// Pasta de projeto em que a folha recebe o calor da chama pela esfera da partícula e a chama é baixa.
+fn folha_pela_esfera() -> PathBuf {
+    let raiz = std::env::temp_dir().join(format!("evengia-folha-esfera-{}", std::process::id()));
+    std::fs::create_dir_all(raiz.join("materiais")).expect("pasta");
+    let lib = materials::MaterialLibrary::builtin();
+    let mut d = lib.registry().get(lib.id("folha")).clone();
+    d.queima = materials::QueimaDef::default();
+    let texto = materials::material_to_ron(&d).expect("ron");
+    std::fs::write(raiz.join("materiais/folha.material.ron"), texto).expect("material");
+    raiz
+}
+
+#[test]
+#[ignore = "medida, não aceite"]
+fn custo_da_copa_em_chamas() {
+    let raiz = folha_pela_esfera();
+    for (nome, lista, _, quente) in cenas() {
+        if nome.starts_with("copa") {
+            // na inteira ardem as mesmas folhas nos dois lados: a diferença é só a da conta
+            let inteira = format!("{nome}, inteira");
+            for r in [Some(raiz.as_path()), None, Some(raiz.as_path()), None] {
+                println!("folha pela esfera: {}", r.is_some());
+                medir(nome, &lista, 40, quente, r);
+                medir(&inteira, &lista, 40, |_| true, r);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&raiz);
 }
 
 #[test]

@@ -46,6 +46,27 @@ pub struct TerrainSpec {
     pub regiao_ativa: Option<Aabb>,
     /// Espaçamento das partículas de solo, m.
     pub espacamento_solo: f32,
+    /// Enche de solo também a rampa em volta da região ativa, para o topo ficar rente ao terreno.
+    pub borda_cheia: bool,
+    /// Material do solo em partículas da região ativa, no lugar do das camadas (terra batida num
+    /// terreiro). O resto do terreno não muda.
+    pub material_solo: Option<String>,
+}
+
+impl TerrainSpec {
+    /// Partículas de solo da região ativa (nenhuma sem região).
+    pub fn soil(&self, terrain: &Terrain) -> ParticleAsset {
+        let mut solo = match &self.regiao_ativa {
+            Some(r) if self.borda_cheia => terrain.soil_particles_to_edge(r, self.espacamento_solo),
+            Some(r) => terrain.soil_particles(r, self.espacamento_solo),
+            None => ParticleAsset::new("solo"),
+        };
+        if let Some(m) = self.material_solo.as_ref().filter(|_| !solo.is_empty()) {
+            let k = solo.material_index(m);
+            solo.particles.iter_mut().for_each(|p| p.material = k);
+        }
+        solo
+    }
 }
 
 impl Default for TerrainSpec {
@@ -54,6 +75,8 @@ impl Default for TerrainSpec {
             parametros: TerrainParams::default(),
             regiao_ativa: None,
             espacamento_solo: 0.1,
+            borda_cheia: false,
+            material_solo: None,
         }
     }
 }
@@ -121,13 +144,7 @@ impl GeneratorSpec {
     /// Gera o asset de partículas.
     pub fn build(&self) -> Result<ParticleAsset, GenError> {
         match self {
-            Self::Terreno(t) => {
-                let terrain = Terrain::generate(&t.parametros)?;
-                Ok(match &t.regiao_ativa {
-                    Some(region) => terrain.soil_particles(region, t.espacamento_solo),
-                    None => ParticleAsset::new("solo"),
-                })
-            }
+            Self::Terreno(t) => Ok(t.soil(&Terrain::generate(&t.parametros)?)),
             Self::Arvore(p) => Ok(generate_tree(p)?.asset),
             Self::Rocha(p) => generate_rock(p),
             Self::Sdf(s) => s.build(),

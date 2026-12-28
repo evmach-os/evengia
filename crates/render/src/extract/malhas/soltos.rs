@@ -276,6 +276,12 @@ impl Ponto for Grao {
         self.solta
     }
 
+    fn firmeza(&self) -> f32 {
+        // vira lama com 0,8, e já perto disso (da chuva, com 0,68) é barro mole: a borda volta antes à forma que
+        // a lama tem
+        1.0 - ((self.estado.wet - 0.45) / 0.2).clamp(0.0, 1.0)
+    }
+
     fn id(&self) -> u32 {
         self.id
     }
@@ -313,6 +319,7 @@ impl Ponto for Grao {
         ids: &[u32],
         params: &SurfaceParams,
         graos: &[(u32, u32)],
+        beira: &[f32],
         _colunas: Option<&Colunas>,
     ) -> Option<Arc<VisualMesh>> {
         let ps: Vec<Vec3> = ids.iter().map(|&i| pontos[i as usize].pos).collect();
@@ -321,14 +328,18 @@ impl Ponto for Grao {
         let mut vertices: Vec<VisualVertex> = v
             .iter()
             .zip(perto)
-            .map(|(x, k)| {
+            .enumerate()
+            .map(|(i, (x, k))| {
                 let g = &pontos[ids[k as usize] as usize];
                 let p = Vec3::from_array(x.position);
+                // alfa negativo: quanto ele se pinta como o terreno
+                let como_o_chao = beira.get(i).copied().unwrap_or(0.0);
+                let [r, v, b, _] = g.cor;
                 VisualVertex::new(
                     p,
                     Vec3::from_array(x.normal),
                     p,
-                    g.cor,
+                    [r, v, b, -como_o_chao],
                     g.acabamento,
                     &g.material,
                     &g.estado,

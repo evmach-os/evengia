@@ -1520,6 +1520,7 @@ impl EditorApp {
                 ("desenho", vp.ms_render, r.gpu_ms),
                 ("sombras", 0.0, gpu(|e| e.sombras)),
                 ("opaca", 0.0, gpu(|e| e.opaca)),
+                ("ar do fogo", 0.0, gpu(|e| e.fogo)),
                 ("transparente", 0.0, gpu(|e| e.transparente)),
                 ("temporal", 0.0, gpu(|e| e.temporal)),
                 ("camadas", 0.0, gpu(|e| e.camadas)),

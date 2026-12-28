@@ -276,8 +276,11 @@ Etiquetas com efeito na engine: `jogador`/`player` (entidade do jogador e foco d
 detalhe), `no_chao` (assenta a entidade sobre o que estiver embaixo ao montar o mundo),
 `da_passagem` (personagem parado e sem ordem sai da frente de quem encosta nele, em 3D, se houver piso
 seguro ao lado; quem segue alguém com `andar_ate` dá passagem sempre),
+`chama:material` ou `chama:material:kW` num `Emissor` (enquanto ele está ligado, é desenhado como a chama desse
+combustível, com a potência dada ou 30 kW, no lugar das partículas dele: `chama:madeira:40`),
 `importante` (identidade preservada nos níveis de detalhe), `sempre_ativo` (o corpo rígido não é
-suspenso longe do jogador). Só em prefabs: `quando` e `chance`
+suspenso longe do jogador), `passagem` (construção por onde se passa: dormindo longe do jogador, continua
+servindo de chão; a de `montagem` `ponte` já conta). Só em prefabs: `quando` e `chance`
 (seção 7).
 
 Tipos (`kind`, `world::EntityKind`):
@@ -291,7 +294,7 @@ Tipos (`kind`, `world::EntityKind`):
 | `Prefab` | `Prefab(caminho: "prefabs/concha.prefab.ron", params: {...}, overrides: {...})` | instância de prefab (seção 7) |
 | `Camera` | `Camera((id, name, mode, fov_deg, near, far))` | câmera (4.7) |
 | `Fonte` | `Fonte(Nuvem(...))` | fonte ou condição de clima (4.8) |
-| `PinturaMaterial` | `PinturaMaterial(regiao: Caixa(min: ..., max: ...), material: "areia", apenas: Some("terra"))` | troca o material do terreno e das partículas sólidas na região (`Caixa`, `Esfera(centro, raio)`, `Poligono(pontos, y_min, y_max)`) |
+| `PinturaMaterial` | `PinturaMaterial(regiao: Caixa(min: ..., max: ...), material: "areia", apenas: Some("terra"))` | troca o material do terreno e do que está solto na região; com `apenas`, o de tudo o que é daquele material, objetos inclusive (`Caixa`, `Esfera(centro, raio)`, `Poligono(pontos, y_min, y_max)`) |
 | `Modelo` | `Modelo((caminho: "assets/caixa.glb", material: "madeira", ...))` | malha com textura, que não vira partículas; pode ter física, personagem, veículo e animação (4.9) |
 | `Sprite` | `Sprite((imagem: "assets/heroi.png", ...))` | imagem num plano, inteira ou em folha de quadros (4.9) |
 | `Emissor` | `Emissor((taxa: 40.0, ...))` | efeito só visual (4.9) |
@@ -306,12 +309,12 @@ Tipos (`kind`, `world::EntityKind`):
 | `caixa_estatica` | `material` (`pedra`), `meia` (0.5³) | colisor de caixa (gira com a entidade) |
 | `mapa_alturas` | `material`, `nx`, `nz`, `celula` (1 m), `alturas` (`nx*nz`, linha a linha, x mais rápido) | colisor de alturas a partir da posição da entidade |
 | `bloco` | `material`, `tamanho` (vetor), `raio` (0.05), `fase` (`liquido`/`solido`/`gas`), `temperatura`, `umidade`, `velocidade`, `ligado`, `rigidez` (0.9), `quebra`, `rigido`, `fratura`, `importante` | retícula de partículas |
-| `terreno` | `parametros` (`generators::TerrainParams`: `tamanho`, `resolucao`, `origem`, `seed`, `oitavas`, `frequencia`, `lacunaridade`, `ganho`, `escala_altura`, `cristas`, `distorcao`, `rocha`, `camadas`, `leitos`: rios e bacias escavados, cada um com `pontos` (o `y` é o fundo), `larguras` do fundo e `margem`), `regiao_ativa` (`{"min": ..., "max": ...}`), `espacamento_solo`, `umidade` | colisor de alturas + solo granular em partículas só na região ativa |
+| `terreno` | `parametros` (`generators::TerrainParams`: `tamanho`, `resolucao`, `origem`, `seed`, `oitavas`, `frequencia`, `lacunaridade`, `ganho`, `escala_altura`, `cristas`, `distorcao`, `rocha`, `camadas`, `leitos`: rios e bacias escavados, cada um com `pontos` (o `y` é o fundo), `larguras` do fundo e `margem`), `regiao_ativa` (`{"min": ..., "max": ...}`), `espacamento_solo`, `borda_cheia` (`false`; `true` enche também a rampa em volta da região, e o solo fica rente ao terreno, sem placa saltada), `material_solo` (material dos grãos no lugar do das camadas), `umidade` | colisor de alturas + solo granular em partículas só na região ativa |
 | `arvore` | `generators::TreeParams`: `especie` (`Carvalho`, `Pinheiro`, `Betula`), `idade_anos`, `seed`, `espacamento`, `folhas`, `folhas_por_ponta`, materiais de casca/cerne/folha, `agrupamento`, `rigidez_grupos`... | árvore de partículas com casca, cerne e folhas |
 | `arvore_cenario` | os de `arvore`, mais `colisor` (padrão `true`: segura corpos e câmera pelo tronco; `false` = só desenho) | a mesma árvore só no desenho, sem partículas: balança com o vento, mas não corta, não queima e não cai. As de mesmos parâmetros partilham a malha: numa mata, poucas idades e sementes, e a variedade por giro e escala. Só aqui a `especie` aceita também `Coqueiro` (estipe curvo com anéis, folhas longas e cocos; valem `idade_anos`, `seed`, `folhas` e os materiais de casca e folha): na `arvore`, ela é erro no `validar` |
 | `mata` | `generators::mata::MataParams` (abaixo) | milhares de árvores de cenário numa entidade só, plantadas por semente numa área |
 | `rocha` | `generators::RockParams`: `tamanho`, `espacamento`, `seed`... | rocha rígida |
-| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`; com `corrente`, veja abaixo), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
+| `agua` | `tipo`: `lago` (`contorno` em volta da posição, nível = altura da entidade, `profundidade_max`), `rio` (`pontos`, `larguras`, `profundidade`; com `corrente`, veja abaixo), `caixa` (`meia`); `material` (`agua`), `espacamento` (0.25), `max_particulas` (20 000), `nivelada` (`false`; `true` conta as camadas da superfície para baixo e não deixa partícula nascer dentro do barranco, e a água assenta enquanto a cena carrega: abre parada, em vez de balançar por segundos) | partículas líquidas do fundo (o que estiver embaixo) até a superfície |
 | `agua_cenario` | uma forma só, em volta da posição (nível = altura da entidade): `raio` (disco, m), `tamanho` (`(x, z)`, m) ou `contorno` (pontos, o `y` não conta); `material` (`agua`), que dá a cor | só a superfície, com o visual da `agua`: ondas leves e beira que encosta no chão. Sem partículas nem física: ninguém nada, boia, bebe ou se molha nela. O fundo é o que a cena puser embaixo: quanto mais longe, mais fechada a cor. Numa cena com terreno, o chão que continua até o horizonte pode cobrir um mar mais baixo: `horizonte: Desligado` em `ambiente` |
 | `construcao` | `generators::construcao::ConstrucaoSpec`: `montagem` (`casa`, `ponte`, `parede_alvenaria`, `parede_madeira`, `piso`, `telhado`, `chamine`, `fundacao`, `barraca`, `tenda`, `cerca`, `lenha`), `material` (`madeira`, `pedra`, `tijolo`...), `material_madeira`, `material_telhado`, `ligante`, `comprimento`, `largura`, `altura`, `espessura`, `andares`, `com_chamine`, `porta`, `janelas`, `quebrada`, `corrimao`, `estilo` (`toras`, `arco`, `lajes`, `irregular`), `inclinacao_graus`, `raio`, `seed`, `pecas_soltas` (0 ou vazio = padrão da montagem) | construção de peças reais (tijolos, blocos, tábuas, vigas, caibros, ripas, telhas, toras) unidas por ligante (seção 8.4) |
 | `sdf` | `generators::SdfSpec` | forma SDF |
@@ -976,6 +979,71 @@ fica sempre no primeiro ponto (uma curva de um ponto só fixa o comportamento, c
 A validação recusa saturações fora de ordem e valores fora de 0..1, e avisa curva em material
 que não absorve água.
 
+**Chama (`chama`, opcional).** Como a chama deste combustível aparece, e quanta fumaça ele faz. Altura, largura,
+inclinação e luz saem do calor que cada partícula solta na simulação e do vento; aqui ficam as cores e o jeito.
+Só `fumaca` chega à simulação. A seção não vai no save: vale a do projeto aberto, pelo nome do material.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `miolo` | `(1.0, 0.78, 0.36)` | cor (sRGB) do miolo, onde a fuligem é mais quente |
+| `borda` | `(1.0, 0.42, 0.07)` | cor da borda e das pontas |
+| `base` | `(0.25, 0.38, 1.0)` | cor do pé, onde o gás ainda queima sem fuligem |
+| `pe` | 0,08 | parte da altura com a cor do pé; 1 = chama toda sem fuligem (álcool, gás) |
+| `brilho` | 1 | luz em relação à chama de madeira; abaixo de 1 ela também deixa ver o que está atrás |
+| `altura` | 1 | altura em relação à que o calor dá |
+| `fagulhas` | 0 | fagulhas em relação às de madeira |
+| `carvao` | 0 | parte do maior calor que a partícula já soltou, 0 a 1, abaixo da qual a chama dá lugar à do material `brasa` (0 = nunca) |
+| `fumaca` | `None` | `Some((quanta: 0.6, material: "fumaca_preta"))` troca a fumaça da regra `Burn` só para este material: `quanta` é a fração da massa queimada que vira fumaça (0 = não faz). Há `fumaca`, `fumaca_preta` e `fumaca_branca`. `None` = a da regra |
+
+```ron
+chama: (miolo: (1.0, 0.92, 0.62), borda: (1.0, 0.68, 0.22), base: (0.18, 0.32, 1.0), pe: 0.22), // cera
+chama: (miolo: (0.45, 0.60, 1.0), borda: (0.16, 0.30, 1.0), base: (0.16, 0.30, 1.0), pe: 1.0,
+        brilho: 0.1, fumaca: Some((quanta: 0.0))), // álcool: azul, quase invisível de dia, sem fumaça
+chama: (miolo: (0.55, 1.0, 0.62), borda: (0.05, 0.85, 0.28), base: (0.10, 0.45, 0.95), pe: 0.15,
+        brilho: 0.6), // sal de cobre: verde
+```
+
+O material também precisa de `ignition_point`, de `heat_value` e de estar nas regras que acendem e queimam (§8.3).
+
+**Queima (`queima`, opcional).** Como o fogo anda neste material; o resto da combustão está nas regras (§8.3).
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `area_por_kg` | 0 | área das folhas por kg, contando as duas faces, m²/kg: quem representa um tufo recebe a radiação e os gases quentes por ela, e não pela esfera da partícula (0 = a esfera). Folha de verdade: 10 a 40 |
+| `altura_da_chama` | 1 | altura da chama em relação à padrão, que é baixa por ter sido calibrada com capim denso; 7,8 = a correlação de Heskestad inteira |
+| `massa_do_tufo` | 0 | massa de folhagem que uma partícula representa para o fogo, kg, seja qual for o espaçamento das partículas (0 = a dela) |
+| `carboniza` | `false` | só no desenho: o que queima escurece até o preto, com brasa na frente do fogo, em vez de ficar claro (ligado nas madeiras e na casca) |
+
+A seção não vai no save: vale a do projeto aberto, pelo nome do material.
+
+```ron
+queima: (area_por_kg: 40.0, massa_do_tufo: 0.1, altura_da_chama: 7.8), // a folha padrão
+```
+
+**Árvore morta ou na seca.** A `folha` é tecido vivo: a seiva a deixa verde em cerca de um minuto, mesmo que a cena peça
+`umidade` baixa. Para a copa continuar seca, escolha `folha_seca` no gerador da árvore: ela não tem seiva, molha na chuva,
+volta a secar e queima como a copa seca.
+
+```ron
+(tipo: "arvore", params: {"especie": "Carvalho", "umidade": 0.1, "material_folha": "folha_seca"})
+```
+
+**Respingo (`respingo`, opcional).** O que salta quando algo pisa ou bate no material. É só desenho e não vai no save:
+vale a seção do projeto aberto, pelo nome do material. A quantidade e a altura saem também da força do golpe.
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| `tipo` | `None` | `Some(Gotas)`, `Lama`, `Graos`, `Poeira`, `Neve`, `Folhas`, `Lascas`, `Faiscas`, `Po`, `Cacos` ou `Nenhum`. `None` = o que combina com a fase, o `sound` e o grão do material |
+| `quantidade` | 1 | em relação à normal, 0 a 10 (0 = nada) |
+| `altura` | 1 | em relação à normal, 0 a 10 |
+| `cor` | `None` | cor (sRGB); `None` = a do material |
+
+```ron
+respingo: (tipo: Some(Graos), quantidade: 0.6, altura: 1.4), // brita miúda
+```
+
+O jogador liga e desliga em `Opcao("respingos")` (`Ligado`, o padrão, ou `Desligado`).
+
 Materiais vindos do Blender/MPFB com prefixo `mb:` perdem o prefixo; nome sem tabela vira
 `desconhecido` (id 0, rosa no editor).
 
@@ -1020,7 +1088,7 @@ resize)`, `SetPhase`, `Ignite(fuel_fraction, cap_fuel, flame_flux_max)`, `Exting
 `Release` (solta do corpo sem mudar de material: o capim queimado cai antes de virar cinza),
 `Burn(rate, max_temperature, share_radius, share_fraction, smoke, smoke_fraction,
 smoke_particle_mass, smoke_radius, wet_penalty, radiant_fraction, plume_fraction, flame_reach)`,
-`DryByHeat`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,
+`DryByHeat(boiling, latent_heat, latent_per_moisture)`, `Evaporate`, `Replenish(target, rate)`, `Absorb(from, radius, rate)`, `Emit`,
 `Heat(W/kg)`, `Radiate(radius, emissivity)`, `Dissipate`. Regras do projeto com o mesmo `name`
 substituem as padrão. A biblioteca inteira está em `assets/rules/transicoes.ron`.
 

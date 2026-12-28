@@ -227,6 +227,8 @@ pub struct SolverCache {
     pub(crate) lotes: Vec<Lote>,
     /// Partículas de ilhas de restrições (as demais são soltas) e se a ilha pediu mais subpassos.
     pub(crate) presa: Vec<u8>,
+    /// Montadas dentro de uma vizinha do mesmo grupo rígido ([`Topology::encavalada`]).
+    pub(crate) encavalada: Vec<bool>,
     /// Ilha de cada partícula pelas ligações inteiras (a menor partícula móvel dela; a solta é a própria), e a
     /// topologia e as quebras de que ela saiu.
     pub(crate) ilha_de: Vec<u32>,
@@ -311,6 +313,15 @@ pub struct SolverCache {
 }
 
 impl SolverCache {
+    /// `i` é solta e pode andar, e `j` é um sólido preso a outras por restrições.
+    #[inline]
+    pub(crate) fn solta_em_ligada(&self, i: usize, j: usize) -> bool {
+        self.presa[i] == 0
+            && self.w_cheio[i] > 0.0
+            && self.presa[j] != 0
+            && self.kind[j] & (K_LIQUID | K_GAS | K_GRANULAR) == 0
+    }
+
     /// Força a recoloração e a reconstrução das listas derivadas no próximo passo.
     pub fn invalidate(&mut self) {
         self.topo_valid = false;
@@ -702,6 +713,9 @@ pub(crate) struct Topology {
     pub group_bonds: Vec<u32>,
     pub lotes: Vec<Lote>,
     pub presa: Vec<u8>,
+    /// Partículas que um grupo fraturável tem ligadas a menos que a soma dos raios menos [`PECA_DENTRO`]: a escala
+    /// achatou a construção, e umas nasceram dentro das outras.
+    pub encavalada: Vec<bool>,
     /// Sobras do mundo todo (a GPU resolve cada uma num despacho): rígidas, moles e músculos.
     pub sobras: [Sobra; 3],
 }
@@ -742,6 +756,7 @@ pub(crate) fn compute_topology(
         }
     }
     // ligações internas dos grupos fraturáveis
+    t.encavalada.resize(n, false);
     for (k, d) in c.distance.iter().enumerate() {
         if !d.kind.joins_fracture_groups() {
             continue;
@@ -753,6 +768,10 @@ pub(crate) fn compute_topology(
         let ga = t.group_of[a];
         if ga != u32::MAX && ga == t.group_of[b] && c.shape[ga as usize].allow_fracture {
             t.fracture_bonds.push((k as u32, ga));
+            let (ra, rb) = (p.radius[a], p.radius[b]);
+            if d.rest < ra + rb - PECA_DENTRO * ra.min(rb) {
+                (t.encavalada[a], t.encavalada[b]) = (true, true);
+            }
         }
     }
     // ligações de fratura por grupo (CSR, índices crescentes)
@@ -813,6 +832,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
     if cache.topo_valid && ligadas.is_some_and(|k| k == cache.topo_ligadas) {
         cache.group_of.resize(n, u32::MAX);
         cache.presa.resize(n, 0);
+        cache.encavalada.resize(n, false);
         let faces = cache.aero_offsets.last().copied().unwrap_or(0);
         cache.aero_offsets.resize(n + 1, faces);
         let p = &sim.particles;
@@ -821,6 +841,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
                 && !is_fixed(p.flags[i], p.inv_mass[i])
                 && sim.subpassos.contains_key(&p.body[i]);
             cache.presa[i] = 2 * u8::from(pede);
+            cache.encavalada[i] = false;
         }
         cache.topo_key = key;
         return;
@@ -837,6 +858,7 @@ pub(crate) fn ensure_topology(sim: &mut Sim) {
     cache.group_bonds = t.group_bonds;
     cache.lotes = t.lotes;
     cache.presa = t.presa;
+    cache.encavalada = t.encavalada;
     cache.sobras = t.sobras;
     // cada sobra conta como uma cor (uma passada)
     let passadas = cache.sobras[..2].iter().filter(|s| !s.is_empty()).count();
@@ -1407,6 +1429,10 @@ fn separar_ilhas(sim: &mut Sim) {
 ///
 /// Líquido e grão soltos seguem a regra do mundo ([`params::CFL_OUTLIERS`]): marcar a gota rápida no meio da água
 /// lenta desequilibraria a pressão entre elas.
+///
+/// O corpo rígido tocado guarda os subpassos da batida por mais [`BATIDA_TEMPO`] enquanto se move
+/// ([`ParticleFlags::BATIDA`]). Quem bateu se afasta no passo seguinte, e devolvido ali mesmo aos subpassos do mundo o
+/// corpo ainda dava o tranco da batida com a base mais presa do que devia: um muro alto balançava o dobro e tombava.
 fn marcar_ilhas_velozes(sim: &mut Sim) -> u32 {
     let cfg = &sim.config;
     let base = cfg.substeps.max(1);
@@ -1419,9 +1445,14 @@ fn marcar_ilhas_velozes(sim: &mut Sim) -> u32 {
         |c: &SolverCache, i: usize| c.presa[i] == 0 && c.kind[i] & (K_LIQUID | K_GRANULAR) != 0;
     // quem precisa de mais que o mundo
     let mut velozes: Vec<(u32, u32)> = Vec::new();
+    // quem levou uma batida há pouco
+    let mut batidas: Vec<u32> = Vec::new();
     {
         let (p, c) = (&sim.particles, &sim.cache);
         for i in 0..p.len() {
+            if p.flags[i].0 & ParticleFlags::BATIDA.0 != 0 {
+                batidas.push(i as u32);
+            }
             if c.w_cheio[i] <= 0.0 || c.kind[i] & (K_RAPIDA | K_KINEMATIC) != 0 || solta(c, i) {
                 continue;
             }
@@ -1431,10 +1462,15 @@ fn marcar_ilhas_velozes(sim: &mut Sim) -> u32 {
             }
         }
     }
-    let Some(pedido) = velozes.iter().map(|v| v.1).max() else {
+    if velozes.is_empty() && batidas.is_empty() {
         return 0;
-    };
+    }
     separar_ilhas(sim);
+    let lembrado = lembrar_batidas(sim, &batidas);
+    let Some(pedido) = velozes.iter().map(|v| v.1).max() else {
+        return lembrado.min(teto);
+    };
+    let pedido = pedido.min(teto);
     let (p, cache) = (&sim.particles, &mut sim.cache);
     let n = p.len();
     let mut ilha = vec![false; n];
@@ -1494,13 +1530,13 @@ fn marcar_ilhas_velozes(sim: &mut Sim) -> u32 {
         })
     };
     let (w, ilha_de, veloz) = (&cache.w_cheio, &cache.ilha_de, &ilha);
-    let tocadas: Vec<u32> = equipe::juntar(n, PAR_LIGHT, 256, |r, v| {
+    let mut tocadas: Vec<u32> = equipe::juntar(n, PAR_LIGHT, 256, |r, v| {
         v.extend(
             r.filter(|&i| w[i] > 0.0 && !veloz[ilha_de[i] as usize] && perto(p.pos[i]))
                 .map(|i| i as u32),
         );
     });
-    for i in tocadas {
+    for &i in &tocadas {
         ilha[cache.ilha_de[i as usize] as usize] = true;
     }
     for i in 0..n {
@@ -1508,7 +1544,66 @@ fn marcar_ilhas_velozes(sim: &mut Sim) -> u32 {
             cache.kind[i] |= K_RAPIDA;
         }
     }
-    pedido.min(teto)
+    // as ilhas de corpo rígido tocadas guardam a batida
+    tocadas.retain(|&i| cache.group_of[i as usize] != u32::MAX);
+    if !tocadas.is_empty() {
+        let mut batida = vec![false; n];
+        for &i in &tocadas {
+            batida[cache.ilha_de[i as usize] as usize] = true;
+        }
+        let passos = ((BATIDA_TEMPO / dt).round() as u32).clamp(1, 15);
+        let marca = passos | pedido.div_ceil(4).min(15) << 4;
+        for i in 0..n {
+            if cache.w_cheio[i] > 0.0 && batida[cache.ilha_de[i] as usize] {
+                // quem bateu continua encostado enquanto se afasta, já mais devagar: vale a batida mais forte
+                let f = &mut sim.particles.flags[i];
+                let tem = (f.0 & ParticleFlags::BATIDA.0) >> ParticleFlags::BATIDA_EM;
+                if tem >> 4 <= marca >> 4 {
+                    f.remove(ParticleFlags::BATIDA);
+                    f.insert(ParticleFlags(marca << ParticleFlags::BATIDA_EM));
+                }
+            }
+        }
+    }
+    pedido.max(lembrado).min(teto)
+}
+
+/// Mantém rápidas as ilhas que levaram uma batida há pouco e ainda se movem, e gasta um passo da marca delas; tira a das
+/// outras. `batidas`: as partículas marcadas. Devolve os subpassos de que precisam (0 = nenhuma).
+fn lembrar_batidas(sim: &mut Sim, batidas: &[u32]) -> u32 {
+    let (p, cache) = (&mut sim.particles, &mut sim.cache);
+    let lim = 2.0 * sim.config.limiar_sono;
+    let mut mexe: Vec<u32> = (batidas.iter())
+        .map(|&i| i as usize)
+        .filter(|&i| cache.w_cheio[i] > 0.0 && p.vel[i].length_squared() > lim * lim)
+        .map(|i| cache.ilha_de[i])
+        .collect();
+    mexe.sort_unstable();
+    mexe.dedup();
+    let (mut pedido, mut segue) = (0, vec![false; p.len()]);
+    for &i in batidas {
+        let i = i as usize;
+        let marca = (p.flags[i].0 & ParticleFlags::BATIDA.0) >> ParticleFlags::BATIDA_EM;
+        let (falta, n) = (marca & 15, (marca >> 4) * 4);
+        p.flags[i].remove(ParticleFlags::BATIDA);
+        if falta == 0 || cache.w_cheio[i] <= 0.0 || mexe.binary_search(&cache.ilha_de[i]).is_err() {
+            continue;
+        }
+        segue[cache.ilha_de[i] as usize] = true;
+        pedido = pedido.max(n);
+        if falta > 1 {
+            p.flags[i].insert(ParticleFlags((marca - 1) << ParticleFlags::BATIDA_EM));
+        }
+    }
+    if pedido > 0 {
+        // a ilha inteira, com quem se ligou a ela depois da batida
+        for (i, k) in cache.kind.iter_mut().enumerate() {
+            if cache.w_cheio[i] > 0.0 && segue[cache.ilha_de[i] as usize] {
+                *k |= K_RAPIDA;
+            }
+        }
+    }
+    pedido
 }
 
 /// Os subpassos pedidos por corpo e pela carga sobre grãos (ver [`marcar_rapidas`]).
@@ -2220,6 +2315,7 @@ mod testes_ilhas {
             let c = &sim.cache;
             assert_eq!(t.group_of, c.group_of);
             assert_eq!(t.presa, c.presa);
+            assert_eq!(t.encavalada, c.encavalada);
             assert_eq!(t.aero_offsets, c.aero_offsets);
             assert_eq!(format!("{:?}", t.lotes), format!("{:?}", c.lotes));
         };

@@ -7,6 +7,7 @@
 //! nascem completos. Se um jogador ou corpo que se move está por perto, colisores provisórios seguram
 //! o lugar desde antes do primeiro passo de física. A fila anda só por passos e vai no snapshot.
 
+use crate::ext::passagens::PassagensExtension;
 use crate::scene::{EntityKind, SceneGame, TipoCorpo};
 use crate::world::{World, WorldEvent};
 use glam::{Quat, Vec3};
@@ -44,6 +45,10 @@ impl Entrada {
 
     pub(crate) fn centro(&self) -> Vec3 {
         self.set.centro()
+    }
+
+    pub(crate) fn conjunto(&self) -> &PreservedSet {
+        &self.set
     }
 
     /// Posições guardadas de um dos corpos.
@@ -132,6 +137,21 @@ impl<G: SceneGame> World<G> {
             return;
         }
         let moveis = self.quem_se_move();
+        // na passagem, os corpos rígidos já se apoiam nas partículas guardadas; os colisores provisórios, mais grossos
+        // que o vão entre os parapeitos, jogariam para fora quem está em cima dela
+        let passagens = self.extension::<PassagensExtension>();
+        let de_passagem: Vec<BodyId> = (passagens.into_iter())
+            .flat_map(|p| p.todas())
+            .filter_map(|(id, _)| Some(self.entities.get(id)?.corpo))
+            .collect();
+        let articulados = if de_passagem.is_empty() {
+            Vec::new()
+        } else {
+            (self.entities.values())
+                .filter(|e| e.vivo && e.tipo == "corpo")
+                .filter_map(|e| self.entity_position(&e.id))
+                .collect()
+        };
         let mut resta = match self.teto_entrada {
             0 => usize::MAX,
             n => n as usize,
@@ -150,7 +170,12 @@ impl<G: SceneGame> World<G> {
             }
             if e.colisores.is_empty() {
                 let caixa = e.caixa();
-                if moveis.iter().any(|p| distancia(&caixa, *p) <= PERTO) {
+                let quem = if e.corpos().iter().any(|b| de_passagem.contains(b)) {
+                    &articulados
+                } else {
+                    &moveis
+                };
+                if quem.iter().any(|p| distancia(&caixa, *p) <= PERTO) {
                     e.colisores = e.provisorios(|m| self.materiais.id(m));
                     self.sim.colliders.extend(e.colisores.iter().cloned());
                 }

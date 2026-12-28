@@ -103,6 +103,9 @@ pub const LOAD_MAX_SUBSTEPS: u32 = 48;
 pub const LOAD_K: f32 = 5.0;
 /// Margem em volta de uma ilha com mais subpassos em que as partículas soltas a acompanham, m.
 pub const FAST_HALO: f32 = 0.15;
+/// Por quanto tempo o corpo rígido atingido por algo rápido guarda os subpassos da batida, s. Com menos de 0,08 s o muro
+/// que balança sobre a quina ainda sente a troca.
+pub const BATIDA_TEMPO: f32 = 0.1;
 /// Condição CFL dos subpassos adaptativos: `v_max * h <= CFL * r_min`.
 pub const CFL_FACTOR: f32 = 0.4;
 /// Raio mínimo, m, das partículas de corpos estruturais (marcadas `NO_SELF_COLLIDE`: árvores,
@@ -165,8 +168,15 @@ pub const WATER_FRACTION: f32 = 0.2;
 /// Velocidade máxima de separação que desfazer uma sobreposição pode deixar, m/s. A posição é corrigida
 /// por inteiro; o limite vale na fase de velocidades.
 pub const DEPENETRATION_SPEED: f32 = 1.0;
+/// O mesmo para um grão, e o que a batida dele devolve no máximo se a restituição der menos, m/s: desfazer a sobreposição
+/// do choque não o lança, nem o põe a pular até passar da borda de um recipiente que treme. Sem folga nenhuma, um grão
+/// que cai entre outros nunca os afasta, e o monte fica em pé.
+pub const GRAIN_SLACK: f32 = 0.3;
 /// Sobreposição com um colisor parado, em raios, abaixo da qual quem foi posto dentro dele já saiu.
 pub const SAIU: f32 = 0.01;
+/// Sobreposição entre partículas do mesmo corpo, em raios, a partir da qual elas nasceram uma dentro da outra: tábuas e
+/// pregos de uma construção que a escala esticou. Menos que isso é o aperto de duas peças encostadas.
+pub const PECA_DENTRO: f32 = 0.1;
 /// Fração por segundo com que o que não escoa sai da sobreposição que já tinha com um colisor parado: inteira a cada
 /// subpasso até 240 por segundo (4 a 60 Hz) e, com subpassos mais curtos, no mesmo ritmo. Inteira também neles, ela
 /// viraria uma velocidade tanto maior quanto mais curto o subpasso, e um muro parado pularia ao subir de subpassos.
@@ -283,7 +293,9 @@ pub fn wgsl_constants() -> String {
         ("BODY_MARGIN", BODY_MARGIN),
         ("COMPLIANCE_OFF", COMPLIANCE_OFF),
         ("DEPENETRATION_SPEED", DEPENETRATION_SPEED),
+        ("GRAIN_SLACK", GRAIN_SLACK),
         ("SAIU", SAIU),
+        ("PECA_DENTRO", PECA_DENTRO),
         ("DEPENETRATION_RATE", DEPENETRATION_RATE),
         ("REST_FACTOR", REST_FACTOR),
         ("CAMPO_PASSO", CAMPO_PASSO),

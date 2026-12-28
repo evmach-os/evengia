@@ -14,6 +14,10 @@ pub const BLOCO_MARCAS: &str = "marcas_na_tela";
 pub const OPCAO_SANGUE: &str = "sangue";
 /// O que vale para quem nunca escolheu.
 pub const SANGUE_PADRAO: &str = "Reduzido";
+/// Opção do jogador: gotas, lama, areia e poeira ao pisar e bater (`Ligado` ou `Desligado`).
+pub const OPCAO_RESPINGOS: &str = "respingos";
+/// O que vale para quem nunca escolheu.
+pub const RESPINGOS_PADRAO: &str = "Ligado";
 /// Distância entre a câmera e os olhos até a qual as mãos aparecem, m (na passagem entre câmeras, não).
 const PERTO_DOS_OLHOS: f32 = 0.35;
 
@@ -26,6 +30,10 @@ pub struct PedidoCombate {
     pub correndo: bool,
     /// Sangue escolhido nas opções.
     pub sangue: Sangue,
+    /// Respingos ligados nas opções.
+    pub respingos: bool,
+    /// Chamas escolhidas nas opções.
+    pub chamas: render::ModoChamas,
 }
 
 /// Sangue pelo nome no menu. Sem escolha, ou com nome desconhecido, o padrão.
@@ -34,6 +42,15 @@ pub fn sangue_por_nome(n: Option<&str>) -> Sangue {
         Some("desligado") => Sangue::Desligado,
         Some("normal") => Sangue::Normal,
         _ => Sangue::Reduzido,
+    }
+}
+
+/// Respingos pela escolha no menu. Sem escolha, ou com nome desconhecido, o padrão.
+pub fn respingos_por_nome(n: Option<&str>) -> bool {
+    match n.map(str::to_lowercase).as_deref() {
+        Some("ligado") => true,
+        Some("desligado") => false,
+        _ => RESPINGOS_PADRAO == "Ligado",
     }
 }
 
@@ -215,6 +232,34 @@ mod testes {
                 "{m} sem o seletor de sangue"
             );
         }
+    }
+
+    /// Quem nunca escolheu vê respingos; quem desligou continua sem. Todo modelo com menu de opções tem o seletor.
+    #[test]
+    fn respingos_ligados_por_padrao() {
+        let na_tela = |o: &Opcoes| respingos_por_nome(o.texto(OPCAO_RESPINGOS).as_deref());
+        assert!(respingos_por_nome(None));
+        assert!(na_tela(&Opcoes::default()));
+        let mut o = Opcoes::default();
+        o.preferencias.insert(
+            OPCAO_RESPINGOS.into(),
+            world::Value::Text("Desligado".into()),
+        );
+        assert!(!na_tela(&o));
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+        let mut projetos = vec![raiz.join("projeto")];
+        let jogos = std::fs::read_dir(raiz.join("jogos")).expect("modelos");
+        projetos.extend(jogos.flatten().map(|e| e.path()));
+        let mut telas = 0;
+        for p in projetos {
+            let Ok(tela) = std::fs::read_to_string(p.join("ui/opcoes.ui.ron")) else {
+                continue;
+            };
+            let certo = r#"Opcao("respingos"), opcoes: ["Ligado", "Desligado"]"#;
+            assert!(tela.contains(certo), "{}", p.display());
+            telas += 1;
+        }
+        assert!(telas >= 6, "{telas} telas de opções");
     }
 
     #[test]

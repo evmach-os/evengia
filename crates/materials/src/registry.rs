@@ -1,6 +1,6 @@
 //! Registro de materiais: nome ↔ id, definição e tabela física para o solver.
 
-use crate::def::{DeformacaoDef, MaterialDef, SuperficieDef, VisualDef};
+use crate::def::{ChamaDef, DeformacaoDef, MaterialDef, QueimaDef, SuperficieDef, VisualDef};
 use crate::ligante::LiganteDef;
 use serde::{Deserialize, Serialize};
 use sim_core::{MaterialId, MaterialParams, MaterialTable};
@@ -16,7 +16,9 @@ use std::sync::OnceLock;
 ///
 /// `deformacao` e `superficie` também ficam fora do texto gravado, que assim é o mesmo de antes de existirem e
 /// abre os estados antigos: vão à parte ([`MaterialRegistry::marcas`]). Sem elas, valem as da biblioteca
-/// embutida, pelo nome.
+/// embutida, pelo nome. `queima`, `chama` e `respingo` não são gravadas: valem as do projeto aberto
+/// ([`MaterialRegistry::completar_queima`], [`MaterialRegistry::completar_chama`],
+/// [`MaterialRegistry::completar_respingo`]) ou as embutidas.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(from = "RegistroGravado", into = "RegistroGravado")]
 pub struct MaterialRegistry {
@@ -65,7 +67,8 @@ impl From<MaterialRegistry> for RegistroGravado {
 impl From<RegistroGravado> for MaterialRegistry {
     fn from(r: RegistroGravado) -> Self {
         let defs = r.defs.into_iter().map(|d| {
-            let (deformacao, superficie) = marcas_embutidas(&d.name);
+            let (deformacao, superficie, queima) = marcas_embutidas(&d.name);
+            let chama = chama_embutida(&d.name);
             MaterialDef {
                 version: d.version,
                 name: d.name,
@@ -75,6 +78,9 @@ impl From<RegistroGravado> for MaterialRegistry {
                 visual: d.visual,
                 deformacao,
                 superficie,
+                chama,
+                queima,
+                respingo: Default::default(),
             }
         });
         Self {
@@ -85,18 +91,35 @@ impl From<RegistroGravado> for MaterialRegistry {
     }
 }
 
-fn marcas_embutidas(nome: &str) -> (DeformacaoDef, SuperficieDef) {
-    static TABELA: OnceLock<BTreeMap<String, (DeformacaoDef, SuperficieDef)>> = OnceLock::new();
+type Marcas = (DeformacaoDef, SuperficieDef, QueimaDef);
+
+fn marcas_embutidas(nome: &str) -> Marcas {
+    static TABELA: OnceLock<BTreeMap<String, Marcas>> = OnceLock::new();
     TABELA
         .get_or_init(|| {
             MaterialRegistry::builtin()
                 .defs
                 .into_iter()
-                .map(|d| (d.name, (d.deformacao, d.superficie)))
+                .map(|d| (d.name, (d.deformacao, d.superficie, d.queima)))
                 .collect()
         })
         .get(nome)
         .copied()
+        .unwrap_or_default()
+}
+
+fn chama_embutida(nome: &str) -> ChamaDef {
+    static TABELA: OnceLock<BTreeMap<String, ChamaDef>> = OnceLock::new();
+    TABELA
+        .get_or_init(|| {
+            MaterialRegistry::builtin()
+                .defs
+                .into_iter()
+                .map(|d| (d.name, d.chama))
+                .collect()
+        })
+        .get(nome)
+        .cloned()
         .unwrap_or_default()
 }
 
@@ -166,6 +189,33 @@ impl MaterialRegistry {
             if let Some(id) = biblioteca.try_id(&d.name) {
                 let b = biblioteca.get(id);
                 (d.deformacao, d.superficie) = (b.deformacao, b.superficie);
+            }
+        }
+    }
+
+    /// A chama de cada material vem de `biblioteca` (a do projeto aberto, por cima da embutida), pelo nome.
+    pub fn completar_chama(&mut self, biblioteca: &MaterialRegistry) {
+        for d in &mut self.defs {
+            if let Some(id) = biblioteca.try_id(&d.name) {
+                d.chama = biblioteca.get(id).chama.clone();
+            }
+        }
+    }
+
+    /// A queima de cada material vem de `biblioteca` (a do projeto aberto, por cima da embutida), pelo nome.
+    pub fn completar_queima(&mut self, biblioteca: &MaterialRegistry) {
+        for d in &mut self.defs {
+            if let Some(id) = biblioteca.try_id(&d.name) {
+                d.queima = biblioteca.get(id).queima;
+            }
+        }
+    }
+
+    /// O respingo de cada material vem de `biblioteca` (a do projeto aberto, por cima da embutida), pelo nome.
+    pub fn completar_respingo(&mut self, biblioteca: &MaterialRegistry) {
+        for d in &mut self.defs {
+            if let Some(id) = biblioteca.try_id(&d.name) {
+                d.respingo = biblioteca.get(id).respingo;
             }
         }
     }

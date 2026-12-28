@@ -10,12 +10,35 @@ use crate::graph::NodeRef;
 use crate::profile::AgentProfile;
 use crate::regions::{FonteResumo, GrafoRegioes, ResumoNavRegiao};
 use crate::tile::{ColRect, NO_SLOT, NavTile, TileBins};
+use crate::update::collider_bounds;
 use materials::MaterialRegistry;
-use sim_core::{Aabb, Collider, Dim, ParticleFlags, Phase, Sim, StaticCollider, Vec3};
+use sim_core::{Aabb, Collider, Dim, MaterialId, ParticleFlags, Phase, Sim, StaticCollider, Vec3};
 use sim_lod::{RegionCoord, RegionGrid, RegionLayout};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// Água que existe na definição da cena, haja partículas dela ou não: um rio longe do jogador.
+#[derive(Clone)]
+pub struct AguaDefinida {
+    /// Muda quando a definição muda.
+    pub chave: u64,
+    /// Até onde ela vai (só a horizontal conta).
+    pub caixa: Aabb,
+    /// Material.
+    pub material: MaterialId,
+    /// Altura da superfície em (x, z), se há água ali.
+    pub nivel: Arc<dyn Fn(f32, f32) -> Option<f32> + Send + Sync>,
+}
+
+impl std::fmt::Debug for AguaDefinida {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AguaDefinida")
+            .field("chave", &self.chave)
+            .field("caixa", &self.caixa)
+            .finish()
+    }
+}
 
 /// Relatório de construção ou atualização do campo de navegação.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -90,6 +113,7 @@ pub struct NavWorld {
     /// Áreas em que um colisor mudou, ainda não relatadas.
     pub(crate) mudancas: Vec<Aabb>,
     pub(crate) cursor: Option<RegionCoord>,
+    pub(crate) aguas: Vec<AguaDefinida>,
     pub(crate) revisao: u64,
     pub(crate) regioes: GrafoRegioes,
 }
@@ -146,6 +170,7 @@ impl NavWorld {
             sujo: BTreeMap::new(),
             mudancas: Vec::new(),
             cursor: None,
+            aguas: Vec::new(),
             revisao: 0,
             regioes,
         })
@@ -271,6 +296,26 @@ impl NavWorld {
         let m = self.custo_celula(c, perfil)?;
         let (gx, gz) = self.node_col(n);
         self.encaixe(n.slot, gx, gz, c, perfil).map(|_| m)
+    }
+
+    /// Troca a água de definição e marca para refazer onde ela mudou.
+    pub fn definir_aguas(&mut self, aguas: Vec<AguaDefinida>) {
+        let muda = |a: &[AguaDefinida], b: &[AguaDefinida]| -> Vec<Aabb> {
+            (a.iter())
+                .filter(|x| !b.iter().any(|y| y.chave == x.chave))
+                .map(|x| x.caixa)
+                .collect()
+        };
+        let areas = [muda(&self.aguas, &aguas), muda(&aguas, &self.aguas)].concat();
+        self.aguas = aguas;
+        for a in areas {
+            self.mark_dirty(a);
+        }
+    }
+
+    /// Há, nas regiões carregadas, água que o perfil não atravessa a vau.
+    pub fn tem_agua_funda(&self, p: &AgentProfile) -> bool {
+        (self.tiles.iter().flatten()).any(|t| t.agua_max > p.profundidade_vau)
     }
 
     // ------------------------------------------------------------------ geometria
@@ -697,7 +742,9 @@ impl NavWorld {
             Phase::Gas => PKind::Gas,
             Phase::Solid => {
                 let w = p.inv_mass[i];
-                let pesado = w <= 0.0 || 1.0 / w >= self.config.massa_minima_obstaculo;
+                let pesado = w <= 0.0
+                    || 1.0 / w >= self.config.massa_minima_obstaculo
+                    || p.body[i].is_some() && self.config.corpos_de_apoio.contains(&p.body[i]);
                 if f.contains(ParticleFlags::FIXED)
                     || f.contains(ParticleFlags::KINEMATIC)
                     || pesado
@@ -809,7 +856,7 @@ impl NavWorld {
     /// Intervalos dos colisores estáticos na coluna global.
     fn collider_ivs(
         &self,
-        colliders: &[StaticCollider],
+        colliders: &[&StaticCollider],
         gx: i32,
         gz: i32,
         out: &mut Vec<Interval>,
@@ -882,13 +929,35 @@ impl NavWorld {
                 }
             }
             if w.colisores {
+                // uma cena grande tem milhares de colisores, e poucos tocam cada tile
+                let area = self.aabb_of_rect(&r, 0.0, 0.0);
+                let toca = |b: &Aabb| {
+                    b.min.x <= area.max.x + 0.1
+                        && b.max.x >= area.min.x - 0.1
+                        && (!self.three_d()
+                            || b.min.z <= area.max.z + 0.1 && b.max.z >= area.min.z - 0.1)
+                };
+                let perto: Vec<&StaticCollider> = (colliders.iter())
+                    .filter(|c| collider_bounds(&c.shape).is_none_or(|b| toca(&b)))
+                    .collect();
+                let aguas: Vec<&AguaDefinida> =
+                    self.aguas.iter().filter(|a| toca(&a.caixa)).collect();
                 let mut novos = Vec::with_capacity(cols.len());
+                let mut niveis = Vec::with_capacity(cols.len());
                 for &c in &cols {
                     let (gx, gz) = self.tile(slot).global(c);
-                    self.collider_ivs(colliders, gx, gz, &mut ivbuf);
+                    self.collider_ivs(&perto, gx, gz, &mut ivbuf);
                     novos.push(ivbuf.clone());
+                    let (x, z) = self.col_center(gx, gz);
+                    niveis.push(
+                        (aguas.iter())
+                            .filter_map(|a| Some(((a.nivel)(x, z)?, a.material)))
+                            .max_by(|a, b| a.0.total_cmp(&b.0)),
+                    );
                 }
-                self.tile_mut(slot).replace_ivs(&cols, &novos);
+                let t = self.tile_mut(slot);
+                t.replace_ivs(&cols, &novos);
+                t.trocar_nivel(&cols, &niveis);
             }
             let mut troca_cols = Vec::new();
             let mut troca = Vec::new();
@@ -908,6 +977,7 @@ impl NavWorld {
                     });
                     column::build_column(
                         t.col_ivs(c),
+                        t.col_nivel(c),
                         tbins.col(c),
                         centro,
                         &self.config,
@@ -952,6 +1022,7 @@ impl NavWorld {
                 t.terreno_max = (t.cells.iter())
                     .map(|c| c.terreno)
                     .fold(f32::NEG_INFINITY, f32::max);
+                t.agua_max = t.cells.iter().map(|c| c.agua).fold(0.0, f32::max);
                 self.esquecer_folgas(changed);
                 derived.push(changed);
                 let (y0, y1) = self.tile_y_range(slot);

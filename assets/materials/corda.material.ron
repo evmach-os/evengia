@@ -56,4 +56,5 @@ Material(
         segura: 1.0, // 0 escorre .. 1 encharca
         seca_em_s: 900.0,
     ),
+    chama: (fagulhas: 0.3),
 )

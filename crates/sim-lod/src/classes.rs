@@ -32,7 +32,14 @@ impl Default for MaterialClasses {
             frozen_water: vec!["gelo".to_string(), "neve".to_string()],
             snow: "neve".to_string(),
             biomass: [
-                "grama", "folha", "madeira", "carvalho", "pinho", "casca", "cerne",
+                "grama",
+                "folha",
+                "folha_seca",
+                "madeira",
+                "carvalho",
+                "pinho",
+                "casca",
+                "cerne",
             ]
             .iter()
             .map(|s| s.to_string())
@@ -40,7 +47,7 @@ impl Default for MaterialClasses {
             growth_material: "grama".to_string(),
             ash: "cinza".to_string(),
             soil: "terra".to_string(),
-            gases: ["ar", "fumaca", "vapor"]
+            gases: ["ar", "fumaca", "fumaca_branca", "fumaca_preta", "vapor"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),

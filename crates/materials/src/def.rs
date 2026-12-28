@@ -170,6 +170,92 @@ impl Default for SuperficieDef {
     }
 }
 
+/// Fumaça da queima, no lugar da que a regra `Burn` diz.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FumacaDef {
+    /// Fração da massa queimada que vira fumaça, 0..1 (0 = não faz fumaça).
+    pub quanta: f32,
+    /// Material da fumaça (`fumaca`, `fumaca_preta`, `fumaca_branca` ou um do jogo).
+    #[serde(default = "fumaca_comum")]
+    pub material: String,
+}
+
+fn fumaca_comum() -> String {
+    "fumaca".to_string()
+}
+
+/// Como a chama deste combustível aparece. Só a `fumaca` chega à simulação. Não vai no snapshot: vale o do projeto
+/// aberto, pelo nome.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChamaDef {
+    /// Cor do miolo, onde a fuligem é mais quente (sRGB).
+    pub miolo: [f32; 3],
+    /// Cor da borda e das pontas (sRGB).
+    pub borda: [f32; 3],
+    /// Cor do pé, onde o gás ainda queima sem fuligem (sRGB).
+    pub base: [f32; 3],
+    /// Parte da altura que tem a cor do pé, 0..1 (1 = a chama toda, como a de álcool).
+    pub pe: f32,
+    /// Luz da chama em relação à de madeira (álcool: 0,1).
+    pub brilho: f32,
+    /// Altura em relação à que a potência dá.
+    pub altura: f32,
+    /// Fagulhas em relação às de madeira (0 = nenhuma).
+    pub fagulhas: f32,
+    /// Parte do maior calor que a partícula já soltou, 0..1, abaixo da qual a chama dá lugar à do material `brasa`
+    /// (0 = nunca).
+    pub carvao: f32,
+    /// Fumaça (`None` = a que a regra de queima diz).
+    pub fumaca: Option<FumacaDef>,
+}
+
+impl Default for ChamaDef {
+    fn default() -> Self {
+        Self {
+            miolo: [1.0, 0.78, 0.36],
+            borda: [1.0, 0.42, 0.07],
+            base: [0.25, 0.38, 1.0],
+            pe: 0.08,
+            brilho: 1.0,
+            altura: 1.0,
+            fagulhas: 0.0,
+            carvao: 0.0,
+            fumaca: None,
+        }
+    }
+}
+
+/// Como o material arde e recebe o calor das chamas. Não vai no snapshot: vale o do projeto aberto, pelo nome.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QueimaDef {
+    /// Área das folhas por kg, contando as duas faces, m²/kg (folha de verdade: 10 a 40): quem representa um tufo recebe radiação e gases quentes
+    /// por ela, e não pela esfera da partícula. 0 = a esfera.
+    pub area_por_kg: f32,
+    /// Altura da chama em relação à padrão ([`crate::chama::ALTURA_K`]), que é baixa por ter sido calibrada
+    /// com capim denso. 7,8 = a correlação de Heskestad inteira.
+    pub altura_da_chama: f32,
+    /// Massa de folhagem que uma partícula representa para o fogo, kg (0 = a dela). O tufo é o mesmo seja
+    /// qual for o espaçamento das partículas, mas o peso delas não: sem isto a mesma árvore, com partículas
+    /// menores, soltaria menos calor e o fogo não andaria.
+    pub massa_do_tufo: f32,
+    /// Só no desenho: o que queima escurece até o preto, com brasa na frente do fogo, em vez de ficar claro.
+    pub carboniza: bool,
+}
+
+impl Default for QueimaDef {
+    fn default() -> Self {
+        Self {
+            area_por_kg: 0.0,
+            altura_da_chama: 1.0,
+            massa_do_tufo: 0.0,
+            carboniza: false,
+        }
+    }
+}
+
 /// Material completo: identidade, física e aparência.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -190,6 +276,12 @@ pub struct MaterialDef {
     pub deformacao: DeformacaoDef,
     /// Sujeira e água por contato.
     pub superficie: SuperficieDef,
+    /// Aparência da chama e fumaça da queima.
+    pub chama: ChamaDef,
+    /// Fogo.
+    pub queima: QueimaDef,
+    /// O que salta quando algo pisa ou bate.
+    pub respingo: crate::respingo::RespingoDef,
 }
 
 impl Default for MaterialDef {
@@ -206,6 +298,9 @@ impl Default for MaterialDef {
             },
             deformacao: DeformacaoDef::default(),
             superficie: SuperficieDef::default(),
+            chama: ChamaDef::default(),
+            queima: QueimaDef::default(),
+            respingo: Default::default(),
         }
     }
 }

@@ -134,6 +134,8 @@ impl Sim {
                         // sozinha, não há forma a manter
                         for (k, _) in pedaco {
                             self.particles.body[k as usize] = BodyId::NONE;
+                            // pode estar dentro de outras peças: sai sem ser lançada
+                            self.particles.flags[k as usize].insert(ParticleFlags::POSTA);
                         }
                         continue;
                     }

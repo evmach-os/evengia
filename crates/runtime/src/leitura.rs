@@ -237,6 +237,7 @@ impl Extrator {
         let mut pose = active_camera_pose_quadro(par, alpha, &mut self.rig, &mut self.switcher, dt);
         let camera_ms = t.elapsed().as_secs_f64() * 1000.0;
         let situacao = combate::situacao(&par.atual, &pose, &pedido);
+        self.combate.ligar_respingos(pedido.respingos);
         self.combate
             .preparar(par, &pose, &situacao, pedido.sangue, dt, &mut self.cache);
         // mirar aproxima a vista
@@ -251,6 +252,7 @@ impl Extrator {
             na_mao: self.combate.na_mao(),
             luzes_extras: self.combate.luzes(),
             sangue: self.combate.sangue(pedido.sangue),
+            chamas: pedido.chamas,
             ..ExtractOptions::default()
         }
         .with_camera(&pose)

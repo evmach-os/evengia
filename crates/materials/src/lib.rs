@@ -43,11 +43,15 @@ mod fumaca;
 pub mod library;
 pub mod ligante;
 pub mod registry;
+pub mod respingo;
 pub mod rules;
 pub mod transitions;
 
 pub use composite::{COMPOSITE_FORMAT_VERSION, Composite, Layer};
-pub use def::{CanalSuperficie, DeformacaoDef, MaterialDef, SujaDef, SuperficieDef, VisualDef};
+pub use def::{
+    CanalSuperficie, ChamaDef, DeformacaoDef, FumacaDef, MaterialDef, QueimaDef, SujaDef,
+    SuperficieDef, VisualDef,
+};
 pub use diag::{Diagnostic, Severity};
 pub use error::MaterialError;
 pub use format::{
@@ -62,6 +66,7 @@ pub use ligante::{
     LiganteDef, LiganteStats, TipoLigante, aplicar_ligantes, builtin_ligante, builtin_ligantes,
 };
 pub use registry::MaterialRegistry;
+pub use respingo::{RespingoDef, TipoRespingo};
 pub use rules::{Action, Condition, RULES_FORMAT_VERSION, RuleDef, RuleSet};
 pub use transitions::{
     Encolhida, GOTA_MINIMA, TransitionEngine, TransitionStats, WATER_MASS_FRACTION,

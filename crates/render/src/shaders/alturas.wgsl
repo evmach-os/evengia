@@ -14,8 +14,8 @@ const SEM: f32 = -1e8;
 @group(0) @binding(0) var<uniform> u: U;
 // x, y, z, (espuma, raio)
 @group(0) @binding(1) var<storage, read> gotas: array<vec4<f32>>;
-// chão, parte livre do núcleo, parte livre da volta, altura que a CPU achou
-@group(0) @binding(2) var<storage, read> fixo: array<vec4<f32>>;
+// chão; parte livre do núcleo, parte livre da volta e quanto é barranco; o que se alcança em volta; altura que a CPU achou
+@group(0) @binding(2) var<storage, read> fixo: array<vec4<u32>>;
 @group(0) @binding(3) var<storage, read> ladrilhos: array<vec2<u32>>;
 // por caixa: 4 palavras de níveis ocupados, topo, quantas; quanto as colunas subiram desde a malha, e quantas são
 @group(0) @binding(4) var<storage, read_write> marca: array<atomic<u32>>;
@@ -31,9 +31,14 @@ const SOLTA: u32 = 0xffffffffu;
 fn caixa_de(p: vec3<f32>) -> vec2<i32> { return vec2<i32>(floor((p.xz - u.origem) / u.h)); }
 fn em_caixa(c: vec2<i32>) -> u32 { return u32(c.y) * u.caixas.x + u32(c.x); }
 fn vale(c: vec2<i32>) -> bool { return all(c >= vec2(0)) && all(c < vec2<i32>(u.caixas)); }
+// chão, parte livre do núcleo, parte livre da volta, altura que a CPU achou
+fn fixo_em(i: u32) -> vec4<f32> {
+    let f = fixo[i];
+    return vec4(bitcast<f32>(f.x), f32(f.y & 2047u) / 2047.0, f32((f.y >> 11u) & 2047u) / 2047.0, bitcast<f32>(f.w));
+}
 fn chao_em(p: vec2<f32>) -> f32 {
     let c = clamp(vec2<i32>(round((p - u.origem) / u.celula)), vec2(0), vec2<i32>(u.n) - 1);
-    return fixo[u32(c.y) * u.n.x + u32(c.x)].x;
+    return bitcast<f32>(fixo[u32(c.y) * u.n.x + u32(c.x)].x);
 }
 // (espuma, raio) em meia precisão. O raio fica nos bits altos: assim o número nunca é pequeno demais para a placa
 fn dupla(w: f32) -> vec2<f32> { return unpack2x16float(bitcast<u32>(w)); }
@@ -175,7 +180,7 @@ var<private> pd: array<vec4<f32>, 96>;
     if any(c >= u.n) { return; }
     let i = c.y * u.n.x + c.x;
     let q = u.origem + vec2<f32>(c) * u.celula;
-    let f = fixo[i];
+    let f = fixo_em(i);
     let k = vec2<i32>(floor((q - u.origem) / u.h));
     let h2 = u.h * u.h;
     var n = 0u; var maior = NADA; var r = 0.0;
@@ -289,6 +294,39 @@ fn alisa(c: vec2<u32>, impar: bool) -> vec4<f32> {
     m.x = media + (m.x - media) * k;
     return m;
 }
+// no barranco a película segue o nível da água funda que se alcança dali: a conta de `nivel_da_margem`, em `campo.rs`
+fn na_margem(c: vec2<u32>, m: vec4<f32>) -> f32 {
+    let f = fixo[c.y * u.n.x + c.x];
+    let ladeira = f32(f.y >> 22u) / 1023.0;
+    if ladeira <= 0.0 || m.z <= 0.0 || f.z == 0u { return m.y; }
+    let chao = bitcast<f32>(f.x);
+    let r = max(raio_de(m), 1e-5);
+    var s = vec3(0.0);
+    for (var k = 0u; k < 8u; k++) {
+        let ate = f32((f.z >> (4u * k)) & 15u) / 15.0 * 6.0;
+        let a = f32(k) / 8.0 * 6.2831853;
+        for (var longe = 3.0; longe <= 5.0; longe += 1.0) {
+            let livre = clamp(ate - longe, 0.0, 1.0);
+            if livre <= 0.0 { break; }
+            let d = vec2(cos(a), sin(a)) * (longe * r / u.celula);
+            // meia coluna arredonda para longe do zero, como na CPU
+            let v = vec2<i32>(c) + vec2<i32>(sign(d) * floor(abs(d) + 0.5));
+            if any(v < vec2(0)) || any(v >= vec2<i32>(u.n)) { continue; }
+            let i = u32(v.y) * u.n.x + u32(v.x);
+            let t = b[i].x;
+            if t == NADA || t <= chao { continue; }
+            // sem chão achado é funda
+            let y = t - chao;
+            let w = livre * min(y / (0.3 * r), 1.0) * degrau(2.4, 3.2, (t - bitcast<f32>(fixo[i].x)) / r) * (1.0 - (longe / 7.5) * (longe / 7.5));
+            s += w * vec3(1.0, y, y * y);
+        }
+    }
+    if s.x <= 0.0 { return m.y; }
+    let media = s.y / s.x;
+    let desvio = sqrt(max(s.z / s.x - media * media, 0.0)) / r;
+    let quanto = ladeira * degrau(0.0, 0.5, s.x) * (1.0 - degrau(0.5, 1.0, desvio));
+    return m.y + min(chao + media - m.y, min(3.2 * r, 3.0 * (m.y - chao + 0.03 * r))) * quanto;
+}
 @compute @workgroup_size(8, 8) fn alisar1(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
     let c = celula(w, l);
     if any(c >= u.n) { return; }
@@ -298,6 +336,7 @@ fn alisa(c: vec2<u32>, impar: bool) -> vec4<f32> {
     let c = celula(w, l);
     if any(c >= u.n) { return; }
     var m = alisa(c, true);
+    m.y = na_margem(c, m);
     // junta a altura funda com a película
     if m.x == NADA { m.x = select(NADA, m.y, m.z > 0.3); }
     else if m.z > 0.0 { m.x = mix(m.x, m.y, m.z); }
@@ -315,7 +354,7 @@ const LENCOL: f32 = 6.0;
     if any(c >= u.n) { return; }
     let i = c.y * u.n.x + c.x;
     let t = a[i].x;
-    let f = fixo[i].w;
+    let f = fixo_em(i).w;
     if t <= SEM || f <= SEM { return; }
     let k = em_caixa(caixa_de(vec3((u.origem + vec2<f32>(c) * u.celula), 0.0).xzy));
     let s = clamp((t - f) / u.celula, -ONDA, ONDA);
@@ -346,7 +385,7 @@ fn sem_lencol(c: vec2<u32>, t: f32, f: f32) -> f32 {
     if any(c >= u.n) { return; }
     let i = c.y * u.n.x + c.x;
     let m = a[i];
-    var fim = vec4(sem_lencol(c, m.x, fixo[i].w), dupla(m.w).x, 1.0, 0.0);
+    var fim = vec4(sem_lencol(c, m.x, fixo_em(i).w), dupla(m.w).x, 1.0, 0.0);
     if m.x == NADA {
         var s = vec3(0.0);
         if all(c > vec2(0u)) && all(c + 1u < u.n) {
@@ -356,12 +395,12 @@ fn sem_lencol(c: vec2<u32>, t: f32, f: f32) -> f32 {
                 if t.x != NADA { s += vec3(t.x, dupla(t.w).x, 1.0); }
             }
         }
-        if s.z > 0.0 && s.x / s.z < fixo[i].x {
+        if s.z > 0.0 && s.x / s.z < fixo_em(i).x {
             fim = vec4(s.xy / s.z, 1.0, 0.0);
         } else {
             // a água saiu daqui depois da malha: a borda rasa desce para dentro do chão, senão faria uma dobra ao lado
             // das vizinhas, que já baixaram. A funda não seca de repente: foi jogada, e fica até a malha seguinte
-            let f = fixo[i];
+            let f = fixo_em(i);
             if f.x > NADA && f.w > SEM {
                 let seca = min(f.w, f.x - 0.25 * u.celula);
                 fim = vec4(mix(seca, f.w, degrau(ONDA, LENCOL, (f.w - f.x) / u.celula)), 0.0, 0.0, 0.0);

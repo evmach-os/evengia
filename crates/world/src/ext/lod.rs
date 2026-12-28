@@ -9,9 +9,11 @@
 //! - **reduzido**: partículas soltas fundidas num `Sim` próprio da região
 //!   ([`sim_lod::ReducedRegion`]) que avança a cada `k` passos com `dt × k`, com as transições
 //!   de material aplicadas (motor próprio por região, mesmas regras da extensão `materiais`) e a
-//!   temperatura ambiente do clima da região; os corpos importantes parados (construções,
-//!   árvores: todas as partículas abaixo de 1 m/s) ficam **congelados** fora do `Sim` da região
-//!   (não custam passo; voltam idênticos ao subir e entram guardados no resumo ao agregar);
+//!   temperatura ambiente do clima da região; os corpos importantes (construções, árvores e
+//!   rochas; os articulados, só com todas as partículas abaixo de 1 m/s) ficam **congelados** fora do `Sim`
+//!   da região (não custam passo; voltam idênticos ao subir e entram guardados no resumo ao agregar). Se um
+//!   deles ainda se mexe, a região espera ativa até ele parar, por no máximo [`ESPERA_PASSOS`]; se está em chamas,
+//!   até o fogo acabar, por no máximo [`FOGO_PASSOS`], e depois segue queimando no `Sim` da região, sem congelar;
 //! - **agregado**: números por região ([`sim_lod::RegionSummary`]) evoluindo no
 //!   [`sim_lod::AggregateWorld`] com o clima do mundo ([`WorldClimateSource`]) e o terreno dos
 //!   colisores ([`ColliderTerrain`]).
@@ -114,9 +116,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Nome da extensão (chave do blob no snapshot).
 pub const NAME: &str = "lod";
 
-/// Versão do blob do snapshot (a 1, sem [`Extra`], a 2, com [`ExtraV2`], a 3, com a simulação 2, e a 4,
-/// sem as originais das fundidas, e a 5, sem as voltas em andamento, ainda são lidas).
-const BLOB_VERSION: u32 = 6;
+/// Versão do blob do snapshot (a 1, sem [`Extra`], a 2, com [`ExtraV2`], a 3, com a simulação 2, a 4,
+/// sem as originais das fundidas, a 5, sem as voltas em andamento, e a 6, sem as regiões que esperam, ainda
+/// são lidas).
+const BLOB_VERSION: u32 = 7;
 
 /// Configuração dos níveis de detalhe.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -894,6 +897,10 @@ struct Extra {
     /// Regiões reduzidas em que tudo dorme → temperatura do ar quando pararam, °C. Não custam
     /// passo até um evento: partícula que chega, chuva, ar mais quente ou mais frio.
     repouso: BTreeMap<RegionCoord, f32>,
+    /// Regiões ativas que já deviam descer e esperam um corpo parar ou apagar, e reduzidas à espera de apagar → [`Espera`].
+    /// Último item do blob, desde a versão 7.
+    #[serde(skip)]
+    esperando: BTreeMap<RegionCoord, Espera>,
 }
 
 /// Estado extra da versão 2 do blob.
@@ -917,25 +924,85 @@ impl From<ExtraV2> for Extra {
     }
 }
 
-/// Velocidade abaixo da qual (em todas as partículas) um corpo importante entra congelado no
-/// nível reduzido, m/s (uma construção de pé treme a poucos cm/s).
+/// Velocidade a partir da qual uma partícula conta como em movimento, m/s (uma construção de pé treme a poucos
+/// cm/s).
 const PARADO_MS: f32 = 1.0;
 
-/// Separa as partículas `ids` em (corpos importantes parados, resto), em ordem crescente.
-fn split_resting(sim: &Sim, ids: &[u32], importantes: &[BodyId]) -> (Vec<u32>, Vec<u32>) {
+/// Passos que uma região ativa espera um corpo importante parar antes de descer de nível: uma árvore cai em menos
+/// que isto. O que nunca para (roda-d'água, pêndulo) congela na pose em que estiver.
+const ESPERA_PASSOS: u64 = 360;
+
+/// O mesmo para o corpo em chamas: três minutos. Depois disto ele vai para o `Sim` da região reduzida e continua
+/// queimando lá, e a região reduzida já pode ser agregada (o fogo só para aí, e recomeça na volta).
+const FOGO_PASSOS: u64 = 10_800;
+
+/// Passos seguidos sem movimento para o corpo contar como parado: o que sobe para no alto antes de cair.
+const CALMA_PASSOS: u64 = 30;
+
+/// Em que passo a região começou a esperar e até qual ela espera se nada mais se mexer nem queimar nela.
+type Espera = (u64, u64);
+
+/// Regiões ativas que esperam ao mesmo tempo; as outras descem na hora, com os corpos congelados na pose e os em
+/// chamas no `Sim` da região.
+const ESPERA_MAX: usize = 8;
+
+/// Está em chamas, ou quente o bastante para pegar fogo.
+fn em_chamas(flags: ParticleFlags, temperatura: f32, m: &sim_core::MaterialParams) -> bool {
+    flags.contains(ParticleFlags::BURNING)
+        || (m.heat_value > 0.0 && temperatura >= m.ignition_point)
+}
+
+/// Corpos com alguma partícula [`em_chamas`].
+fn corpos_em_chamas(sim: &Sim, ids: impl Iterator<Item = u32>) -> BTreeSet<BodyId> {
+    let p = &sim.particles;
+    ids.map(|i| i as usize)
+        .filter(|&k| p.body[k].is_some())
+        .filter(|&k| {
+            em_chamas(
+                p.flags[k],
+                p.temperature[k],
+                sim.materials.get(p.material[k]),
+            )
+        })
+        .map(|k| p.body[k])
+        .collect()
+}
+
+/// Separa as partículas `ids` em (corpos importantes que congelam na pose, resto), em ordem crescente. Construção,
+/// árvore ou rocha congela mesmo em movimento: no `Sim` da região ela perderia a forma no desenho. Corpo articulado
+/// só congela parado, e corpo em chamas não congela: o fogo segue no `Sim` da região.
+fn split_resting(
+    sim: &Sim,
+    ids: &[u32],
+    importantes: &[BodyId],
+    articulados: &BTreeSet<BodyId>,
+) -> (Vec<u32>, Vec<u32>) {
     let imp: BTreeSet<BodyId> = importantes.iter().copied().collect();
     let p = &sim.particles;
-    let mut parado: BTreeMap<BodyId, bool> = BTreeMap::new();
-    for &i in ids {
+    let mut ficam: BTreeSet<BodyId> = (ids.iter())
+        .filter(|&&i| p.vel[i as usize].length() >= PARADO_MS)
+        .map(|&i| p.body[i as usize])
+        .filter(|b| articulados.contains(b))
+        .collect();
+    ficam.extend(corpos_em_chamas(sim, ids.iter().copied()));
+    ids.iter().partition(|&&i| {
         let b = p.body[i as usize];
-        if b.is_some() && imp.contains(&b) {
-            let e = parado.entry(b).or_insert(true);
-            *e &= p.vel[i as usize].length() < PARADO_MS;
-        }
-    }
-    ids.iter()
-        .partition(|&&i| parado.get(&p.body[i as usize]).copied().unwrap_or(false))
+        b.is_some() && imp.contains(&b) && !ficam.contains(&b)
+    })
 }
+
+/// Corpos articulados do mundo.
+fn corpos_articulados<G: SceneGame>(world: &World<G>) -> BTreeSet<BodyId> {
+    let Some(b) = world.bodies_extension() else {
+        return BTreeSet::new();
+    };
+    let ids = b.entities();
+    let corpos = ids.iter().filter_map(|id| b.body(id));
+    corpos.map(|r| r.instancia.id).collect()
+}
+
+/// Corpo deixado para trás só volta a ser guardado quando todas as partículas dele estão abaixo disto, m/s.
+const DEIXADO_MS: f32 = 0.1;
 
 /// Todas as partículas do `Sim` dormem (ou não há nenhuma).
 fn em_repouso(sim: &Sim) -> bool {
@@ -944,11 +1011,6 @@ fn em_repouso(sim: &Sim) -> bool {
         .flags
         .iter()
         .all(|f| f.0 & (F::DEAD.0 | F::SLEEPING.0) != 0 && !f.contains(F::BURNING))
-}
-
-/// Todas as partículas guardadas estão paradas.
-fn preserved_at_rest(s: &PreservedSet) -> bool {
-    s.particles.iter().all(|q| q.vel.length() < PARADO_MS)
 }
 
 /// Orçamento de trocas por passo (0 = sem limite).
@@ -1456,7 +1518,8 @@ impl Estado {
                 let mut before = Ledger::of_particles(sim, registry, ids.iter().copied());
                 before.add(&pending_ledger(self));
                 // corpos importantes parados (construções, árvores) ficam congelados
-                let (parados, soltos) = split_resting(sim, &ids, ctx.important_bodies);
+                let (parados, soltos) =
+                    split_resting(sim, &ids, ctx.important_bodies, &self.articulados);
                 let congelado = PreservedSet::capture(sim, registry, &parados);
                 let captured = PreservedSet::capture(sim, registry, &soltos);
                 sim.despawn_particles(&ids);
@@ -1602,11 +1665,31 @@ impl Estado {
             (LodLevel::Agregado, LodLevel::Reduzido) => {
                 let mut s = self.take_summary(c, ctx, disk);
                 let before = Ledger::of_summary(&s);
-                // guardadas paradas (construções, árvores) ficam congeladas, fora do `Sim`
-                let congelado = if !s.preserved.is_empty() && preserved_at_rest(&s.preserved) {
-                    std::mem::take(&mut s.preserved)
+                // construções, árvores e o que está parado ficam congelados, fora do `Sim`
+                let guardadas = std::mem::take(&mut s.preserved);
+                // o material da guardada é a posição na lista de nomes dela
+                let materiais: Vec<_> = (guardadas.palette.iter())
+                    .map(|m| sim.materials.get(registry.id(&m.name)))
+                    .collect();
+                let quentes: BTreeSet<BodyId> = (guardadas.particles.iter())
+                    .filter(|q| q.body.is_some())
+                    .filter(|q| em_chamas(q.flags, q.temperature, materiais[q.material as usize]))
+                    .map(|q| q.body)
+                    .collect();
+                let congelados = if guardadas.is_empty() {
+                    Vec::new()
+                } else if quentes.is_empty()
+                    && !(guardadas.particles.iter()).any(|q| {
+                        q.vel.length() >= PARADO_MS
+                            && (!q.body.is_some() || self.articulados.contains(&q.body))
+                    })
+                {
+                    vec![guardadas]
                 } else {
-                    PreservedSet::default()
+                    let (resto, partes) = guardadas
+                        .partir(&|b| !self.articulados.contains(&b) && !quentes.contains(&b));
+                    s.preserved = resto;
+                    partes
                 };
                 let mut red = ReducedRegion::empty(c, sim, self.policy.reduced_every);
                 let scale = self.policy.merge_factor.max(1.0);
@@ -1622,9 +1705,9 @@ impl Estado {
                 red.pending_population = rep.pending_population;
                 let mut after = Ledger::of_sim(&red.sim, registry);
                 after.add(&Ledger::of_population(&red.pending_population));
-                after.add(&congelado.ledger());
+                congelados.iter().for_each(|x| after.add(&x.ledger()));
                 let mut corpos = s.preserved.bodies.clone();
-                corpos.extend(congelado.bodies.iter().copied());
+                corpos.extend(congelados.iter().flat_map(|x| &x.bodies).copied());
                 corpos.sort_unstable();
                 let rec = TransitionRecord {
                     coord: c,
@@ -1633,11 +1716,13 @@ impl Estado {
                     before,
                     after,
                     particles_before: 0,
-                    particles_after: (red.sim.particles.alive_count() + congelado.len()) as u64,
+                    particles_after: (red.sim.particles.alive_count()
+                        + congelados.iter().map(PreservedSet::len).sum::<usize>())
+                        as u64,
                     preserved_bodies: corpos,
                 };
-                if !congelado.is_empty() {
-                    self.extra.congelados.insert(c, congelado);
+                for x in congelados {
+                    self.merge_frozen(c, x);
                 }
                 reduced_sim_config(&mut red.sim.config);
                 self.reduced.insert(c, Arc::new(red));
@@ -1713,6 +1798,36 @@ impl Estado {
             }
         }
         by
+    }
+
+    /// Objetos parados no `Sim` cujo centro está numa região que não é ativa. Um corpo desce de nível com a região do
+    /// centro dele: o que passa a divisa um fio de cabelo depois de a outra ter descido ficaria acordado para sempre.
+    fn deixados(&self, sim: &Sim) -> BTreeMap<BodyId, (RegionCoord, Vec<u32>)> {
+        if self.levels.values().all(|l| *l == LodLevel::Ativo) {
+            return BTreeMap::new();
+        }
+        let p = &sim.particles;
+        let mut corpos: BTreeMap<BodyId, (bool, Vec<u32>)> = BTreeMap::new();
+        for i in p.alive() {
+            let k = i as usize;
+            if !p.body[k].is_some() {
+                continue;
+            }
+            let c = corpos.entry(p.body[k]).or_insert((true, Vec::new()));
+            c.0 &= !p.flags[k].contains(ParticleFlags::MANTIDA) && p.vel[k].length() < DEIXADO_MS;
+            c.1.push(i);
+        }
+        corpos
+            .into_iter()
+            .filter(|(_, (parado, _))| *parado)
+            .filter_map(|(b, (_, ids))| {
+                let soma: Vec3 = ids.iter().map(|&i| p.pos[i as usize]).sum();
+                let c = self.grid.coord_of(soma / ids.len() as f32);
+                let fora = self.levels.get(&c).is_some_and(|l| *l != LodLevel::Ativo);
+                let livre = self.amostra.as_ref().is_none_or(|a| a.coord != c);
+                (fora && livre).then_some((b, (c, ids)))
+            })
+            .collect()
     }
 
     /// Leva para as regiões não ativas as partículas achadas por [`Estado::scan_strays`].
@@ -1871,7 +1986,7 @@ impl Estado {
         if ids.is_empty() {
             return;
         }
-        let (parados, soltos) = split_resting(sim, &ids, ctx.important_bodies);
+        let (parados, soltos) = split_resting(sim, &ids, ctx.important_bodies, &self.articulados);
         let congelado = PreservedSet::capture(sim, ctx.registry, &parados);
         let captured = PreservedSet::capture(sim, ctx.registry, &soltos);
         sim.despawn_particles(&ids);
@@ -1994,6 +2109,8 @@ impl Estado {
         foci: &[Vec3],
         orc: Orcamento,
         na_fila: &BTreeSet<RegionCoord>,
+        agitadas: &BTreeSet<RegionCoord>,
+        fogo: &BTreeSet<RegionCoord>,
     ) -> Vec<Troca> {
         let dormentes: BTreeSet<RegionCoord> = self.extra.adormecidas.values().copied().collect();
         let mut cands: BTreeSet<RegionCoord> = self.levels.keys().copied().collect();
@@ -2046,6 +2163,7 @@ impl Estado {
                 descidas.push(t);
             }
         }
+        self.esperar_parar(&mut descidas, agitadas, fogo);
         subidas.sort_by(|a, b| a.dist.total_cmp(&b.dist).then(a.coord.cmp(&b.coord)));
         descidas.sort_by(|a, b| b.dist.total_cmp(&a.dist).then(a.coord.cmp(&b.coord)));
         let (ls, ld) = (
@@ -2059,6 +2177,153 @@ impl Estado {
         descidas.truncate(ld);
         descidas.extend(subidas);
         descidas
+    }
+
+    /// Regiões com construção, árvore ou rocha em chamas: das ativas que vão descer (`descem`) e das reduzidas que
+    /// os focos já mandam agregar.
+    fn com_fogo(
+        &self,
+        descem: &BTreeSet<RegionCoord>,
+        foci: &[Vec3],
+        sim: &Sim,
+        importantes: &[BodyId],
+    ) -> BTreeSet<RegionCoord> {
+        let mut r = BTreeSet::new();
+        if !descem.is_empty() {
+            let mut quentes = corpos_em_chamas(sim, sim.particles.alive());
+            quentes.retain(|b| importantes.contains(b));
+            r = self.regioes_dos_corpos(sim, &quentes);
+            r.retain(|c| descem.contains(c));
+        }
+        for (c, red) in &self.reduced {
+            let d = self.grid.distance_to_foci(*c, foci);
+            if self.policy.desired(d, LodLevel::Reduzido) == LodLevel::Agregado
+                && corpos_em_chamas(&red.sim, red.sim.particles.alive())
+                    .iter()
+                    .any(|b| importantes.contains(b))
+            {
+                r.insert(*c);
+            }
+        }
+        r
+    }
+
+    /// Regiões do centro de cada corpo.
+    fn regioes_dos_corpos(&self, sim: &Sim, corpos: &BTreeSet<BodyId>) -> BTreeSet<RegionCoord> {
+        if corpos.is_empty() {
+            return BTreeSet::new();
+        }
+        let p = &sim.particles;
+        let mut soma: BTreeMap<BodyId, (Vec3, u32)> = BTreeMap::new();
+        for i in p.alive() {
+            let k = i as usize;
+            if corpos.contains(&p.body[k]) {
+                let e = soma.entry(p.body[k]).or_default();
+                e.0 += p.pos[k];
+                e.1 += 1;
+            }
+        }
+        (soma.values())
+            .map(|(s, n)| self.grid.coord_of(*s / *n as f32))
+            .collect()
+    }
+
+    /// Regiões ativas que os focos já mandam descer.
+    fn vao_descer(&self, foci: &[Vec3]) -> BTreeSet<RegionCoord> {
+        let desce = |c: RegionCoord| {
+            let d = self.grid.distance_to_foci(c, foci);
+            self.policy.desired(d, LodLevel::Ativo) != LodLevel::Ativo
+        };
+        (self.levels.iter())
+            .filter(|(c, l)| **l == LodLevel::Ativo && desce(**c))
+            .map(|(c, _)| *c)
+            .collect()
+    }
+
+    /// Das regiões dadas, as que têm construção, árvore ou rocha se mexendo.
+    fn com_movimento(
+        &self,
+        regioes: &BTreeSet<RegionCoord>,
+        sim: &Sim,
+        importantes: &[BodyId],
+        articulados: &BTreeSet<BodyId>,
+    ) -> BTreeSet<RegionCoord> {
+        let p = &sim.particles;
+        let mut corpos: BTreeMap<BodyId, (Vec3, u32, bool)> = (importantes.iter())
+            .filter(|b| !articulados.contains(b))
+            .map(|b| (*b, (Vec3::ZERO, 0, false)))
+            .collect();
+        for i in p.alive() {
+            let k = i as usize;
+            if p.body[k].is_some()
+                && let Some(e) = corpos.get_mut(&p.body[k])
+            {
+                e.0 += p.pos[k];
+                e.1 += 1;
+                e.2 |= p.vel[k].length() >= PARADO_MS;
+            }
+        }
+        (corpos.values())
+            .filter(|(_, n, anda)| *anda && *n > 0)
+            .map(|(s, n, _)| self.grid.coord_of(*s / *n as f32))
+            .filter(|c| regioes.contains(c))
+            .collect()
+    }
+
+    /// Tira das descidas as regiões que esperam um corpo parar ou o fogo dele acabar: das ativas, no máximo
+    /// [`ESPERA_MAX`], as mais perto dos focos primeiro. Cada uma espera até [`CALMA_PASSOS`] sem movimento nem
+    /// fogo, ou [`ESPERA_PASSOS`] ([`FOGO_PASSOS`] com fogo) desde que devia ter descido. A ativa em chamas que não
+    /// coube na espera desce só até reduzida.
+    fn esperar_parar(
+        &mut self,
+        descidas: &mut Vec<Troca>,
+        agitadas: &BTreeSet<RegionCoord>,
+        fogo: &BTreeSet<RegionCoord>,
+    ) {
+        let querem: BTreeSet<RegionCoord> = descidas.iter().map(|t| t.coord).collect();
+        self.extra.esperando.retain(|c, _| querem.contains(c));
+        let ativa = |c: &RegionCoord| self.levels.get(c) == Some(&LodLevel::Ativo);
+        let mut vagas =
+            ESPERA_MAX.saturating_sub(self.extra.esperando.keys().filter(|c| ativa(c)).count());
+        let mut novas: Vec<(f32, RegionCoord)> = (descidas.iter())
+            .filter(|t| agitadas.contains(&t.coord) || fogo.contains(&t.coord))
+            .filter(|t| !self.extra.esperando.contains_key(&t.coord))
+            .map(|t| (t.dist, t.coord))
+            .collect();
+        novas.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, c) in novas {
+            if ativa(&c) {
+                if vagas == 0 {
+                    continue;
+                }
+                vagas -= 1;
+            }
+            self.extra.esperando.insert(c, (self.step, 0));
+        }
+        for (c, e) in &mut self.extra.esperando {
+            if agitadas.contains(c) || fogo.contains(c) {
+                e.1 = self.step + CALMA_PASSOS;
+            }
+        }
+        for t in descidas.iter_mut() {
+            if ativa(&t.coord)
+                && fogo.contains(&t.coord)
+                && !self.extra.esperando.contains_key(&t.coord)
+            {
+                t.para = LodLevel::Reduzido;
+            }
+        }
+        let espera = &self.extra.esperando;
+        descidas.retain(|t| {
+            espera.get(&t.coord).is_none_or(|&(desde, calma)| {
+                let teto = if fogo.contains(&t.coord) {
+                    FOGO_PASSOS
+                } else {
+                    ESPERA_PASSOS
+                };
+                self.step >= calma.min(desde + teto)
+            })
+        });
     }
 
     /// Regiões que só têm entidades adormecidas (nenhum outro estado: nem partículas, nem
@@ -2718,16 +2983,10 @@ impl LodExtension {
         } else {
             world.recolher_entradas(|e| saem.contains(&est.grid.coord_of(e.centro())))
         };
-        est.articulados = world
-            .bodies_extension()
-            .map(|b| {
-                b.entities()
-                    .iter()
-                    .filter_map(|id| b.body(id))
-                    .map(|r| r.instancia.id)
-                    .collect()
-            })
-            .unwrap_or_default();
+        est.articulados = corpos_articulados(world);
+        if !saem.is_empty() || !extras.is_empty() {
+            world.anotar_pecas();
+        }
         let (especies, modelos) = population_data(world);
         let importantes = important_bodies(world, &especies);
         let terreno = ColliderTerrain::from_sim(&world.sim);
@@ -2976,6 +3235,39 @@ impl LodExtension {
         (feitas, novos)
     }
 
+    /// Guarda na região em que estão os objetos achados por [`Estado::deixados`].
+    fn guardar_deixados<G: SceneGame>(&mut self, world: &mut World<G>) {
+        let Some(est) = self.estado.as_ref().filter(|e| !e.em_era) else {
+            return;
+        };
+        let achados = est.deixados(&world.sim);
+        if achados.is_empty() {
+            return;
+        }
+        let objetos: BTreeSet<BodyId> = important_bodies(world, &population_data(world).0)
+            .into_iter()
+            .collect();
+        // jogador e corpos articulados são de quem os move
+        let de_alguem = |b: BodyId| {
+            world.entities.values().any(|e| {
+                e.corpo == b
+                    && (e.tipo == "corpo"
+                        || e.tags.iter().any(|t| PLAYER_TAGS.contains(&t.as_str())))
+            })
+        };
+        let extras: Vec<OpExtra> = achados
+            .into_iter()
+            .filter(|(b, _)| objetos.contains(b) && !de_alguem(*b))
+            .map(|(_, (c, ids))| match est.level(c) {
+                LodLevel::Agregado => OpExtra::Estacionar(c, ids),
+                _ => OpExtra::Reduzir(c, ids),
+            })
+            .collect();
+        if !extras.is_empty() {
+            self.run_transitions(world, &[], &[], None, extras);
+        }
+    }
+
     /// Fila de construção ([`LodConfig::orcamento_construcao`]): constrói as entidades
     /// adormecidas de geradores e SDF das regiões agregadas a menos de
     /// `politica.reduced_radius + margem_construcao` dos focos, das mais perto para as mais
@@ -3140,6 +3432,33 @@ impl LodExtension {
             .as_ref()
             .map(|e| e.extra.adormecidas.clone())
             .unwrap_or_default()
+    }
+
+    /// A entidade ainda não foi construída.
+    pub fn adormecida(&self, id: &str) -> bool {
+        (self.estado.as_ref()).is_some_and(|e| e.extra.adormecidas.contains_key(id))
+    }
+
+    /// O conjunto na memória, fora de qualquer `Sim`, que tem o corpo.
+    pub(crate) fn guardado(&self, corpo: BodyId) -> Option<&PreservedSet> {
+        self.guarded_sets()
+            .map(|(_, s)| s)
+            .find(|s| s.bodies.binary_search(&corpo).is_ok())
+    }
+
+    /// Lê do disco, agora, o conjunto que tem o corpo: a região de `perto` ou uma vizinha.
+    pub(crate) fn ler_guardado(&self, corpo: BodyId, perto: Vec3) -> Option<PreservedSet> {
+        let e = self.estado.as_ref()?;
+        let c = e.grid.coord_of(perto);
+        let longe = |r: &RegionCoord| (r.x - c.x).abs().max((r.z - c.z).abs());
+        let mut v: Vec<RegionCoord> = (e.on_disk.iter().copied())
+            .filter(|r| longe(r) <= 1)
+            .collect();
+        v.sort_by_key(|r| (longe(r), *r));
+        v.into_iter().find_map(|r| {
+            let s = self.disco.load(r).ok()??.preserved;
+            s.bodies.binary_search(&corpo).is_ok().then_some(s)
+        })
     }
 
     /// Corpos importantes parados (construções, árvores, rochas) congelados fora de qualquer
@@ -3311,7 +3630,14 @@ impl LodExtension {
                 descidas: 0,
                 disco: 0,
             };
-            let plano = est.plan(&foci, sem_limite, &BTreeSet::new());
+            // aqui o nível certo vale na hora: ninguém espera corpo parar
+            let plano = est.plan(
+                &foci,
+                sem_limite,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+            );
             let construidas = self.build_queue(world, &foci, true);
             if plano.is_empty() && construidas == 0 {
                 break;
@@ -3556,8 +3882,17 @@ fn serializar(e: Option<&Estado>, disco: Vec<(RegionCoord, Vec<u8>)>) -> Result<
             .collect();
         avanco = Some((a.entra, valem, feitos));
     }
-    postcard::to_allocvec(&(BLOB_VERSION, e, disco, extra, originais, voltas, avanco))
-        .map_err(|e| e.to_string())
+    let tudo = (
+        BLOB_VERSION,
+        e,
+        disco,
+        extra,
+        originais,
+        voltas,
+        avanco,
+        &extra.esperando,
+    );
+    postcard::to_allocvec(&tudo).map_err(|e| e.to_string())
 }
 
 /// Hash do estado com os hashes das regiões em disco já resolvidos.
@@ -3602,6 +3937,9 @@ fn hash_do_estado(e: &Estado, disco: &BTreeMap<RegionCoord, u64>) -> u64 {
             h.update(r.coord.to_string().as_bytes());
             h.update(&r.sim.state_hash().to_le_bytes());
         }
+    }
+    if !e.extra.esperando.is_empty() {
+        h.update(&postcard::to_allocvec(&e.extra.esperando).unwrap_or_default());
     }
     let b = h.finalize();
     let b = b.as_bytes();
@@ -3737,14 +4075,28 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
             } else {
                 BTreeSet::new()
             };
-            est.plan(&foci, orc, &na_fila_r)
+            let descem = est.vao_descer(&foci);
+            let (agitadas, fogo) = if descem.is_empty() && est.reduced.is_empty() {
+                (descem, BTreeSet::new())
+            } else {
+                let imp = important_bodies(world, &population_data(world).0);
+                let fogo = est.com_fogo(&descem, &foci, &world.sim, &imp);
+                let agitadas = if descem.is_empty() {
+                    descem
+                } else {
+                    est.com_movimento(&descem, &world.sim, &imp, &corpos_articulados(world))
+                };
+                (agitadas, fogo)
+            };
+            est.plan(&foci, orc, &na_fila_r, &agitadas, &fogo)
         };
         // no passo marcado, entre a chegada de um avanço e a saída do próximo: noutro, mexer na região o perderia
         let cada = u64::from(est.policy.stray_check_every);
         let desde = est
             .step
             .saturating_sub(u64::from(est.policy.reduced_every.max(1)));
-        let soltas = if cada > 0 && est.passo_das_reduzidas() && est.step / cada > desde / cada {
+        let conferir = cada > 0 && est.passo_das_reduzidas() && est.step / cada > desde / cada;
+        let soltas = if conferir {
             Some(est.scan_strays(&world.sim)).filter(|b| !b.is_empty())
         } else {
             None
@@ -3755,6 +4107,9 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         } else {
             Saida::default()
         };
+        if conferir {
+            self.guardar_deixados(world);
+        }
         self.build_queue(world, &agora, false);
         let Some(est) = self.estado.as_mut() else {
             return;
@@ -3864,7 +4219,7 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
                 .map(|a| (a, &[][..]))
                 .ok_or_else(|| erro.to_string()),
         };
-        let ((v, e, disco, extra), resto) = sim_core::formato::lendo(sim, ler)?;
+        let ((v, e, disco, mut extra), resto) = sim_core::formato::lendo(sim, ler)?;
         if v > BLOB_VERSION {
             return Err(format!(
                 "versão {v} do estado de níveis de detalhe não suportada (esta lê até {BLOB_VERSION})"
@@ -3875,12 +4230,15 @@ impl<G: SceneGame> WorldExtension<G> for LodExtension {
         } else {
             (BTreeMap::new(), resto)
         };
-        let (voltas, avanco) = if v >= 6 {
-            let ler = || postcard::from_bytes::<(VoltasGravadas, AvancoGravado)>(resto);
+        let ((voltas, avanco), resto) = if v >= 6 {
+            let ler = || postcard::take_from_bytes::<(VoltasGravadas, AvancoGravado)>(resto);
             sim_core::formato::lendo(sim, ler).map_err(|e| e.to_string())?
         } else {
-            (Vec::new(), None)
+            ((Vec::new(), None), resto)
         };
+        if v >= 7 {
+            extra.esperando = postcard::from_bytes(resto).map_err(|e| e.to_string())?;
+        }
         self.disco.clear();
         for (c, b) in &disco {
             self.disco.put_bytes(*c, b)?;

@@ -1,0 +1,29 @@
+// Quem cai entre quatro caixotes: a arma dele, ao lado e quase paralela ao corpo, nasceria dentro de um. A arma é um prefab, como nos modelos de jogo.
+(
+    version: 2,
+    nome: "Caixotes",
+    dim: D3,
+    seed: 11,
+    sim: (substeps: 4, thermal: false, bounds: Some((min: (-16.0, -3.0, -8.0), max: (16.0, 8.0, 12.0)))),
+    entidades: [
+        (id: "chao", transform: (translation: (0.0, -0.5, 2.0), scale: (30.0, 1.0, 18.0)), kind: Modelo((caminho: "forma:caixa", material: "pedra", fisica: Some((tipo: Estatico))))),
+        (id: "caixote_1", transform: (translation: (-6.75, 0.5, -0.75), scale: (0.8, 1.0, 0.8)), kind: Modelo((caminho: "forma:caixa", material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "caixote_2", transform: (translation: (-6.75, 0.5, 0.75), scale: (0.8, 1.0, 0.8)), kind: Modelo((caminho: "forma:caixa", material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "caixote_3", transform: (translation: (-5.25, 0.5, -0.75), scale: (0.8, 1.0, 0.8)), kind: Modelo((caminho: "forma:caixa", material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "caixote_4", transform: (translation: (-5.25, 0.5, 0.75), scale: (0.8, 1.0, 0.8)), kind: Modelo((caminho: "forma:caixa", material: "madeira", fisica: Some((tipo: Estatico))))),
+        (id: "aberto", tags: ["alvo"], transform: (translation: (-6.0, 0.05, 0.0), rotation: (0.0, 1.0, 0.0, 0.0)), kind: Modelo((caminho: "assets/bandido_rifle.glb", material: "carne", personagem: Some((altura: 1.75, raio: 0.3)), animacao: Some((inicial: "parado"))))),
+        (id: "jogador", tags: ["jogador"], transform: (translation: (0.0, 0.05, 7.0)), kind: Modelo((caminho: "forma:caixa", material: "carne", personagem: Some((altura: 1.75, raio: 0.3))))),
+    ],
+    game: (
+        jogador: Some("jogador"),
+        armas: [
+            (id: "tiro", modo: Raio(alcance: 40.0), dano: 100.0, empurrao: 1.0, cadencia_s: 0.05),
+            (id: "rifle", modelo: Some(Prefab(caminho: "prefabs/fuzil.prefab.ron")), modo: Raio(alcance: 40.0), dano: 1.0),
+        ],
+        combatentes: [
+            (id: "eu", entidade: Some("@jogador"), equipe: "a", vida: 100.0, armas: ["tiro"]),
+            (id: "alvos", tag: Some("alvo"), equipe: "b", vida: 30.0, armas: ["rifle"]),
+        ],
+        respawn: (ativo: false),
+    ),
+)

@@ -788,6 +788,8 @@ pub struct RenderScene {
     pub emissores: Vec<EmissorCena>,
     /// Luzes de ponto e holofotes.
     pub luzes: Vec<LuzCena>,
+    /// Volumes de chama.
+    pub chamas: Vec<crate::extract::chamas::ChamaCena>,
     /// Sol da cena (`None` = o do céu, com sombras).
     pub sol: Option<SolCena>,
     /// Luz ambiente uniforme somada à do céu, linear.
@@ -854,6 +856,7 @@ impl Default for RenderScene {
             sprites: Vec::new(),
             emissores: Vec::new(),
             luzes: Vec::new(),
+            chamas: Vec::new(),
             sol: None,
             ambiente: Vec3::ZERO,
             icones: Vec::new(),

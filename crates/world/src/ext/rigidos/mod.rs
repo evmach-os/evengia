@@ -46,6 +46,7 @@ mod consultas;
 mod formas;
 mod modelos;
 mod passo;
+mod pisado;
 mod rosto;
 pub mod superficies;
 #[cfg(test)]
@@ -72,6 +73,7 @@ use crate::scene::{
 use crate::snapshot::EstadoAdiado;
 use crate::value::{Value, ValueMap};
 use crate::world::{ActionState, World, WorldEvent, WorldExtension};
+pub use animacao::pe_do_modelo;
 use animacao::{AvisoAnimacao, Clipes, clipe_do_papel, queda};
 use bodies::{Fase, Flexao};
 use campos::{Campos, Chave};
@@ -1429,8 +1431,11 @@ impl Estado {
                 ))
             })
             .collect();
+        let dormem = w
+            .extension::<crate::ext::passagens::PassagensExtension>()
+            .map_or_else(Vec::new, |p| p.perto(perto.iter().map(|x| &x.zona)));
         self.cenario
-            .atualizar_celulas(&mut self.mundo, &w.sim, &perto, &recipientes);
+            .atualizar_celulas(&mut self.mundo, &w.sim, &perto, &recipientes, &dormem);
     }
 
     /// Corpos que se movem, para o `Sim`.
@@ -1658,6 +1663,9 @@ fn parte_que_cabe(
     // quem já vai com eles só ganha a diferença
     let foge = v.dot(n).max(0.0);
     let (mut gas, mut graos, mut embalo) = (0.0f32, 0.0f32, 0.0f32);
+    // quantidade de movimento desses grãos, e a de todos os de perto com a massa deles
+    let mut leva = Vec3::ZERO;
+    let mut todos = (Vec3::ZERO, 0.0f32);
     let mut na_areia = false;
     if let Some(b) = mundo.limites(c) {
         let p = &sim.particles;
@@ -1672,14 +1680,23 @@ fn parte_que_cabe(
                 gas = gas.max(vem);
             } else if p.inv_mass[k] > 0.0 {
                 na_areia = true;
+                todos.0 += p.vel[k] / p.inv_mass[k];
+                todos.1 += 1.0 / p.inv_mass[k];
                 if !esmagou && vem > foge {
+                    leva += p.vel[k] / p.inv_mass[k];
                     graos += 1.0 / p.inv_mass[k];
                     embalo += (vem - foge) / p.inv_mass[k];
                 }
             }
         }
     }
-    let juntos = embalo / (massa + graos);
+    let mut juntos = embalo / (massa + graos);
+    // o empurrão de través (um grão que aperta de cima, na quina) não leva o corpo a passar deles no rumo em que vão
+    if let Some(rumo) = leva.try_normalize()
+        && n.dot(rumo) > 1e-3
+    {
+        juntos = juntos.min((leva.length() / graos - v.dot(rumo)).max(0.0) / n.dot(rumo));
+    }
     let contra = (-v.dot(n)).max(0.0);
     // correndo por dentro da areia, ela não é parede: leva a parte dela
     let h = Vec3::new(v.x, 0.0, v.z).length();
@@ -1696,6 +1713,14 @@ fn parte_que_cabe(
         0.0
     } else {
         (2.0 * peso - foge).max(0.0)
+    };
+    // nem o peso do que está em cima, de través, empurra para a frente quem já corre mais que a areia
+    let lado = Vec3::new(n.x, 0.0, n.z);
+    let corre = v.dot(lado);
+    let apoio = if corre > ABRE_CAMINHO * lado.length() && corre * todos.1 > todos.0.dot(lado) {
+        0.0
+    } else {
+        apoio
     };
     let cabe = (freia + gas + juntos + apoio) * massa;
     (cabe / l).min(1.0)
@@ -2316,6 +2341,16 @@ impl RigidosExtension {
                 emitir.push(x);
             }
         }
+        for e in emitir.iter_mut().filter(|e| e.tipo == "personagem.pisou") {
+            let apoio = (est.entes.get(&e.origem))
+                .and_then(|x| x.jogavel.as_ref())
+                .and_then(|j| j.p.apoio);
+            if let Some(p) = e.dados.get("pos").and_then(Value::as_vec3) {
+                let c = pisado::chao(est, w, p, apoio);
+                *e = c.em(std::mem::replace(e, WorldEvent::new("", "", "")));
+            }
+        }
+        pisado::rodas(est, w, &mut emitir);
         est.raspar(w, h, &mut emitir);
         self.bater(w, &choques);
         self.refazer_colisores(w);

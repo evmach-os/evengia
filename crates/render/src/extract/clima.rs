@@ -338,6 +338,20 @@ impl ClimaDaTela {
         }
     }
 
+    /// Quanto a chuva molhou o chão em `p`, 0..1; onde ela cai agora, pelo menos 0,4.
+    pub(super) fn molhado_em(&self, p: Vec3) -> f32 {
+        if self.molhado.is_empty() || self.lado <= 0.0 || self.d2 {
+            return 0.0;
+        }
+        let c = ((Vec2::new(p.x, p.z) - self.origem) / self.lado).floor();
+        let x = (c.x as i64).clamp(0, i64::from(self.nx) - 1);
+        let z = (c.y as i64).clamp(0, i64::from(self.nz) - 1);
+        let i = z * i64::from(self.nx) + x;
+        let ja = self.molhado.get(i as usize).copied().unwrap_or(0.0);
+        let cai = (self.celulas.get(i as usize)).is_some_and(|c| c.chuva > 0.1);
+        if cai { ja.max(0.4) } else { ja }
+    }
+
     /// Chão molhado na janela em volta de `p`; `None` sem grade.
     pub(super) fn molhado(&self, p: Vec3) -> Option<Molhado> {
         if self.molhado.is_empty() || self.nx == 0 || self.nz == 0 || self.lado <= 0.0 || self.d2 {

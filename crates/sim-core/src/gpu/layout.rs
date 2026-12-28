@@ -879,7 +879,7 @@ pub(crate) fn atualizar(sim: &Sim, k: &mut Packed, fixos: Option<(u32, u32)>) {
             flags: p.flags[i].0,
             body: p.body[i].0,
             rapida: (kind[i] & K_RAPIDA != 0) as u32,
-            solta: (sim.cache.presa[i] == 0) as u32,
+            solta: (sim.cache.presa[i] == 0) as u32 | (sim.cache.encavalada[i] as u32) << 1,
             sala: sim.cache.salas.sala(i) as u32,
         }
     });

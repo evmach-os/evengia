@@ -371,7 +371,7 @@ pub(super) fn dobrar_joelhos(m: &Modelo, pose: &mut PoseLocal, fundo: f32) {
 }
 
 /// Nó do pé de um lado, pelo nome.
-fn pe_do_modelo(m: &Modelo, do_esquerdo: bool) -> Option<usize> {
+pub fn pe_do_modelo(m: &Modelo, do_esquerdo: bool) -> Option<usize> {
     m.nos.iter().position(|n| {
         let n = n.nome.to_lowercase();
         let pe = n.starts_with("pe_") || n.starts_with("pe.") || n.contains("foot");

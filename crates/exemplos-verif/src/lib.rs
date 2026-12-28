@@ -1,5 +1,6 @@
 //! Verificação dos projetos de exemplo da pasta `exemplos/` da raiz do repositório.
 //!
+//! - [`postura`]: quanto um corpo simulado andou e se ficou em pé.
 //! - [`validacao`]: valida um projeto inteiro com as APIs da engine — manifesto
 //!   (`world::Project::open`), cenas e prefabs (`Project::validate` com a seção de jogo do
 //!   `game`), análise estática da fase (`game::analyze_scene`), telas (`ui::validar_pasta`),
@@ -17,6 +18,7 @@
 
 pub mod fala;
 pub mod medidas;
+pub mod postura;
 pub mod validacao;
 
 pub use agents::{partida, sessao};

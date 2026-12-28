@@ -130,6 +130,10 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
   devolve o buffer de posições (`vec4`: xyz e raio).
 - **Sono** (`SimConfig::sono`): ilhas de partículas ligadas ou em contato dormem depois de
   `tempo_sono` (0,5 s) abaixo de `limiar_sono` (0,03 m/s) e acordam por contato, força, calor, edição ou colisor móvel.
+  Gota, grão ou pedra soltos só acordam a estrutura em que batem se o impulso, somado ao dos outros do mesmo passo, dá
+  à peça atingida (a massa dela a até 0,6 m do ponto) `wake_speed`, no líquido, ou duas vezes `limiar_sono`, no sólido:
+  a chuva não acorda a casa, uma pedra e uma enxurrada, sim. Quem dorme preso a outros se molha, seca e
+  troca calor com as vizinhas sem acordar (`solver::thermal`, a cada 16 passos); uma diferença de mais de 20 °C ainda acorda.
 - **Construção nasce assentada** (`world::assento`): a que se apoia só na própria fundação cede ao peso fora do quadro, no
   mesmo solver da CPU, e entra já na pose de repouso e dormindo, inteira: mesmas peças, ligações e reações. Ao abrir a
   cena, isso faz parte da montagem; ao chegar perto, roda numa tarefa e entra num passo marcado (`ATRASO_ASSENTO`).
@@ -138,8 +142,10 @@ Tipos públicos: `Sim`, `SimConfig`, `Dim`, `Particles`, `ParticleDesc`, `BodyId
 - **Vento e sono**: acima de `VENTO_FORTE_MS` (9 m/s), a estrutura presa ao chão acorda antes do passo em que a rajada chega;
   a solta, em até 8 passos, e só se o vento empurra alguma partícula dela com mais de 20% do peso.
 - **Subpassos por corpo**: `Sim::definir_subpassos(corpo, n)`, em vez de subir os da cena inteira.
-  Defeito conhecido: numa batida rápida, o corpo pesado atingido com poucos subpassos para no lugar certo, mas balança o
-  dobro do que devia, e perto de 42 m/s tomba (`batida_rapida_nao_tomba_o_muro`, desligado).
+  O corpo rígido em que algo rápido bate guarda os subpassos da batida por mais 0,1 s enquanto se move
+  (`ParticleFlags::BATIDA`, vai no save): devolvido logo aos do mundo, um muro alto balançava o dobro e tombava.
+  Limite: a 44 m/s o muro do teste (0,4 m de base, 0,8 m de altura) ainda tomba na CPU, e com tudo a 32 subpassos inclina
+  14,4 graus e fica de pé. A 42 m/s ele inclina 13,6 graus, contra 10,6 (na placa, 13,3 contra 10,0).
 - **Colisores móveis**: `sim.moveis` antes do passo, na pose do início dele; a resposta sai em
   `sim.impulsos`, um por `chave`, já com empuxo e arrasto. Forma côncava entra por `campo`
   (`CampoPosto` sobre um `CampoDistancia`). O líquido que toca um pé
@@ -156,6 +162,12 @@ sobreposto a outro corpo ganha também `ParticleFlags::ENTRE` (o corpo rígido i
 posição do par o afasta, por subpasso, no máximo o maior entre 1 m/s, a separação que ele já tinha e o quique; o empurrão
 é igual dos dois lados, e o atrito segue o da sobreposição inteira. Ela acaba quando os corpos se separam, ou junto com
 `POSTA`. Batida comum nunca a ganha e segue como antes.
+
+**Peças de um corpo só não se lançam.** Tábuas e pregos de uma construção com escala desigual nascem uns dentro dos outros
+(ligados a menos que a soma dos raios, com mais de `PECA_DENTRO`, 10% do raio, de sobra). Entre esses, no mesmo grupo rígido, a
+sobreposição é sempre desfeita a até 1 m/s: de uma vez, ela gastava as ligações da estrutura parada até rompê-las. O pedaço que
+se parte deles nasce com `POSTA` e `ENTRE` e sai de dentro dos outros no mesmo ritmo; o prazo de 1 s só começa quando ele já
+saiu. Construção sem peças encavaladas não muda.
 
 **Corpo parado na ladeira fica parado.** O atrito com colisores parados age em cada partícula que toca, e o que ele não
 consegue passar à forma rígida é completado no corpo inteiro no fim do subpasso, até o que sobra do atrito estático do
@@ -192,6 +204,17 @@ desaba fecha a poça. Limite conhecido: a partir de umas 500 gotas de 5 cm num b
 responde no seguinte, com a massa dela. Desfazer a sobreposição da batida não a lança: ela sai no máximo a
 `DEPENETRATION_SPEED` (1 m/s) de quem bateu, ou ao que a restituição der, se for mais.
 
+**Batida em grãos.** Desfazer uma sobreposição afasta um grão a no máximo `GRAIN_SLACK` (0,3 m/s) do que ele toca, ou ao
+que a restituição der, se for mais. E a soma dos contatos não o faz subir mais depressa do que a maior das batidas faria
+sozinha, nem correr para os lados, se ele só toca grãos e colisores: um grão não sobe mais rápido do que caía, e a carga
+de um recipiente que bate no chão fica dentro dele. Contra um corpo solto o empurrão para os lados não é cortado, para
+não perder quantidade de movimento. Limite conhecido: um recipiente cheio e solto em cima de uma camada rasa de areia às vezes afunda
+nela aos poucos. O corpo rígido que a areia empurra também não passa dela no rumo em que ela vai, nem quando os grãos o
+apertam de través.
+
+Limite conhecido: a água num recipiente que bate no chão não ganha energia, mas respinga mais do que devia, com 3 a 13 de
+125 gotas para fora, contra 0 a 2 num recipiente fixo (`agua_do_cocho_nao_respinga_no_pouso`, desligado).
+
 **Massa da água e balanças.** Uma partícula sem massa dada tem a da esfera dela (`4/3 π r³ × densidade`: água de
 raio 0,1 m, 4,19 kg), mas ocupa no nível do líquido um cubo de lado `2r` (8 litros), 1,9 vez mais. No seco, um
 recipiente sente a **massa das partículas**, como sente a da areia: calibre balanças, cochos e contrapesos por
@@ -223,6 +246,10 @@ menores que 1/28 do maior lado contando como fechados.
   jeito. (Até o `RheologyPoint` do `sim-core` recusar o que não conhece, esses campos seguem sem aviso.) Compostos e regras com campo desconhecido são recusados.
 - Transições em `*.rules.ron` (`assets/rules/transicoes.ron`): `gelo → agua` a 0 °C,
   `madeira + calor > ignição → brasa + fumaça`, `terra + umidade > 0,4 → lama` etc.
+- Fogo na copa (seção `queima` da `folha`; `crates/world/tests/copa_em_chamas.rs`): acesa num ponto de 0,8 m,
+  a copa seca queima inteira, e a cinza e a queda seguem a ordem do fogo, com partículas até 0,2 m umas das outras
+  (a 0,4 m, o fogo pode parar no meio da copa do carvalho). Verde ou na chuva, com uma tocha encostada por 5 s, ela queima só em parte (até
+  metade; no pinheiro, pela resina, até três quartos) e apaga sozinha. A 8 m, sem vento, a árvore ao lado não pega.
 - Compostos em `*.composite.ron`: camadas por profundidade (`casca`/`cerne`;
   `pele`/`gordura`/`musculo`).
 - Prefixo `mb:` vindo de Blender/MPFB é removido; nome sem tabela → `desconhecido` (id 0, rosa).
@@ -304,6 +331,16 @@ Tipos de definição em `bodies::def` (`BodyDef`, `BoneDef`, `JointDef`, `Muscle
   `distancia`, `max_distancia`, `velocidade`, `seguir`, `perfil`, `parar`); eventos `nav.started`,
   `nav.arrived`, `nav.failed`, `nav.stopped` e `nav.unreachable` (segue alguém sem caminho até ele: continua
   tentando). Numa entidade com personagem ela escreve a ação `mover`.
+  Longe do jogador, o campo é montado em segundo plano no trecho entre quem anda e o destino (até 256 m). O rio com
+  `corrente` conta como água no rio inteiro, e a ponte que dorme como chão (gerador `construcao` com `montagem`
+  `ponte`, ou a etiqueta `passagem` em qualquer entidade de partículas). Quem tem personagem e não acha caminho a pé
+  procura a nado.
+  A rota parte do piso em que a pessoa está (o mais alto até um degrau acima dos pés; na água, o fundo), e nunca do que a
+  cobre: tabuleiro, andar de cima, marquise. O destino ainda se ajusta ao piso mais perto, até 2,5 m acima ou abaixo.
+  As cabeceiras de uma ponte enterradas no terreno nascem presas a ele, como a fundação de uma casa. Limites: escavar em
+  volta não as solta, e a ponte de pedra cortada só no meio pode ficar com as duas metades em balanço (cortada dos dois
+  lados, o meio cai). Além de 256 m não há garantia de caminho: o grafo de regiões distantes usa os resumos dos níveis de
+  detalhe pela coordenada deles, que só coincide com a da navegação quando as duas grades têm o mesmo lado (a dela, 32 m).
   Corpo dinâmico e veículo são da física: a navegação nunca grava a pose deles, nenhuma ação os vira
   (`olhar` num veículo é da câmera), e `andar_ate` sem regra de movimento responde `nav.failed` com
   `motivo` `movida_pela_fisica`. Para levar um carro, mande `acelerar` e `virar`.
@@ -429,7 +466,14 @@ A lista completa de arquivos está em [COMO-RODAR.md §7](COMO-RODAR.md#7-portas
   `acelerar`, `virar`, `frear` ou `freio_mao`, `desvirar`.
 - **Eventos**: `contato.inicio`, `contato.fim`, `sensor.entrou`, `sensor.saiu`, `animacao.fim`,
   `animacao.marca`, `personagem.pulou`, `personagem.pousou`, `personagem.pisou` (`pe`, `pos`, `rumo`,
-  `velocidade`: som, pegada e animação saem dele), `veiculo.desvirou`, `entity.lost`.
+  `velocidade`: som, pegada, respingo e animação saem dele), `veiculo.rodou`, `veiculo.desvirou`, `entity.lost`.
+  `personagem.pisou` e `veiculo.rodou` (uma vez a cada 0,1 s por roda que anda em algo que se levanta: `roda`, `pos`,
+  `normal`, `rumo`, `velocidade`, `derrapando`) dizem o chão: `material`, `solto` (é de partículas), `topo` (altura da
+  superfície; na água, a dela) e `umidade`. `physics.splash` traz `velocidade` e `material`.
+- **Respingos** (`render::combate`, opção `respingos`, ligada por padrão): gotas, lama, areia, poeira, lascas e faíscas saem desses eventos,
+  de `contato.*`, de `combat.impact` e de `combat.toque` (golpe que encontra o cenário: `arma`, `ponto`,
+  `normal`, `direcao`, `tipo`, `material`; não marca nem empurra), pelo `MaterialDef::tipo_do_respingo`. É só desenho; as partículas do chão
+  continuam respingando sozinhas na simulação.
 - Longe dos focos (`distancia_suspensao`, 45 m por padrão) e fora das regiões ativas, o corpo fica suspenso; a etiqueta ou
   propriedade viva `sempre_ativo` o mantém.
 
@@ -451,6 +495,12 @@ Ao fim de cada passo a simulação publica um `Arc<QuadroMundo>` (`world::quadro
 
 - `render::extract_quadro(&QuadroPar, &ExtractOptions, &mut ExtractCache) -> RenderScene`.
   `extract_scene(&World)` é atalho para ferramentas sem janela.
+- Chamas: `ParticulasQuadro::chamas` traz quem arde e o calor que solta (W), medido pelo combustível gasto desde o
+  quadro anterior. `ExtractOptions::chamas` (`ModoChamas`: desligadas, simples ou completas) liga o desenho:
+  `render::extract::chamas` junta os focos vizinhos em até 24 volumes (`RenderScene::chamas`) e acrescenta até 8
+  luzes. Os fogos próximos têm o ar em volta resolvido na placa (`ar_do_fogo`), numa grade para cada um, só para os
+  mais importantes (`flame_air`), e a troca com a forma parada é gradual. Placa lenta, pelo tempo que o próprio ar
+  leva nela, usa menos passos. É só desenho: nada volta para a simulação.
 - Placa: a mais potente, ou a que contém o nome dado (`EVENGIA_PLACA`, `--placa`, opções do jogador).
 - Qualidades `baixa`, `media` (padrão), `alta`, `ultra` e `auto` (começa em `alta` e ajusta a escala de
   resolução). Os nomes antigos (`baixo`, `medio`, `alto`) são aceitos.

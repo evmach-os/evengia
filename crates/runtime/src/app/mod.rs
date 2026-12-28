@@ -20,7 +20,9 @@ use crate::aplicacao::{Inicio, oculta};
 use crate::atendimento::{Atendimento, EntradaQuadro};
 use crate::camera_salva::CameraSalva;
 use crate::carregamento::Arte;
-use crate::combate::{OPCAO_SANGUE, PedidoCombate, sangue_por_nome};
+use crate::combate::{
+    OPCAO_RESPINGOS, OPCAO_SANGUE, PedidoCombate, respingos_por_nome, sangue_por_nome,
+};
 use crate::controles::{Controles, ResultadoCaptura};
 use crate::dados::{CacheImagens, DadosUi, EstadoJogo, Fixos, Vitrines};
 use crate::entrada::{self, Entrada};
@@ -356,7 +358,7 @@ fn slot_de(v: &Value) -> i64 {
 }
 
 /// Eventos do mundo que o runtime trata.
-const EVENTOS: [&str; 12] = [
+const EVENTOS: [&str; 18] = [
     "ui.",
     "game.",
     "scene.",
@@ -369,6 +371,12 @@ const EVENTOS: [&str; 12] = [
     "interaction",
     "combat.",
     "superficie.rastro",
+    "personagem.pisou",
+    "body.step",
+    "veiculo.rodou",
+    "contato.inicio",
+    "contato.mantido",
+    "physics.splash",
 ];
 
 /// Interface do projeto (com recarga a quente no desenvolvimento) e as telas padrão que faltam.
@@ -666,6 +674,10 @@ impl App {
             mirando: segura("mirar"),
             correndo: segura("correr"),
             sangue: sangue_por_nome(self.opcoes.texto(OPCAO_SANGUE).as_deref()),
+            respingos: respingos_por_nome(self.opcoes.texto(OPCAO_RESPINGOS).as_deref()),
+            chamas: render::ModoChamas::por_nome(
+                self.opcoes.texto(crate::opcoes::PREF_CHAMAS).as_deref(),
+            ),
         };
         let tapado = self.cobertura.as_ref().is_some_and(|c| c.tapa());
         let i = self

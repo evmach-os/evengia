@@ -1574,6 +1574,8 @@ dependencies = [
  "serde_json",
  "sim-core",
  "sim-lod",
+ "tracing",
+ "tracing-subscriber",
  "ui",
  "world",
 ]

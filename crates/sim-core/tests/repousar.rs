@@ -2,7 +2,7 @@
 //! acorda inteiro ao toque, igual na CPU e na GPU, ao reabrir um estado salvo e com qualquer número de threads.
 
 use glam::Vec3;
-use sim_core::builders::{particle_of, spawn_rope};
+use sim_core::builders::{particle_of, spawn_rigid_block, spawn_rope};
 use sim_core::particle::{BodyId, ParticleDesc, ParticleFlags};
 use sim_core::sim::Dim;
 use sim_core::{Motor, Sim, scenes};
@@ -341,5 +341,60 @@ fn custo_de_quem_dorme() {
         ["acordados", "dormindo", "nenhum"]
             .iter()
             .for_each(|m| medir(m));
+    }
+}
+
+/// A água sobe da fundação molhada para a parede que dorme tanto quanto para a que nunca dormiu, sem a acordar e sem se
+/// perder no caminho. A fundação é fixa e
+/// não dorme: quando ela passava de 10% mais molhada que a parede, a construção inteira acordava sem nada se mexer.
+#[test]
+fn parede_que_dorme_se_molha_pela_fundacao() {
+    const R: f32 = 0.05;
+    let rodar = |motor: Motor, dorme: bool| {
+        let mut s = scenes::empty(Dim::D3, 3);
+        s.sim.definir_motor(motor);
+        s.sim.config.thermal = true;
+        // sem ar, nada evapora
+        s.sim.config.ambient_exchange = 0.0;
+        let mut t = particle_of(&s.sim, s.mats.wood, BodyId(1));
+        t.temperature = s.sim.config.ambient_temperature;
+        let b = spawn_rigid_block(&mut s.sim, Vec3::splat(R), [6, 10, 2], R, t, 1.0, None);
+        let (pe, parede): (Vec<u32>, Vec<u32>) =
+            (b.particles.iter()).partition(|&&i| s.sim.particles.pos[i as usize].y < 2.0 * R);
+        for &i in &pe {
+            let p = &mut s.sim.particles;
+            p.flags[i as usize].insert(ParticleFlags::FIXED);
+            p.moisture[i as usize] = 0.3;
+        }
+        let agua = |s: &Sim, ids: &[u32]| {
+            (ids.iter().map(|&i| s.particles.moisture[i as usize])).sum::<f32>()
+        };
+        s.sim.step();
+        s.sim.config.sono = dorme;
+        if dorme {
+            s.sim.repousar(&parede).expect("parede presa ao pé");
+        }
+        let total = agua(&s.sim, &b.particles);
+        for passo in 0..600 {
+            s.sim.step();
+            assert!(
+                parede.iter().all(|&i| s.sim.dormindo(i)) == dorme,
+                "{motor:?}: acordou no passo {passo}"
+            );
+        }
+        let (fim, subiu) = (agua(&s.sim, &b.particles), agua(&s.sim, &parede));
+        println!("{motor:?}, dorme {dorme}: {subiu:.3} de {total:.3} subiram, sobra {fim:.3}");
+        assert!(
+            (fim - total).abs() < 0.01 * total,
+            "{motor:?}: {total} -> {fim}"
+        );
+        subiu
+    };
+    for motor in motores() {
+        let (a, b) = (rodar(motor, true), rodar(motor, false));
+        assert!(
+            (a - b).abs() < 0.1 * b,
+            "{motor:?}: {a} dormindo, {b} acordada"
+        );
     }
 }
