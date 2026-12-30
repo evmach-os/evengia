@@ -4,6 +4,10 @@ Engine de jogos de código disponível, escrita em Rust, em que **o mundo é uma
 em cima dela**. Materiais, corpos, água, fogo e clima seguem as próprias regras, e o que acontece no jogo
 nasce daí.
 
+*In English: a source-available game engine written in Rust, where the world is a simulation of materials, bodies and weather, and
+the game is a layer on top of it. Free up to US$ 200,000 of gross revenue per year, then 3% of the amount above that. In beta; the
+docs are in Brazilian Portuguese.*
+
 ## Objetivo
 
 Numa engine comum, o cenário é imóvel e cada reação é programada à parte. A Evengia parte do contrário:
@@ -68,7 +72,7 @@ mudam esse mundo pela mesma API que a IA, os scripts e o Claude usam.
   nomeadas com remapeamento.
 - **Scripts** em C# (.NET 10, Roslyn), Lua ou TypeScript, uma linguagem por projeto, com recarga a quente, dentro do
   processo do jogo.
-- **IA de criação** pelo motor-llm (opcional): agente que monta o jogo inteiro pelo chat do editor e gera
+- **IA de criação** pelo Motor LLM (opcional): agente que monta o jogo inteiro pelo chat do editor e gera
   imagem, 3D, voz, música e efeitos, com modelo por função, teto de gasto por projeto e registro de
   licenças.
 - **IA de corpos e fases**: neuroevolução, políticas ONNX executadas dentro da engine, ambiente Gym em
@@ -88,7 +92,7 @@ mudam esse mundo pela mesma API que a IA, os scripts e o Claude usam.
   editor, o runtime e o solver na GPU. Sem ela, a simulação sem janela roda na CPU.
 - Rust 1.95 ou mais novo (edição 2024) — [rustup](https://rustup.rs).
 - .NET SDK 10 (`scripting/global.json`) para os scripts C#.
-- Opcionais: [motor-llm](https://github.com/evmach-os/motor-llm) (chat e geração), Blender 5.0+ (FBX, OBJ, `.blend` e modelagem), MPFB e OpenSim
+- Opcionais: [Motor LLM](https://github.com/evmach-os/motor-llm) (chat e geração), Blender 5.0+ (FBX, OBJ, `.blend` e modelagem), MPFB e OpenSim
   (corpos simulados), Python 3.9+ (ambiente Gym), Claude Code (edição assistida).
 
 ## Compilar
@@ -166,13 +170,13 @@ Modelos de jogo em `templates/jogos/`: `acao-primeira-pessoa`, `acao-terceira-pe
 | `crates/audio` | sons, música dinâmica, falas, mixer (só lê o quadro publicado) |
 | `crates/api` | `Engine` em processo, gRPC local, memória compartilhada, navegação |
 | `crates/mcp` | servidor MCP para o Claude Code |
-| `crates/motor`, `crates/estudio` | cliente do motor-llm; agente que cria jogos |
+| `crates/motor`, `crates/estudio` | cliente do Motor LLM; agente que cria jogos |
 | `crates/exportar` | exportação para Windows, procedência e licenças |
 | `crates/agents`, `crates/agents-py` | IA, neuroevolução, ONNX, ambiente Gym |
 | `crates/editor`, `crates/runtime`, `crates/cli` | os programas |
 | `crates/exemplos-verif` | verificação dos projetos de exemplo, síntese das falas, gerador do mundo aberto |
 | `scripting/` | host de scripts C# e SDK |
-| `proto/` | contratos gRPC (engine, ModBridge, motor-llm, ONNX) |
+| `proto/` | contratos gRPC (engine, ModBridge, Motor LLM, ONNX) |
 | `assets/` | biblioteca padrão de materiais, regras, áudio sintetizado e amostras |
 | `templates/projeto/`, `templates/jogos/` | projeto básico e modelos de jogo |
 | `tools/` | add-on do Blender (GPL, processo separado), portátil, checagem |
@@ -189,7 +193,7 @@ Modelos de jogo em `templates/jogos/`: `acao-primeira-pessoa`, `acao-terceira-pe
 - [docs/ARQUITETURA.md](docs/ARQUITETURA.md) — módulos, dependências, um passo de ponta a ponta,
   determinismo, threads, níveis de detalhe.
 - [docs/MCP.md](docs/MCP.md) — servidor MCP: ferramentas por grupo, permissões, segurança.
-- [docs/IA.md](docs/IA.md) — motor-llm, estúdio, agentes, Gym, neuroevolução, ONNX, ModBridge.
+- [docs/IA.md](docs/IA.md) — Motor LLM, estúdio, agentes, Gym, neuroevolução, ONNX, ModBridge.
 - [docs/CONTRACTS.md](docs/CONTRACTS.md) — contratos entre módulos (nomes, formatos, portas). Por assunto:
   [scripts](docs/CONTRATO-SCRIPTS.md), [amassados e sujeira](docs/CONTRATO-SUPERFICIES.md),
   [prioridades da simulação](docs/CONTRATO-PRIORIDADES.md) e [ray tracing e DLSS](docs/CONTRATO-RAIOS-E-DLSS.md).
