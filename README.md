@@ -4,6 +4,10 @@ Engine de jogos de código disponível, escrita em Rust, em que **o mundo é uma
 em cima dela**. Materiais, corpos, água, fogo e clima seguem as próprias regras, e o que acontece no jogo
 nasce daí.
 
+*In English: a source-available game engine written in Rust, where the world is a simulation of materials, bodies and weather, and
+the game is a layer on top of it. Free up to US$ 200,000 of gross revenue per year, then 3% of the amount above that. In beta; the
+docs are in Brazilian Portuguese.*
+
 ## Objetivo
 
 Numa engine comum, o cenário é imóvel e cada reação é programada à parte. A Evengia parte do contrário:
