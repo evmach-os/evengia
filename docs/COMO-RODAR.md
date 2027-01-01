@@ -113,7 +113,7 @@ python crates\agents-py\python\exemplo_gym.py <pasta>
 
 ## 3. Validar uma mudança
 
-Sequência obrigatória (CLAUDE.md):
+No dia a dia, só os crates que mudaram (regra 6 do [AGENTS.md](../AGENTS.md)). Tudo, como a CI faz:
 
 ```powershell
 cargo build --workspace --all-targets

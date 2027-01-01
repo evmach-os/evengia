@@ -366,7 +366,7 @@ Depois de aplicada, a entrada passa às extensões em ordem até uma consumir (`
 
 ## 7. Determinismo
 
-Regras (CONTRACTS §2, CLAUDE.md): sem `HashMap`/`HashSet` com iteração que afete o resultado
+Regras (CONTRACTS §2, AGENTS.md): sem `HashMap`/`HashSet` com iteração que afete o resultado
 (`BTreeMap`, `Vec` ordenado ou `IndexMap`); sem relógio do sistema na simulação; todo sorteio sai
 de `sim_core::DetRng`; paralelismo só onde a ordem das somas é fixa.
 
