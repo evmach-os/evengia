@@ -67,7 +67,7 @@ Regras:
 - Texto de interface, logs, comentários e documentação em português do Brasil.
 - Sem `unwrap()` em caminho de usuário (arquivos, rede, entrada); erros com `thiserror` nos
   crates de biblioteca e `anyhow` nos binários.
-- Validação de toda mudança: a sequência do `CLAUDE.md` e o validador de esquema dos arquivos
+- Validação de uma mudança: a regra 6 do `AGENTS.md` e, se mexeu neles, o validador de esquema dos arquivos
   (`evengia validar`, apelido `validate`).
 - Frente de modelos, personagens, veículos e câmeras: **-Z**. O importador vira o glTF (frente +Z).
   Os corpos simulados do `bodies` continuam com a frente em +X no referencial deles.
